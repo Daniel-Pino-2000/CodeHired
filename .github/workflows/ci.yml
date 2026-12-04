@@ -58,3 +58,8 @@ jobs:
       # No model calls: tests use mocked HTTP and a scripted provider
       - name: Test
         run: uv run pytest
+
+      # `pnpm test:agent` runs this same command from the repo root; it must find the pytest config
+      - name: Test from the repo root
+        working-directory: .
+        run: uv run --frozen --directory apps/agent pytest

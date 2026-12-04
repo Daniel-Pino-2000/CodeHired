@@ -11,7 +11,7 @@
     "dev:api": "pnpm --filter @codehired/api dev",
     "dev:web": "pnpm --filter @codehired/web dev",
     "dev:agent": "uv run --project apps/agent uvicorn codehired_agent.app:app --reload --port 8000",
-    "test:agent": "uv run --project apps/agent pytest",
+    "test:agent": "uv run --directory apps/agent pytest",
     "build": "pnpm -r build",
     "lint": "pnpm -r --if-present lint",
     "typecheck": "pnpm -r --if-present typecheck",
