@@ -19,7 +19,7 @@ async def test_codehired_mcp_serves_the_tools_over_stdio() -> None:
         tools = {tool.name for tool in (await client.list_tools()).tools}
         result = await client.call_tool("get_job", {"job_id": "123"})
 
-    assert tools == {"search_jobs", "get_job"}
+    assert tools == {"search_jobs", "get_job", "score_fit"}
     assert result.is_error
     content = result.content[0]
     assert isinstance(content, TextContent)

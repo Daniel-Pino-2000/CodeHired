@@ -18,6 +18,7 @@ from codehired_agent.models import (
     JobsPage,
     Level,
     PostedWithin,
+    Profile,
     Workplace,
 )
 
@@ -108,6 +109,18 @@ class ApiClient:
         if response.status_code == 404:
             raise JobNotFoundError(job_id)
         return _parse(JobDetail, _ok(response))
+
+    @property
+    def has_session(self) -> bool:
+        return self._session_token is not None
+
+    async def get_profile(self) -> Profile:
+        response = await self._get("/me/profile")
+        if response.status_code == 401:
+            raise ApiError(
+                "The user is not signed in to CodeHired, so their profile is unavailable."
+            )
+        return _parse(Profile, _ok(response))
 
     async def _get(self, path: str, params: dict[str, str] | None = None) -> httpx.Response:
         cookies = {SESSION_COOKIE: self._session_token} if self._session_token else None
