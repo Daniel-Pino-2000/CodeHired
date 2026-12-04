@@ -15,6 +15,7 @@ Workplace = Literal["remote", "hybrid", "onsite"]
 EmploymentType = Literal["full-time", "part-time", "contract", "internship"]
 PostedWithin = Literal["24h", "3d", "7d", "30d"]
 JobSort = Literal["newest", "salary_desc"]
+ApplicationStatus = Literal["saved", "applied", "interviewing", "offer", "rejected", "withdrawn"]
 
 
 class ApiModel(BaseModel):
@@ -69,6 +70,30 @@ class Profile(ApiModel):
     skills: list[str] = []
     desired_level: Level | None = None
     desired_workplace: Workplace | None = None
+
+
+class Application(ApiModel):
+    """An application the signed-in user tracks (GET/POST /me/applications)."""
+
+    id: int
+    # The CodeHired job, or null for a job found elsewhere and added by hand
+    job_id: str | None = None
+    company: str
+    title: str
+    url: str | None = None
+    status: ApplicationStatus
+    notes: str = ""
+    # Calendar dates, YYYY-MM-DD
+    applied_at: str | None = None
+    follow_up_at: str | None = None
+    # Whether the CodeHired job is still open; null for a manual entry
+    open: bool | None = None
+    updated_at: str
+
+
+class ApplicationList(ApiModel):
+    data: list[Application]
+    total: int
 
 
 class ApiErrorBody(ApiModel):
