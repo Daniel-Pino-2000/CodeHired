@@ -19,6 +19,7 @@ CodeHired is a web platform that helps developers find and apply for programming
 | --- | --- |
 | **Frontend** (`apps/web`) | React 19, TypeScript, React Router, Vite, Zustand, CSS Modules |
 | **Backend** (`apps/api`) | Node.js, Express 5, TypeScript, Zod |
+| **Agent** (`apps/agent`) | Python 3.12, uv, FastAPI, MCP, ruff, pyright, pytest |
 | **Database** | SQLite via libSQL (`@libsql/client`): a local file in development, [Turso](https://turso.tech) in production |
 | **Tooling** | pnpm workspaces, ESLint + typescript-eslint, node:test + Supertest, GitHub Actions |
 
@@ -64,6 +65,8 @@ This starts both apps:
 | `pnpm db:migrate` | Apply pending migrations (`apps/api/src/db/migrations/*.sql`) |
 | `pnpm db:seed` | Replace the sample jobs in a **local** database (refuses hosted databases, keeps ingested jobs) |
 | `pnpm ingest` | Fetch jobs from every source. `--source=<id>` runs only that source, `--due` skips sources that ran too recently for their terms, `--dry-run` writes nothing |
+| `pnpm dev:agent` | Run the job-search agent (FastAPI on <http://localhost:8000>, needs [uv](https://docs.astral.sh/uv/)) |
+| `pnpm test:agent` | Agent checks: pytest (no model calls) |
 | `pnpm build` | Production build of both apps |
 | `pnpm lint` / `pnpm typecheck` | Static checks |
 | `pnpm test` | API tests (node:test + Supertest, in-memory database) |

@@ -25,3 +25,9 @@ pnpm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Python (apps/agent)
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
