@@ -1,0 +1,1 @@
+"""CodeHired job-search agent."""

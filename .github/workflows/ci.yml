@@ -32,3 +32,29 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+  agent:
+    name: Agent (ruff, pyright, pytest)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: apps/agent/uv.lock
+
+      - name: Install
+        run: uv sync --frozen
+
+      - name: Lint
+        run: uv run ruff check . && uv run ruff format --check .
+
+      - name: Typecheck
+        run: uv run pyright
+
+      # No model calls: tests use mocked HTTP and a scripted provider
+      - name: Test
+        run: uv run pytest
