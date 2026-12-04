@@ -12,6 +12,9 @@ dependencies = [
     "uvicorn>=0.32",
 ]
 
+[project.scripts]
+codehired-mcp = "codehired_agent.mcp_server:main"
+
 [dependency-groups]
 dev = [
     "httpx>=0.28",

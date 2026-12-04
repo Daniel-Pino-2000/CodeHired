@@ -67,6 +67,7 @@ This starts both apps:
 | `pnpm ingest` | Fetch jobs from every source. `--source=<id>` runs only that source, `--due` skips sources that ran too recently for their terms, `--dry-run` writes nothing |
 | `pnpm dev:agent` | Run the job-search agent (FastAPI on <http://localhost:8000>, needs [uv](https://docs.astral.sh/uv/)) |
 | `pnpm test:agent` | Agent checks: pytest (no model calls) |
+| `uv run --project apps/agent codehired-mcp` | Serve the job tools over MCP (stdio) for Claude Desktop or Claude Code ([Job tools over MCP](#job-tools-over-mcp)) |
 | `pnpm build` | Production build of both apps |
 | `pnpm lint` / `pnpm typecheck` | Static checks |
 | `pnpm test` | API tests (node:test + Supertest, in-memory database) |
@@ -142,6 +143,36 @@ Sources that need a key run once their secrets are added too, and are skipped un
 - **Overlaps:** runs never overlap (a `concurrency` group queues them) and each one is stopped after 30 minutes.
 - **Failures:** a source that fails fails the run, and GitHub emails the repository owner; the other sources are still ingested.
 - **After 60 days without activity** (no commit) in a public repository, GitHub disables scheduled workflows and emails the owner. Turn it back on under Actions → Ingest jobs → **Enable workflow**, or with `gh workflow enable ingest.yml`.
+
+### Job tools over MCP
+
+`apps/agent` serves CodeHired's job search as [MCP](https://modelcontextprotocol.io) tools, so any MCP client can search the jobs: `search_jobs` (the `GET /jobs` filters, returning a compact list) and `get_job` (one full posting, its description marked as third-party text). The tools call the API; they never read the database. Start the API first (`pnpm dev:api`), then check the server starts:
+
+```bash
+uv run --project apps/agent codehired-mcp   # speaks MCP over stdin/stdout; Ctrl+C to stop
+```
+
+**Claude Code** (from the repository root):
+
+```bash
+claude mcp add codehired --env CODEHIRED_API_URL=http://localhost:3000 -- uv run --project "$PWD/apps/agent" codehired-mcp
+```
+
+**Claude Desktop**: Settings → Developer → Edit Config, add the server to `claude_desktop_config.json` with the absolute path of your clone, then restart the app:
+
+```json
+{
+  "mcpServers": {
+    "codehired": {
+      "command": "uv",
+      "args": ["run", "--project", "C:/path/to/CodeHired/apps/agent", "codehired-mcp"],
+      "env": { "CODEHIRED_API_URL": "http://localhost:3000" }
+    }
+  }
+}
+```
+
+If the app can't find `uv`, put its full path in `command` (`where uv` on Windows, `which uv` elsewhere). Then ask "find remote Python jobs": the client calls `search_jobs` with `technology=python` and `workplace=remote`.
 
 ## API
 
