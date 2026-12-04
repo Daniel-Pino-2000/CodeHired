@@ -1,0 +1,42 @@
+"""Technology tagging: a port of apps/api/src/ingest/technologies.ts (#31).
+
+Both read the same dictionary, packages/shared/technologies.json, so a skill found in a resume and
+a technology on a job are the same slugs and can be compared directly.
+"""
+
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+DICTIONARY_PATH = Path(__file__).resolve().parents[4] / "packages" / "shared" / "technologies.json"
+
+# Word boundaries that also treat ".", "+" and "#" as part of a name: "Node.js", "C++", "C#"
+TERM_START = r"(?<![\w.+#])"
+TERM_END = r"(?![\w+#])"
+
+
+@lru_cache(maxsize=1)
+def _patterns() -> tuple[tuple[str, re.Pattern[str]], ...]:
+    dictionary: dict[str, dict[str, Any]] = json.loads(DICTIONARY_PATH.read_text(encoding="utf-8"))
+    patterns: list[tuple[str, re.Pattern[str]]] = []
+    for slug, entry in dictionary.items():
+        flags = re.ASCII | (0 if entry.get("caseSensitive") else re.IGNORECASE)
+        source = f"{TERM_START}(?:{'|'.join(entry['match'])}){TERM_END}"
+        patterns.append((slug, re.compile(source, flags)))
+    return tuple(patterns)
+
+
+def known_slugs() -> frozenset[str]:
+    return frozenset(slug for slug, _ in _patterns())
+
+
+def tag_technologies(text: str) -> list[str]:
+    """Every technology the text mentions, the earliest mention first."""
+    found: list[tuple[int, str]] = []
+    for slug, pattern in _patterns():
+        match = pattern.search(text)
+        if match:
+            found.append((match.start(), slug))
+    return [slug for _, slug in sorted(found)]

@@ -63,6 +63,14 @@ class JobDetail(Job):
     also_posted_on: list[JobSource] = []
 
 
+class Profile(ApiModel):
+    """GET /me/profile. `skills` are technology slugs, the same ones jobs are tagged with."""
+
+    skills: list[str] = []
+    desired_level: Level | None = None
+    desired_workplace: Workplace | None = None
+
+
 class ApiErrorBody(ApiModel):
     error: str
     # A 400 names the fields it rejected: `{ level: ['Invalid option'] }`
