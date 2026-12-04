@@ -65,3 +65,27 @@ def api() -> Iterator[respx.MockRouter]:
 @pytest.fixture
 def client() -> ApiClient:
     return ApiClient(API_URL)
+
+
+def application_json(**overrides: Any) -> dict[str, Any]:
+    """An application as GET/POST /me/applications returns it."""
+    application: dict[str, Any] = {
+        "id": 7,
+        "jobId": "5f0c6a9e-1b2c-4d3e-8f90-123456789abc",
+        "company": "Acme",
+        "title": "Senior Python Engineer",
+        "url": "https://boards.greenhouse.io/acme/jobs/1",
+        "source": "Greenhouse",
+        "status": "applied",
+        "notes": "",
+        "appliedAt": "2026-12-01",
+        "followUpAt": None,
+        "open": True,
+        "createdAt": "2026-12-01T10:00:00.000Z",
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+    }
+    return {**application, **overrides}
+
+
+def applications_json(*applications: dict[str, Any]) -> dict[str, Any]:
+    return {"data": list(applications), "total": len(applications)}

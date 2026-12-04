@@ -32,7 +32,7 @@ async def test_lists_the_read_tools_with_enums_and_annotations() -> None:
     async with Client(build_server(ApiClient(API_URL))) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
 
-    assert set(tools) == {"search_jobs", "get_job", "score_fit"}
+    assert set(tools) == {"search_jobs", "get_job", "score_fit", "list_applications"}
     search = tools["search_jobs"]
     properties = search.input_schema["properties"]
     assert set(properties) == {

@@ -4,6 +4,7 @@ Every failure becomes an `ApiError` (or `JobNotFoundError`) whose message a mode
 tools never leak an httpx exception or a stack trace.
 """
 
+import hashlib
 import re
 from urllib.parse import quote
 
@@ -12,6 +13,9 @@ from pydantic import BaseModel, ValidationError
 
 from codehired_agent.models import (
     ApiErrorBody,
+    Application,
+    ApplicationList,
+    ApplicationStatus,
     EmploymentType,
     JobDetail,
     JobSort,
@@ -24,7 +28,7 @@ from codehired_agent.models import (
 
 DEFAULT_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
-# The API's session cookie (apps/api auth). Read tools don't need it; the write tools (#54) do.
+# The API's session cookie (apps/api auth). Job tools don't need it; profile and applications do.
 SESSION_COOKIE = "codehired_session"
 
 # Job ids are UUIDs today. Anything with a slash or a dot is refused before it reaches a URL, so a
@@ -40,6 +44,34 @@ class JobNotFoundError(ApiError):
     def __init__(self, job_id: str) -> None:
         super().__init__(f"No job with id {job_id}")
         self.job_id = job_id
+
+
+class NotSignedInError(ApiError):
+    def __init__(self, what: str) -> None:
+        super().__init__(f"The user is not signed in to CodeHired, so {what}.")
+
+
+class AlreadyTrackedError(ApiError):
+    """POST /me/applications answered 409: the user already tracks this job."""
+
+    def __init__(self, application_id: int | None) -> None:
+        super().__init__("The user already tracks this job in their applications.")
+        self.application_id = application_id
+
+
+class _ConflictBody(BaseModel):
+    id: int | None = None
+
+
+class NewApplication(BaseModel):
+    """POST /me/applications body for a CodeHired job: company, title and link come from the job."""
+
+    job_id: str
+    status: ApplicationStatus
+    notes: str = ""
+
+    def to_json(self) -> dict[str, str]:
+        return {"jobId": self.job_id, "status": self.status, "notes": self.notes}
 
 
 class JobFilters(BaseModel):
@@ -114,15 +146,54 @@ class ApiClient:
     def has_session(self) -> bool:
         return self._session_token is not None
 
+    @property
+    def session_key(self) -> str | None:
+        """A stable id for the signed-in session that is not the token itself: pending actions
+        (pending.py) are bound to it, so only the same session can confirm them."""
+        if self._session_token is None:
+            return None
+        return hashlib.sha256(self._session_token.encode()).hexdigest()
+
     async def get_profile(self) -> Profile:
         response = await self._get("/me/profile")
         if response.status_code == 401:
-            raise ApiError(
-                "The user is not signed in to CodeHired, so their profile is unavailable."
-            )
+            raise NotSignedInError("their profile is unavailable")
         return _parse(Profile, _ok(response))
 
+    async def list_applications(self) -> ApplicationList:
+        response = await self._get("/me/applications")
+        if response.status_code == 401:
+            raise NotSignedInError("their applications are unavailable")
+        return _parse(ApplicationList, _ok(response))
+
+    async def create_application(self, application: NewApplication) -> Application:
+        """The one write. Only the confirm endpoint (app.py) calls it, never a tool."""
+        response = await self._request("POST", "/me/applications", json=application.to_json())
+        if response.status_code == 401:
+            raise NotSignedInError("the application could not be saved")
+        if response.status_code == 404:
+            raise JobNotFoundError(application.job_id)
+        if response.status_code == 409:
+            try:
+                conflict = _ConflictBody.model_validate_json(response.content)
+            except ValidationError:
+                conflict = _ConflictBody()
+            raise AlreadyTrackedError(conflict.id)
+        if response.status_code == 400:
+            raise ApiError(f"The API rejected the application: {_error_details(response)}")
+        return _parse(Application, _ok(response))
+
     async def _get(self, path: str, params: dict[str, str] | None = None) -> httpx.Response:
+        return await self._request("GET", path, params=params)
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, str] | None = None,
+        json: dict[str, str] | None = None,
+    ) -> httpx.Response:
         cookies = {SESSION_COOKIE: self._session_token} if self._session_token else None
         async with httpx.AsyncClient(
             base_url=self.base_url,
@@ -132,7 +203,7 @@ class ApiClient:
             headers={"Accept": "application/json"},
         ) as client:
             try:
-                return await client.get(path, params=params)
+                return await client.request(method, path, params=params, json=json)
             except httpx.TimeoutException as exc:
                 raise ApiError("The CodeHired API did not answer in time. Try again.") from exc
             except httpx.HTTPError as exc:
