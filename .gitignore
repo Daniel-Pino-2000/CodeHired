@@ -32,5 +32,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Agent trajectory logs
+# Agent trajectory logs and evaluation reports
 apps/agent/logs/
+apps/agent/build/

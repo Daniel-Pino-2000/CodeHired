@@ -151,6 +151,9 @@ uv run uvicorn codehired_agent.app:app --port 8000
 
 Or `pnpm dev:agent` from the repository root. The CodeHired API must be running (`pnpm dev:api`).
 
+To measure the agent rather than chat with it, run the trajectory evaluation (`uv run agent-eval`):
+30 tasks over fixture jobs, no CodeHired API needed. See [agent_eval.md](agent_eval.md).
+
 ## A first real run (local Ollama, 2026-12-04)
 
 The example request, with the CodeHired API mocked (three remote Python jobs) and Ollama
