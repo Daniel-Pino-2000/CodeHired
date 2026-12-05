@@ -23,7 +23,7 @@ _INVALID_ARGUMENTS = re.compile(
 # "I've saved it", "the job has been added", "you've saved it", "it's tracked"...
 _SAVE_CLAIM = re.compile(
     r"\b(i|i'?ve|i have|you'?ve|you have|it'?s|has been|have been|was|were|is now|are now|"
-    r"successfully)\s+"
+    r"successfully)\s+((now|just|already|successfully)\s+)?"
     r"(saved|added|tracked|marked|recorded|confirmed)\b",
     re.IGNORECASE,
 )

@@ -170,6 +170,9 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--retries", type=int, default=5, help="Retries of a rate-limited call")
     parser.add_argument("--resume", type=Path, help="A run's .jsonl file to finish")
+    parser.add_argument(
+        "--regrade", type=Path, help="Grade a run's .jsonl file again, with no model calls"
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="Where reports go")
     parser.add_argument("--tasks", type=Path, default=DEFAULT_TASKS, help="The task file")
     parser.add_argument("--fixtures", type=Path, default=DEFAULT_FIXTURES, help="Fixture jobs")
@@ -225,15 +228,41 @@ async def evaluate(args: argparse.Namespace, settings: Settings, provider: ChatP
         append_line(jsonl, run.model_dump_json())
     print("\r" + " " * 40 + "\r", end="", file=sys.stderr, flush=True)
 
+    write_report(info, all_tasks, runs, fixtures, jsonl)
+    if isinstance(provider, RetryingProvider) and provider.rate_limited:
+        print(f"Rate-limited calls retried: {provider.rate_limited}")
+    return 0
+
+
+def regrade(args: argparse.Namespace) -> int:
+    """Grade a stored run again with the current checks, without calling any model: for a check
+    that turned out wrong. Refuses when a task's ask or the fixtures changed, since the stored
+    trajectories would then answer a different question."""
+    jsonl: Path = args.regrade
+    info, runs = read_runs(jsonl)
+    all_tasks = load_tasks(args.tasks)
+    if digest_file(args.fixtures) != info.fixtures_digest:
+        raise SystemExit(f"Can't regrade {jsonl}: the fixtures changed since the run")
+    asks = {t.id: t.ask for t in all_tasks}
+    changed = [i for i, r in runs.items() if asks.get(i) != r.trajectory.user_message]
+    if changed:
+        raise SystemExit(f"Can't regrade {jsonl}: these tasks changed: {', '.join(changed)}")
+    digest = digest_tasks(all_tasks)
+    if digest != info.tasks_digest:
+        info = info.model_copy(update={"regraded_with": digest})
+    write_report(info, all_tasks, runs, Fixtures.load(args.fixtures), jsonl)
+    return 0
+
+
+def write_report(
+    info: RunInfo, all_tasks: list[Task], runs: dict[str, TaskRun], fixtures: Fixtures, jsonl: Path
+) -> None:
     done = [t for t in all_tasks if t.id in runs]
     grades: list[Grade] = [grade(t, runs[t.id], fixtures) for t in done]
     report = jsonl.with_suffix(".md")
     report.write_bytes(render_report(info, done, runs, grades).encode("utf-8"))
     print(render_summary(info, done, grades))
-    if isinstance(provider, RetryingProvider) and provider.rate_limited:
-        print(f"Rate-limited calls retried: {provider.rate_limited}")
     print(f"\nReport: {report}\nTrajectories: {jsonl}")
-    return 0
 
 
 def _incomparable(previous: RunInfo, current: RunInfo) -> str | None:
@@ -256,6 +285,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     # The MCP server logs every rejected argument and httpx every request: the report has them
     for name in ("mcp", "httpx", "codehired_agent"):
         logging.getLogger(name).setLevel(logging.ERROR)
+    if args.regrade:
+        return regrade(args)
     settings = get_settings()
     provider = RetryingProvider(build_provider(args, settings), args.rpm, args.retries)
     return asyncio.run(evaluate(args, settings, provider))

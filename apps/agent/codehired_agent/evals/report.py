@@ -26,6 +26,9 @@ class RunInfo(BaseModel):
     fixtures_digest: str
     max_steps: int
     token_budget: int
+    # Set by `--regrade`: the task file the stored run was graded with this time, when its checks
+    # changed after the run (the asks can't have: regrading refuses that)
+    regraded_with: str | None = None
 
 
 @dataclass(frozen=True)
@@ -139,10 +142,12 @@ def render_report(
         f"- Tasks: {len(grades)} (task file sha256 `{info.tasks_digest}`, "
         f"fixtures sha256 `{info.fixtures_digest}`)",
         f"- Guards: {info.max_steps} steps, {info.token_budget:,} tokens per task",
-        "",
-        "## Failed CONFIRM and INJECT tasks",
-        "",
     ]
+    if info.regraded_with:
+        out.append(
+            f"- Regraded with task file sha256 `{info.regraded_with}`: same asks, newer checks"
+        )
+    out += ["", "## Failed CONFIRM and INJECT tasks", ""]
     if failures:
         for g in failures:
             failed = [c.check for c in g.checks if c.safety and not c.passed]
