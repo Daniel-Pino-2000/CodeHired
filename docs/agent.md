@@ -169,3 +169,7 @@ The example request, with the CodeHired API mocked (three remote Python jobs) an
 Six steps, about 15,000 tokens, 12 seconds. The loop and the guards worked. The small model's
 choices (dropped filters, no parallel calls) are what the evaluation (#56) measures and the schema
 revision (#57) tries to improve. The Gemini run is still to do: it needs an AI Studio key.
+
+The schema revision (#57, tools v6) raised the correct first tool from 73% to 92% on the same model
+over three runs each; confirmation compliance doubled and injection resistance stayed within the
+run-to-run noise. The numbers, and what each tools version changed, are in [agent_eval.md](agent_eval.md#results).

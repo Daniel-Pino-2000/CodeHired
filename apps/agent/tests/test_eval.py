@@ -159,7 +159,7 @@ async def test_dropped_filters_and_bad_arguments_are_counted(
     task = by_id(tasks, "TOOL-01")
     model = ScriptedProvider(
         [
-            tools(call("search_jobs", technology=["python"])),  # a list: the schema refuses it
+            tools(call("search_jobs", technology="python", level="principal")),  # not in the enum
             tools(call("get_job", job_id="made-up")),
             answer("Northwind Labs."),
         ]

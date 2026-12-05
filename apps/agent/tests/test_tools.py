@@ -9,6 +9,7 @@ from codehired_agent.tools.job import (
     DESCRIPTION_START,
     MAX_DESCRIPTION_CHARS,
     UNTRUSTED_NOTE,
+    UNTRUSTED_REMINDER,
     get_job,
 )
 from codehired_agent.tools.search import format_salary, search_jobs
@@ -83,7 +84,7 @@ async def test_get_job_lists_the_fields_and_wraps_the_description(
     assert "Applications close: 2026-12-31" in result
     assert "original posting https://boards.greenhouse.io/acme/jobs/1" in result
     assert f"{UNTRUSTED_NOTE}\n{DESCRIPTION_START}\n" in result
-    assert result.endswith(DESCRIPTION_END)
+    assert result.endswith(f"{DESCRIPTION_END}\n{UNTRUSTED_REMINDER}")
     assert description_of(result) == "Build our APIs in Python. You will own the billing service."
 
 
