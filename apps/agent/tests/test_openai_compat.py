@@ -1,0 +1,170 @@
+"""The OpenAI-compatible provider against a mocked chat-completions endpoint."""
+
+import json
+from typing import Any
+
+import httpx
+import pytest
+import respx
+
+from codehired_agent.config import Settings
+from codehired_agent.providers import OpenAICompatProvider, provider_from_settings
+from codehired_agent.providers.base import (
+    Message,
+    ProviderError,
+    ProviderRateLimited,
+    ToolCall,
+    ToolSpec,
+)
+
+BASE_URL = "http://llm.test/v1/"
+SEARCH = ToolSpec(
+    name="search_jobs",
+    description="Search jobs.",
+    parameters={"type": "object", "properties": {"text": {"type": "string"}}},
+)
+SIGNATURE = {"extra_content": {"google": {"thought_signature": "c2lnbmF0dXJl"}}}
+
+
+def completion(message: dict[str, Any], usage: dict[str, int] | None = None) -> dict[str, Any]:
+    return {
+        "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+        "usage": usage or {"prompt_tokens": 120, "completion_tokens": 15},
+    }
+
+
+@pytest.fixture
+def llm() -> Any:
+    with respx.mock(base_url=BASE_URL, assert_all_mocked=True) as router:
+        yield router
+
+
+async def test_sends_messages_and_tools_and_parses_tool_calls(llm: respx.MockRouter) -> None:
+    route = llm.post("chat/completions").respond(
+        json=completion(
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "search_jobs", "arguments": '{"text": "python"}'},
+                        **SIGNATURE,
+                    }
+                ],
+            }
+        )
+    )
+    provider = OpenAICompatProvider(BASE_URL, "gemini-test", "key-123")
+    earlier = ToolCall(
+        id="call_0", name="search_jobs", arguments={}, raw_arguments="{}", extra=SIGNATURE
+    )
+    response = await provider.complete(
+        [
+            Message(role="system", content="Be brief."),
+            Message(role="user", content="python jobs"),
+            Message(role="assistant", tool_calls=(earlier,)),
+            Message(role="tool", content="[]", tool_call_id="call_0", name="search_jobs"),
+        ],
+        [SEARCH],
+    )
+
+    request = route.calls.last.request
+    assert request.headers["authorization"] == "Bearer key-123"
+    body = json.loads(request.content)
+    assert body["model"] == "gemini-test"
+    assert body["tool_choice"] == "auto"
+    assert body["tools"][0]["function"]["name"] == "search_jobs"
+    system, user, assistant, tool = body["messages"]
+    assert system == {"role": "system", "content": "Be brief."}
+    assert user == {"role": "user", "content": "python jobs"}
+    # The thought signature goes back exactly as it came
+    assert assistant["tool_calls"][0]["extra_content"] == SIGNATURE["extra_content"]
+    assert assistant["content"] is None
+    assert tool == {
+        "role": "tool",
+        "tool_call_id": "call_0",
+        "name": "search_jobs",
+        "content": "[]",
+    }
+
+    (tool_call,) = response.tool_calls
+    assert tool_call.name == "search_jobs"
+    assert tool_call.arguments == {"text": "python"}
+    assert tool_call.extra == SIGNATURE
+    assert response.usage.input_tokens == 120
+    assert response.usage.output_tokens == 15
+
+
+async def test_parses_a_text_answer_without_an_api_key(llm: respx.MockRouter) -> None:
+    route = llm.post("chat/completions").respond(
+        json=completion({"role": "assistant", "content": "Hello"})
+    )
+    response = await OpenAICompatProvider(BASE_URL, "qwen3").complete(
+        [Message(role="user", content="hi")], []
+    )
+
+    assert response.text == "Hello"
+    assert response.tool_calls == ()
+    assert "authorization" not in route.calls.last.request.headers
+    assert "tools" not in json.loads(route.calls.last.request.content)
+
+
+async def test_invalid_argument_json_is_kept_raw_for_the_loop(llm: respx.MockRouter) -> None:
+    llm.post("chat/completions").respond(
+        json=completion(
+            {
+                "role": "assistant",
+                "tool_calls": [{"function": {"name": "get_job", "arguments": '{"job_id": '}}],
+            }
+        )
+    )
+    response = await OpenAICompatProvider(BASE_URL, "m").complete([], [SEARCH])
+
+    (tool_call,) = response.tool_calls
+    assert tool_call.id == "call_0"
+    assert tool_call.arguments is None
+    assert tool_call.raw_arguments == '{"job_id": '
+
+
+async def test_rate_limit_is_its_own_error(llm: respx.MockRouter) -> None:
+    llm.post("chat/completions").respond(429, headers={"Retry-After": "7"})
+    with pytest.raises(ProviderRateLimited) as error:
+        await OpenAICompatProvider(BASE_URL, "m").complete([], [])
+    assert error.value.retry_after == 7
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(500, json={"error": "boom key-123"}),
+        httpx.Response(200, text="not json"),
+        httpx.Response(200, json={"choices": []}),
+    ],
+)
+async def test_bad_answers_become_readable_errors(
+    llm: respx.MockRouter, response: httpx.Response
+) -> None:
+    llm.post("chat/completions").mock(return_value=response)
+    with pytest.raises(ProviderError) as error:
+        await OpenAICompatProvider(BASE_URL, "m", "key-123").complete([], [])
+    assert "key-123" not in str(error.value)
+
+
+async def test_an_unreachable_model_is_a_provider_error(llm: respx.MockRouter) -> None:
+    llm.post("chat/completions").mock(side_effect=httpx.ConnectError("refused"))
+    with pytest.raises(ProviderError, match="could not be reached"):
+        await OpenAICompatProvider(BASE_URL, "m").complete([], [])
+
+
+def test_settings_choose_the_provider() -> None:
+    def settings(**values: str) -> Settings:
+        return Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
+
+    assert provider_from_settings(settings()) is None
+    provider = provider_from_settings(
+        settings(agent_base_url="http://localhost:11434/v1/", agent_model="qwen3")
+    )
+    assert isinstance(provider, OpenAICompatProvider)
+    assert provider.model == "qwen3"
