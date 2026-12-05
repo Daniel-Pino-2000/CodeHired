@@ -35,3 +35,8 @@ __pycache__/
 # Agent trajectory logs and evaluation reports
 apps/agent/logs/
 apps/agent/build/
+
+# Playwright
+e2e/.tmp/
+test-results/
+playwright-report/
