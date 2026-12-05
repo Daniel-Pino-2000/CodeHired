@@ -30,6 +30,7 @@ All of this is set in [`vercel.json`](../vercel.json) at the repository root, so
 ```json
 {
   "framework": null,
+  "regions": ["iad1"],
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm --filter @codehired/api --filter @codehired/web build",
   "outputDirectory": "apps/web/dist",
@@ -44,14 +45,24 @@ All of this is set in [`vercel.json`](../vercel.json) at the repository root, so
 - `framework: null` is the "Other" preset ([vercel.json reference](https://vercel.com/docs/project-configuration/vercel-json)). The repository root is a pnpm workspace, not a Vite app, so no preset fits.
 - The build compiles the API to `apps/api/dist` (the function imports it from there) and builds the web app to `apps/web/dist` (served as static files).
 - Rewrites keep the URL the browser asked for ([Rewrites](https://vercel.com/docs/rewrites)). The first match wins, so the `/api` rules come before the catch-all. Static files (`/assets/...`, `/favicon.svg`) are served before the catch-all applies, the same pattern as Vercel's [Vite SPA example](https://vercel.com/docs/frameworks/frontend/vite).
+- `regions: ["iad1"]` pins the API function to Washington, D.C. (see [Region](#region)).
 - The API's routes have no `/api` prefix (`/jobs`, the same as behind Vite's proxy in development); the function removes it before Express sees the request.
+
+### Region
+
+The database and the API function run in the same AWS region, `us-east-1`, so every query stays within one region instead of crossing the country:
+
+- Turso: create the database in **AWS US East (Virginia)**, `us-east-1` (step 1).
+- Vercel: the function runs in `iad1`, Washington, D.C., which is AWS `us-east-1` ([Regions](https://vercel.com/docs/regions)). It is Vercel's default for new projects anyway, and `vercel.json` pins it with `"regions": ["iad1"]` so it can't drift ([Configuring regions](https://vercel.com/docs/functions/configuring-functions/region)). Hobby runs functions in a single region, so one is all it can have.
+
+Keep the two together: don't change **Settings > Functions > Function Regions** in Vercel, and if the database ever moves to another region, change `regions` in `vercel.json` to the matching Vercel region in the same change.
 
 ## 1. Create the Turso database
 
 Skip this if you already did it for the ingestion workflow (owner checklist, step 1).
 
 1. Sign up at [app.turso.tech](https://app.turso.tech) (GitHub sign-in works).
-2. Create a database named `codehired` in a US region (close to Vercel's default function region, Washington, D.C.).
+2. Create a database named `codehired` in **AWS US East (Virginia), `us-east-1`**. The API function runs in the same place (see [Region](#region)), so each query stays inside one data center.
 3. On the database's page, copy its URL: `libsql://codehired-<your-user>.turso.io`.
 4. Create an auth token for the database (on the same page; with the CLI: `turso db tokens create codehired`, see [docs.turso.tech](https://docs.turso.tech)). Copy it: it is shown once.
 5. Save both as GitHub repository secrets, from the repository folder (each command asks for the value, so it never lands in your shell history):
