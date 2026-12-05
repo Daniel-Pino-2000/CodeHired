@@ -187,7 +187,7 @@ If the app can't find `uv`, put its full path in `command` (`where uv` on Window
 | `POST` | `/auth/register` | Create a candidate account and sign in. Body: `{ email, password, name }` (password 8 to 128 characters). `201 { user }`, `409` if the email is taken |
 | `POST` | `/auth/login` | Sign in. Body: `{ email, password }`. `200 { user }`, `401` for a wrong email or password |
 | `POST` | `/auth/logout` | Sign out (clears the session cookie). `204` |
-| `GET` | `/auth/me` | The signed-in user, `{ user }`, or `401` |
+| `GET` | `/auth/me` | The signed-in user, `{ user }`, or `{ user: null }` when signed out |
 | any | `/me/*` | The signed-in user's own data (saved jobs, applications, profile). `401` without a valid session |
 | `GET` | `/me/saved-jobs` | The user's saved jobs, most recently saved first: `{ data, total }`. Each is a job like `GET /jobs` returns, plus `savedAt` and `open` (`false` once the job closed or its deadline passed; it stays saved until ingestion deletes the job, 60 days after it closed) |
 | `PUT` | `/me/saved-jobs/:jobId` | Save a job. `204`, also when it is already saved; `404` if there is no such job |
