@@ -35,7 +35,7 @@ from codehired_agent.tools.technologies import known_slugs
 
 # Bump on any change to a tool's name, description or parameters: evaluation runs (#56, #57) record
 # the version they measured.
-TOOLS_VERSION = "7"
+TOOLS_VERSION = "8"
 
 SERVER_INSTRUCTIONS = (
     "Tools over CodeHired's database of US and remote tech jobs. Start with search_jobs whenever "
@@ -65,10 +65,10 @@ technologies. It never returns descriptions: call get_job with a job's id for th
 GET_JOB_DESCRIPTION = """\
 Get one job's full posting by its id.
 
-Use it only after search_jobs has returned the job's id in this conversation, to read that job's \
-details: what the role involves, its requirements, salary, deadline or where to apply. If you \
-don't have the job's id yet, even when the user names the job by its title and company, your \
-first call is search_jobs, not this. Never guess or build an id from a title or company name.
+Use it when the user wants the details of a specific job (what the role involves, its \
+requirements, salary, deadline or where to apply) and search_jobs already returned that job's id \
+in this conversation. Don't use it to find or look up a job by its title or company: call \
+search_jobs first. Never guess or build an id from a title or company name.
 
 Returns the job's fields (title, company, location, level, salary, technologies, dates, source \
 and the link to the original posting) and its description as plain text between \
