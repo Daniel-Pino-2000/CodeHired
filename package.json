@@ -1,6 +1,7 @@
 {
   "name": "codehired",
   "private": true,
+  "type": "module",
   "description": "Job board for developers: search, apply and track programming jobs",
   "packageManager": "pnpm@11.22.0",
   "engines": {
@@ -19,6 +20,14 @@
     "db:migrate": "pnpm --filter @codehired/api db:migrate",
     "db:seed": "pnpm --filter @codehired/api db:seed",
     "ingest": "pnpm --filter @codehired/api ingest",
-    "companies:check": "pnpm --filter @codehired/api companies:check"
+    "companies:check": "pnpm --filter @codehired/api companies:check",
+    "test:e2e": "playwright test",
+    "test:e2e:install": "playwright install --with-deps chromium",
+    "typecheck:e2e": "tsc -p e2e/tsconfig.json"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^24.19.2",
+    "typescript": "~6.0.3"
   }
 }
