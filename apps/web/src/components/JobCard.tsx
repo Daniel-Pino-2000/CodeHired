@@ -9,7 +9,9 @@ import styles from './JobCard.module.css'
 const MAX_TECHNOLOGIES = 4
 
 // A job from a list, or a saved one (which can be closed)
-export function JobCard ({ job }: { job: Job | SavedJob }) {
+// `headingLevel` keeps the page's outline in order: h2 right under a page's h1, h3 under a section's h2
+export function JobCard ({ job, headingLevel = 3 }: { job: Job | SavedJob, headingLevel?: 2 | 3 }) {
+  const Title = headingLevel === 2 ? 'h2' : 'h3'
   const salary = formatSalary(job)
   const extraTechnologies = job.technologies.length - MAX_TECHNOLOGIES
 
@@ -19,10 +21,10 @@ export function JobCard ({ job }: { job: Job | SavedJob }) {
 
       <div className={styles.body}>
         <header className={styles.header}>
-          <h3 className={styles.title}>
+          <Title className={styles.title}>
             {/* The link covers the whole card (see ::after in the CSS) */}
             <Link to={`/jobs/${job.id}`} className={styles.link}>{job.title}</Link>
-          </h3>
+          </Title>
           <p className={styles.meta}>
             {/* Above the card-wide link, so it opens the company page instead */}
             {job.companyProfile

@@ -50,7 +50,7 @@ export default function JobDetailPage () {
       <Link to='/search' className={styles.back}>← Back to jobs</Link>
 
       {error && <p role='alert' className={styles.error}>Couldn't load this job: {error.message}</p>}
-      {loading && <div className={styles.skeleton} aria-busy='true' aria-label='Loading job' />}
+      {loading && <div className={styles.skeleton} role='status' aria-busy='true' aria-label='Loading job' />}
 
       {/* Keyed so the "Did you apply?" state never carries over to another job */}
       {job && !loading && <JobDetail key={job.id} job={job} />}

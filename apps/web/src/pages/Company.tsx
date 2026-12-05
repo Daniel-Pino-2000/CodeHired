@@ -7,6 +7,7 @@ import { useCompany, useJobs } from '../hooks/useJobs.ts'
 import { errorStatus } from '../services/api.ts'
 import NotFoundPage from './NotFound.tsx'
 import styles from './Company.module.css'
+import { scrollToTop } from '../utils/scroll.ts'
 
 const ATS_NAMES: Record<string, string> = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', smartrecruiters: 'SmartRecruiters' }
 
@@ -32,7 +33,7 @@ export default function CompanyPage () {
 
   const handlePageChange = (page: number) => {
     setSearchParams(page === 1 ? {} : { page: String(page) }, { replace: true })
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    scrollToTop()
   }
 
   return (
@@ -40,7 +41,7 @@ export default function CompanyPage () {
       <Link to='/search' className={styles.back}>← Back to jobs</Link>
 
       {error && <p role='alert' className={styles.error}>Couldn't load this company: {error.message}</p>}
-      {loading && !company && <div className={styles.skeleton} aria-busy='true' aria-label='Loading company' />}
+      {loading && !company && <div className={styles.skeleton} role='status' aria-busy='true' aria-label='Loading company' />}
 
       {company && (
         <>
@@ -72,7 +73,7 @@ export default function CompanyPage () {
 
       {((company?.openJobs ?? 0) > 0 || jobs.loading) && (
         <>
-          <JobList jobs={jobs.jobs} loading={jobs.loading} error={jobs.error} />
+          <JobList jobs={jobs.jobs} loading={jobs.loading} error={jobs.error} headingLevel={2} />
           <Pagination currentPage={currentPage} totalPages={Math.ceil(jobs.total / PAGE_SIZE)} onPageChange={handlePageChange} />
         </>
       )}

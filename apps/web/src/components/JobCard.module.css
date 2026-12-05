@@ -28,6 +28,8 @@
 .title {
   font-size: 17px;
   font-weight: 700;
+  /* Keeps the title link at least 24px tall (WCAG 2.5.8 target size) */
+  line-height: 1.45;
 }
 
 .link::after {
@@ -99,5 +101,11 @@
     flex-direction: row;
     align-items: center;
     text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card:hover {
+    transform: none;
   }
 }

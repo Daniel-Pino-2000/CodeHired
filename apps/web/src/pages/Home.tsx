@@ -144,7 +144,9 @@ export default function HomePage () {
           <ul className={styles.chips} aria-label='Popular technologies'>
             {TECHNOLOGIES.filter(({ value }) => POPULAR_TECHNOLOGIES.includes(value)).map(({ value, label }) => (
               <li key={value}>
-                <Link to={`/search?technology=${encodeURIComponent(value)}`} className={styles.chip}>{label}</Link>
+                <Link to={`/search?technology=${encodeURIComponent(value)}`} className={styles.chip}>
+                  {label}<span className='visually-hidden'> jobs</span>
+                </Link>
               </li>
             ))}
           </ul>

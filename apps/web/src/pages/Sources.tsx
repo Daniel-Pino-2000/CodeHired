@@ -26,7 +26,7 @@ export default function SourcesPage () {
       </header>
 
       {error && <p role='alert' className={styles.error}>Couldn't load the sources: {error.message}</p>}
-      {loading && <div className={styles.skeleton} aria-busy='true' aria-label='Loading sources' />}
+      {loading && <div className={styles.skeleton} role='status' aria-busy='true' aria-label='Loading sources' />}
 
       {!loading && !error && (
         <ul className={styles.list}>

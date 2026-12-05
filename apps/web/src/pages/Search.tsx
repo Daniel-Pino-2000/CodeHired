@@ -9,6 +9,7 @@ import type { FilterKey, SearchFilterValues } from '../config.ts'
 import { useJobs, useSources } from '../hooks/useJobs.ts'
 import { updatedAgo } from '../utils/format.ts'
 import styles from './Search.module.css'
+import { scrollToTop } from '../utils/scroll.ts'
 
 const FILTER_KEYS = [...MAIN_FILTER_KEYS, ...MORE_FILTER_KEYS]
 
@@ -58,7 +59,7 @@ export default function SearchPage () {
 
   const handlePageChange = (page: number) => {
     updateParams({ page: page === 1 ? null : page })
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    scrollToTop()
   }
 
   return (
@@ -97,7 +98,7 @@ export default function SearchPage () {
         </div>
       </div>
 
-      <JobList jobs={jobs} loading={loading} error={error} />
+      <JobList jobs={jobs} loading={loading} error={error} headingLevel={2} />
 
       <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={handlePageChange} />
     </section>

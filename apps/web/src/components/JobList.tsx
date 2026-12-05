@@ -7,9 +7,11 @@ interface JobListProps {
   loading: boolean
   error: Error | null
   emptyMessage?: string
+  // The cards' title level: 2 when the list sits right under the page's h1
+  headingLevel?: 2 | 3
 }
 
-export function JobList ({ jobs, loading, error, emptyMessage = 'No jobs match your search.' }: JobListProps) {
+export function JobList ({ jobs, loading, error, emptyMessage = 'No jobs match your search.', headingLevel }: JobListProps) {
   if (error) {
     return (
       <div className={styles.state} role='alert'>
@@ -42,7 +44,7 @@ export function JobList ({ jobs, loading, error, emptyMessage = 'No jobs match y
     <ul className={`${styles.list} ${loading ? styles.stale : ''}`} aria-busy={loading}>
       {jobs.map((job) => (
         <li key={job.id}>
-          <JobCard job={job} />
+          <JobCard job={job} headingLevel={headingLevel} />
         </li>
       ))}
     </ul>
