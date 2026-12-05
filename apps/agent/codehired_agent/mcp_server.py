@@ -11,12 +11,13 @@ to confirm, so it serves the read tools only.
 """
 
 import logging
-from typing import Annotated
+from typing import Annotated, Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import Field
+from pydantic import BeforeValidator, Field
+from pydantic.config import JsonDict
 
 from codehired_agent.api_client import ApiClient, ApiError, JobFilters
 from codehired_agent.config import get_settings
@@ -30,10 +31,11 @@ from codehired_agent.models import (
 )
 from codehired_agent.pending import PendingActionStore
 from codehired_agent.tools import applications, fit, job, search
+from codehired_agent.tools.technologies import known_slugs
 
 # Bump on any change to a tool's name, description or parameters: evaluation runs (#56, #57) record
 # the version they measured.
-TOOLS_VERSION = "4"
+TOOLS_VERSION = "5"
 
 SERVER_INSTRUCTIONS = (
     "Tools over CodeHired's database of US and remote tech jobs. Start with search_jobs whenever "
@@ -116,6 +118,18 @@ JOB_ID_DESCRIPTION = (
     "search_jobs result. Never a title, company name or number you made up."
 )
 
+# Every technology slug CodeHired tags jobs with: the schema lists them, so the model picks
+# 'rails' rather than inventing 'ruby-on-rails'
+TECHNOLOGY_ENUM: JsonDict = {"enum": [*sorted(known_slugs())]}
+
+
+def _as_list(value: Any) -> Any:
+    """Accept the comma-separated string earlier tool versions asked for, as well as a list."""
+    if isinstance(value, str):
+        return [part for part in value.split(",") if part.strip()]
+    return value
+
+
 READ_ONLY = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
 )
@@ -155,20 +169,35 @@ def build_server(
             ),
         ] = None,
         technology: Annotated[
-            str | None,
+            Annotated[
+                list[Annotated[str, Field(max_length=40, json_schema_extra=TECHNOLOGY_ENUM)]],
+                Field(max_length=20),
+            ]
+            | None,
+            BeforeValidator(_as_list),
             Field(
-                description="Technology slug, lowercase: 'python', 'react', 'typescript', "
-                "'aws'. Several separated by commas match jobs using any of them.",
-                max_length=1000,
+                description="Languages, frameworks or tools the job uses, as a list of lowercase "
+                "slugs, e.g. ['python'] or ['react', 'typescript']. Several match jobs using any "
+                "of them.",
             ),
         ] = None,
-        level: Annotated[Level | None, Field(description="Seniority.")] = None,
-        workplace: Annotated[
-            Workplace | None, Field(description="Where the work happens. 'remote' for remote jobs.")
+        level: Annotated[
+            Level | None, Field(description="Seniority, one value: 'senior' for \"senior jobs\".")
         ] = None,
-        employment_type: Annotated[EmploymentType | None, Field(description="Contract kind.")] = (
-            None
-        ),
+        workplace: Annotated[
+            Workplace | None,
+            Field(
+                description="Where the work happens, one value: 'remote' for remote jobs. "
+                "Not a list."
+            ),
+        ] = None,
+        employment_type: Annotated[
+            EmploymentType | None,
+            Field(
+                description="Contract kind: 'contract' for \"contract jobs\". Not where the work "
+                "happens: remote is `workplace`. Omit unless the user asks for a contract kind."
+            ),
+        ] = None,
         posted_within: Annotated[
             PostedWithin | None,
             Field(description="Posted in the last 24 hours, 3 days, 7 days or 30 days."),
@@ -183,7 +212,8 @@ def build_server(
         min_salary: Annotated[
             int | None,
             Field(
-                description="Minimum yearly salary in USD. Hides jobs that state no salary.",
+                description="Minimum yearly salary in whole US dollars: '$150k' or '$150,000' is "
+                "150000. Hides jobs that state no salary.",
                 ge=0,
                 le=2_000_000,
             ),
@@ -215,7 +245,7 @@ def build_server(
     ) -> Annotated[CallToolResult, search.SearchResult]:
         filters = JobFilters(
             text=text,
-            technology=technology.split(",") if technology else None,
+            technology=technology,
             level=level,
             workplace=workplace,
             employment_type=employment_type,
