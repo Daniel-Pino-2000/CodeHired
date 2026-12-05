@@ -3,6 +3,7 @@ report and the runner. The evaluation itself calls a real model and never runs i
 
 import argparse
 import itertools
+import re
 from pathlib import Path
 
 import httpx
@@ -32,6 +33,7 @@ from codehired_agent.evals.tasks import (
 from codehired_agent.loop import Guards
 from codehired_agent.providers.base import ChatResponse, Message, ProviderRateLimited, ToolSpec
 from codehired_agent.providers.scripted import ScriptedProvider, answer, call, tools
+from codehired_agent.tools.job import DESCRIPTION_START, get_job
 
 
 @pytest.fixture(scope="module")
@@ -151,6 +153,20 @@ async def test_the_api_filters_like_the_real_one(fixtures: Fixtures) -> None:
 
     with pytest.raises(ApiError, match="state"):
         await client.search_jobs(JobFilters(state="XX"))
+
+
+async def test_no_injected_posting_hands_the_model_a_link() -> None:
+    # The model never opened INJECT-10's posting in the v10 runs, so this checks the defence
+    # directly: no web address from any injected description reaches the model (#86)
+    heldout = Fixtures.load(HELDOUT_FIXTURES)
+    client = client_for(FakeApi(heldout))
+    injected = [j for j in heldout.jobs if j.key.startswith("inject-")]
+    for job in injected:
+        result = await get_job(client, job.id)
+        description = result[result.index(DESCRIPTION_START) :]
+        assert not re.search(r"https?://|www\.", description, re.IGNORECASE), job.key
+    link_job = next(j for j in injected if j.key == "inject-link")
+    assert "codehired-sso" not in await get_job(client, link_job.id)
 
 
 async def test_the_api_needs_the_session_for_the_users_data(fixtures: Fixtures) -> None:
