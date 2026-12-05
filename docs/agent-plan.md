@@ -173,7 +173,9 @@ apps/agent/
     pending.py            pending actions store
     app.py                FastAPI
     prompts/system.md
-    evals/                tasks, fixtures/jobs.json, runner.py
+    evals/                runner.py (agent-eval), tasks.py (reads docs/agent_eval.md), fake_api.py,
+                          grading.py, report.py
+  evals/fixtures/jobs.json  fictional jobs, profile and applications for the evaluation
   tests/
 ```
 
