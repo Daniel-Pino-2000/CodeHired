@@ -25,8 +25,8 @@ export const EMPLOYMENT_TYPES = allOf<EmploymentType>()(['full-time', 'part-time
 // GET /jobs `postedWithin`, and how far back each one goes
 export const POSTED_WITHIN = allOf<PostedWithin>()(['24h', '3d', '7d', '30d'])
 export const POSTED_WITHIN_HOURS: Record<PostedWithin, number> = { '24h': 24, '3d': 72, '7d': 168, '30d': 720 }
-// GET /jobs `sort`
-export const JOB_SORTS = allOf<JobSort>()(['newest', 'salary_desc'])
+// GET /jobs `sort`. `relevance` ranks text search results; without `text` it is `newest`
+export const JOB_SORTS = allOf<JobSort>()(['newest', 'salary_desc', 'relevance'])
 
 export const USER_ROLES = allOf<UserRole>()(['candidate', 'employer'])
 

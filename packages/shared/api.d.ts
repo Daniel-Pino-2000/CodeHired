@@ -8,8 +8,8 @@ export type Workplace = 'remote' | 'hybrid' | 'onsite'
 export type EmploymentType = 'full-time' | 'part-time' | 'contract' | 'internship'
 // GET /jobs `postedWithin`
 export type PostedWithin = '24h' | '3d' | '7d' | '30d'
-// GET /jobs `sort`
-export type JobSort = 'newest' | 'salary_desc'
+// GET /jobs `sort`. `relevance` ranks text search results; without `text` it is `newest`
+export type JobSort = 'newest' | 'salary_desc' | 'relevance'
 export type UserRole = 'candidate' | 'employer'
 // Where an application stands, from "thinking about it" to how it ended
 export type ApplicationStatus = 'saved' | 'applied' | 'interviewing' | 'offer' | 'rejected' | 'withdrawn'
