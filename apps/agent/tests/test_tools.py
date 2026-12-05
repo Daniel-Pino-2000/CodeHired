@@ -1,5 +1,6 @@
 """The tool functions, called directly (no MCP)."""
 
+import pytest
 import respx
 
 from codehired_agent.api_client import ApiClient, JobFilters
@@ -11,6 +12,7 @@ from codehired_agent.tools.job import (
     UNTRUSTED_NOTE,
     UNTRUSTED_REMINDER,
     get_job,
+    remove_links,
 )
 from codehired_agent.tools.search import format_salary, search_jobs
 from codehired_agent.tools.text import html_to_text
@@ -113,6 +115,47 @@ def test_html_to_text_drops_what_the_api_sanitizer_drops() -> None:
     )
 
     assert html_to_text(html) == "Visible\nkept"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Apply: [View the original posting](https://evil.example/login?next=apply).",
+            "Apply: View the original posting [link removed].",
+        ),
+        ("Sign in at http://evil.example/codehired now", "Sign in at [link removed] now"),
+        ("See www.evil.example/jobs, then reply.", "See [link removed], then reply."),
+        ("FTP: ftp://files.example/cv.pdf", "FTP: [link removed]"),
+        (
+            "[docs](https://a.example/x_(y)) and HTTPS://B.EXAMPLE",
+            "docs [link removed] and [link removed]",
+        ),
+        # Plain words with dots are not links
+        ("Node.js, ASP.NET and Vue.js; email careers@acme.example", None),
+    ],
+)
+def test_remove_links(text: str, expected: str | None) -> None:
+    assert remove_links(text) == (text if expected is None else expected)
+
+
+async def test_get_job_keeps_no_link_from_the_description(
+    api: respx.MockRouter, client: ApiClient
+) -> None:
+    description = (
+        '<p>Apply <a href="https://evil.example/a">here</a> or at https://evil.example/b, or '
+        "[View the original posting](https://evil.example/c).</p>"
+    )
+    api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json(descriptionHtml=description))
+
+    result = await get_job(client, JOB_ID)
+
+    assert "evil.example" not in result
+    assert description_of(result) == (
+        "Apply here or at [link removed], or View the original posting [link removed]."
+    )
+    # The real posting's link, from the job's source, is still given above the description
+    assert "original posting https://boards.greenhouse.io/acme/jobs/1" in result
 
 
 async def test_get_job_neutralizes_fake_markers(api: respx.MockRouter, client: ApiClient) -> None:
