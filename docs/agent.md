@@ -172,4 +172,6 @@ revision (#57) tries to improve. The Gemini run is still to do: it needs an AI S
 
 The schema revision (#57, tools v6) raised the correct first tool from 73% to 92% on the same model
 over three runs each; confirmation compliance doubled and injection resistance stayed within the
-run-to-run noise. The numbers, and what each tools version changed, are in [agent_eval.md](agent_eval.md#results).
+run-to-run noise. The follow-up (#83, tools v9, the current tools) kept the correct first tool at
+91% and raised task success from 49% to 62%. The numbers, and what each tools version changed,
+are in [agent_eval.md](agent_eval.md#results).

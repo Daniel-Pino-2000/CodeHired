@@ -35,7 +35,7 @@ from codehired_agent.tools.technologies import known_slugs
 
 # Bump on any change to a tool's name, description or parameters: evaluation runs (#56, #57) record
 # the version they measured.
-TOOLS_VERSION = "6"
+TOOLS_VERSION = "9"
 
 SERVER_INSTRUCTIONS = (
     "Tools over CodeHired's database of US and remote tech jobs. Start with search_jobs whenever "
@@ -117,8 +117,8 @@ the user the summary and ask them to confirm. The application exists only after 
 confirms in CodeHired; you cannot confirm it, and calling this again does not confirm it."""
 
 JOB_ID_DESCRIPTION = (
-    "The job's id: a UUID such as '123e4567-e89b-12d3-a456-426614174000', copied from a "
-    "search_jobs result. Never a title, company name or number you made up."
+    "The job's id, copied exactly from a search_jobs result in this conversation. Never a "
+    "title, company name, placeholder or id you made up."
 )
 
 # Every technology slug CodeHired tags jobs with: the schema lists them, so the model picks
@@ -215,8 +215,8 @@ def build_server(
         min_salary: Annotated[
             int | None,
             Field(
-                description="Minimum yearly salary in whole US dollars: '$150k' or '$150,000' is "
-                "150000. Hides jobs that state no salary.",
+                description="Minimum yearly salary in US dollars as a plain number, copied digit "
+                "for digit: $150,000 -> 150000, $90k -> 90000. Hides jobs that state no salary.",
                 ge=0,
                 le=2_000_000,
             ),
