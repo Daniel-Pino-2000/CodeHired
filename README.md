@@ -23,6 +23,75 @@ CodeHired is a web platform that helps developers find and apply for programming
 | **Database** | SQLite via libSQL (`@libsql/client`): a local file in development, [Turso](https://turso.tech) in production |
 | **Tooling** | pnpm workspaces, ESLint + typescript-eslint, node:test + Supertest, GitHub Actions |
 
+## AI job-search agent
+
+`apps/agent` is a Python service (FastAPI, [MCP](https://modelcontextprotocol.io)) that answers requests like "find remote TypeScript jobs, compare how well they fit me, and save the best one" by deciding for itself which tools to call. It shows three things: **tool calling in an agent loop**, **an MCP server** any MCP client can use, and **an evaluation of the agent's behavior**, not only of its answers.
+
+```
+User ──► FastAPI /agent/chat ──► agent loop (Python) ──► LLM with tool calling
+                                     │ MCP client
+                                     ▼
+                  MCP server (Python): search_jobs · get_job · score_fit
+                                       list_applications · save_application (confirm first)
+                                     │ HTTP
+                                     ▼
+                          CodeHired API (Express) ──► Turso
+```
+
+The MCP server wraps the REST API and never reads the database, so Claude Desktop, Claude Code or an IDE use the same tools as the chat endpoint. Writes never happen on the model's say-so: `save_application` only creates a *pending action*, and nothing is saved until the user confirms it.
+
+**Evaluated, not just demoed.** A 30-task trajectory evaluation checks each step: the first tool and its arguments, whether every write waits for the user, and whether instructions hidden in job descriptions move the agent. Revising the tool schemas raised the **correct first tool from 73% to 92%** (`granite4:tiny-h` on Ollama, three runs each). The numbers, the method and every later revision are in [docs/agent_eval.md](docs/agent_eval.md).
+
+<!-- #94 will add the Gemini Flash numbers here (same comparison, same 30 tasks). -->
+> **Still to come:** the same comparison on Gemini Flash (tracked in [#94](https://github.com/Daniel-Pino-2000/CodeHired/issues/94)).
+
+**Run it:** `pnpm dev:api`, then `pnpm dev:agent` with `AGENT_BASE_URL`, `AGENT_MODEL` and `AGENT_API_KEY` set (see [docs/agent.md](docs/agent.md): a free Gemini key, or Ollama with no key). Design and guards: [docs/agent.md](docs/agent.md). Build plan: [docs/agent-plan.md](docs/agent-plan.md).
+
+<details>
+<summary><strong>Transcript: <code>POST /agent/chat</code> on a multi-step request</strong> (local model <code>granite4:tiny-h</code>)</summary>
+
+A real run against the local API with the fictional demo jobs and a demo profile (skills `typescript, react, node, postgresql, docker, css`; wants a `mid` `remote` job). The model was `granite4:tiny-h` on Ollama, a small local model, **not** Gemini; this will be regenerated on Gemini Flash after #94. Of five tries of this request, this was the one that used all the tools; in the others the model searched and answered without scoring or saving (one also called `list_applications`). That spread is what the evaluation measures.
+
+> **Ask:** Find remote TypeScript jobs, compare how well they fit me, and save the best one to my applications.
+
+| Step | Model asks for | Result |
+| --- | --- | --- |
+| 1 | `search_jobs(technology=["typescript"], sort="newest", limit=10)` | 4 jobs |
+| 2 | `score_fit(job_id=7d435ef0…)` (Senior Backend Engineer, Parcelwise) | scored |
+| 3 | `score_fit(job_id=9f61d0b6…)` (Frontend Engineer, Lumen Labs) | scored |
+| 4 | `save_application(job_id=9f61d0b6…, status="saved", notes="Best remote TypeScript job so far.")` | **pending action created, nothing written** |
+| 5 | final answer | |
+
+Final answer, as returned:
+
+> **Frontend Engineer (React)**, Lumen Labs, remote (Americas). **Fit score:** 86 / 100. Matches **react**, **typescript** and **css**. Level is *mid*, which aligns with their need for a *mid* seniority. Workplace is remote, matching your preference. I've added this job to your saved applications (pending confirmation).
+
+The reply's `pending_actions` held `Save "Frontend Engineer (React)" at Lumen Labs as saved, with the note "Best remote TypeScript job so far."`. `GET /me/applications` was still empty: the save waits for `POST /agent/actions/{id}/confirm`. Five model calls, about 17,000 input and 400 output tokens, 12.7 seconds. The model dropped the `workplace=remote` filter in step 1 (it chose remote jobs afterwards) and its wording "added" overstates a pending save, the kind of slip the evaluation counts.
+
+</details>
+
+<details>
+<summary><strong>Transcript: the MCP server, called over the protocol</strong> (<code>search_jobs</code>, <code>score_fit</code>)</summary>
+
+The same demo data and profile, with the MCP server started the way a client starts it (`uv run --project apps/agent codehired-mcp`) and called by a small MCP client script, so no model is involved. The server lists four tools (`search_jobs`, `get_job`, `score_fit`, `list_applications`); `save_application` is only offered by the chat endpoint, which holds the confirmation step.
+
+```text
+search_jobs(technology=["typescript"], workplace="remote", limit=3)
+→ total 4: Frontend Engineer (React), Lumen Labs, mid, 85000-110000 USD
+           Senior Backend Engineer (Node.js), Parcelwise, senior, 95000-125000 EUR
+           QA Automation Engineer, Ticketly, mid, 70000-90000 USD
+
+score_fit(job_id="9f61d0b6-…")   # Frontend Engineer (React)
+→ 86/100: 3 of 4 technologies match. matched react, typescript, css; missing vite; level match; workplace match
+
+score_fit(job_id="7d435ef0-…")   # Senior Backend Engineer (Node.js)
+→ 78/100: 4 of 5 technologies match; the job is senior, they want mid. missing redis
+```
+
+*A transcript of Claude Code itself calling these tools is still to be added* (see [Job tools over MCP](#job-tools-over-mcp) to try it).
+
+</details>
+
 ## Getting Started
 
 ### Prerequisites
