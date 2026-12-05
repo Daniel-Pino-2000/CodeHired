@@ -6,7 +6,7 @@ import { UserModel } from '../models/user.js'
 import { loginSchema, registerSchema } from '../schemas/auth.js'
 import type { User } from '../types.js'
 import { hashPassword, verifyNothing, verifyPassword } from '../utils/password.js'
-import { sessionCookieOptions, signSession } from '../utils/session.js'
+import { readSessionCookie, sessionCookieOptions, signSession } from '../utils/session.js'
 
 async function startSession (res: Response, user: User) {
   res.cookie(CONFIG.SESSION_COOKIE, await signSession(user.id), {
@@ -65,12 +65,11 @@ export class AuthController {
     return res.sendStatus(204)
   }
 
+  // Signed out is an answer, not an error: `{ user: null }` with a 200, so a visitor's page load
+  // logs no failed request. A cookie that no longer holds a valid session is removed.
   static async me (req: Request, res: Response) {
     const user = await currentUser(req)
-    if (!user) {
-      endSession(res)
-      return res.status(401).json({ error: 'Not signed in' })
-    }
+    if (!user && readSessionCookie(req) !== undefined) endSession(res)
     return res.json({ user })
   }
 }

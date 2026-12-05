@@ -141,21 +141,26 @@ describe('GET /auth/me', () => {
     assert.deepEqual(res.body.user, registered.body.user)
   })
 
-  test('answers 401 without a session', async () => {
+  // Signed out is not an error (#90): the web app asks on every page load
+  test('answers 200 with a null user without a session, and sets no cookie', async () => {
     const res = await request(app).get('/auth/me')
 
-    assert.equal(res.status, 401)
+    assert.equal(res.status, 200)
+    assert.deepEqual(res.body, { user: null })
+    assert.equal(res.headers['set-cookie'], undefined)
   })
 
-  test('answers 401 for a tampered token', async () => {
+  test('answers a null user and clears the cookie for a tampered token', async () => {
     const pair = cookiePair(await register())
 
     const res = await request(app).get('/auth/me').set('Cookie', `${pair.slice(0, -2)}xx`)
 
-    assert.equal(res.status, 401)
+    assert.equal(res.status, 200)
+    assert.deepEqual(res.body, { user: null })
+    assert.match(sessionCookie(res), new RegExp(`^${COOKIE}=;`))
   })
 
-  test('answers 401 for a token signed with another secret', async () => {
+  test('answers a null user for a token signed with another secret', async () => {
     const { body } = await register()
     const forged = await new SignJWT()
       .setProtectedHeader({ alg: 'HS256' })
@@ -166,17 +171,20 @@ describe('GET /auth/me', () => {
 
     const res = await request(app).get('/auth/me').set('Cookie', `${COOKIE}=${forged}`)
 
-    assert.equal(res.status, 401)
+    assert.equal(res.status, 200)
+    assert.deepEqual(res.body, { user: null })
   })
 
-  test('answers 401 once the account is gone', async () => {
+  test('answers a null user and clears the cookie once the account is gone', async () => {
     const { body } = await register()
     const token = await signSession(body.user.id)
     await db.execute({ sql: 'DELETE FROM users WHERE id = ?', args: [body.user.id] })
 
     const res = await request(app).get('/auth/me').set('Cookie', `${COOKIE}=${token}`)
 
-    assert.equal(res.status, 401)
+    assert.equal(res.status, 200)
+    assert.deepEqual(res.body, { user: null })
+    assert.match(sessionCookie(res), new RegExp(`^${COOKIE}=;`))
   })
 })
 

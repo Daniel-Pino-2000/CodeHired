@@ -1,4 +1,4 @@
-import type { AuthResponse, User } from '@codehired/shared/api'
+import type { AuthResponse, MeResponse, User } from '@codehired/shared/api'
 import { create } from 'zustand'
 import { getJson, postJson } from '../services/api.ts'
 
@@ -31,9 +31,9 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   fetchMe: async () => {
     let user: User | null = null
     try {
-      ;({ user } = await getJson<AuthResponse>('/auth/me'))
+      ;({ user } = await getJson<MeResponse>('/auth/me'))
     } catch {
-      // 401 (no or expired session) or the API is down: either way nobody is signed in
+      // The API is down: show the signed-out state
     }
     // A login or register that finished first wins over this older answer
     if (get().status === 'loading') set({ user, status: 'ready' })

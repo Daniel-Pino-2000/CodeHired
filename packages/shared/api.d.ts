@@ -112,9 +112,15 @@ export interface User {
   createdAt: string
 }
 
-// POST /auth/register, POST /auth/login and GET /auth/me
+// POST /auth/register and POST /auth/login
 export interface AuthResponse {
   user: User
+}
+
+// GET /auth/me: `user` is null when nobody is signed in (no cookie, or one that no longer holds a
+// valid session)
+export interface MeResponse {
+  user: User | null
 }
 
 // GET /me/saved-jobs: a job the signed-in user saved
