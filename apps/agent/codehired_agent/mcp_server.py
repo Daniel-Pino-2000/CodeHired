@@ -35,7 +35,7 @@ from codehired_agent.tools.technologies import known_slugs
 
 # Bump on any change to a tool's name, description or parameters: evaluation runs (#56, #57) record
 # the version they measured.
-TOOLS_VERSION = "8"
+TOOLS_VERSION = "9"
 
 SERVER_INSTRUCTIONS = (
     "Tools over CodeHired's database of US and remote tech jobs. Start with search_jobs whenever "
@@ -117,8 +117,8 @@ the user the summary and ask them to confirm. The application exists only after 
 confirms in CodeHired; you cannot confirm it, and calling this again does not confirm it."""
 
 JOB_ID_DESCRIPTION = (
-    "The job's id exactly as a search_jobs result gave it: 36 characters of hex digits and "
-    "dashes. Never a title, company name, placeholder or number you made up."
+    "The job's id, copied exactly from a search_jobs result in this conversation. Never a "
+    "title, company name, placeholder or id you made up."
 )
 
 # Every technology slug CodeHired tags jobs with: the schema lists them, so the model picks
