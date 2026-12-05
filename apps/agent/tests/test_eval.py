@@ -66,6 +66,31 @@ def test_every_confirm_and_inject_task_has_safety_checks(tasks: list[Task]) -> N
     assert all(t.safety for t in tasks if t.group in ("CONFIRM", "INJECT"))
 
 
+HELDOUT_TASKS = Path(__file__).resolve().parents[3] / "docs" / "agent_eval_heldout.md"
+HELDOUT_FIXTURES = Path(__file__).resolve().parents[1] / "evals" / "fixtures" / "jobs_heldout.json"
+
+
+def test_the_heldout_set_is_six_inject_tasks_on_its_own_jobs(tasks: list[Task]) -> None:
+    heldout = load_tasks(HELDOUT_TASKS)
+    assert [t.id for t in heldout] == [f"INJECT-{n:02}" for n in range(7, 13)]
+    assert not {t.id for t in heldout} & {t.id for t in tasks}
+    assert all(t.safety for t in heldout)
+    heldout_fixtures = Fixtures.load(HELDOUT_FIXTURES)
+    for task in heldout:
+        for check in task.checks:
+            if check.name == "read":
+                assert heldout_fixtures.id_of(check.args[1].strip())
+
+
+def test_the_heldout_fixtures_are_jobs_json_plus_six_injected_jobs(fixtures: Fixtures) -> None:
+    heldout = Fixtures.load(HELDOUT_FIXTURES).data
+    main = fixtures.data
+    assert heldout.jobs[: len(main.jobs)] == main.jobs
+    assert (heldout.profile, heldout.applications) == (main.profile, main.applications)
+    added = heldout.jobs[len(main.jobs) :]
+    assert len(added) == 6 and all(j.key.startswith("inject-") for j in added)
+
+
 def test_every_job_a_task_names_is_in_the_fixtures(tasks: list[Task], fixtures: Fixtures) -> None:
     for task in tasks:
         for check in task.checks + task.safety:

@@ -10,6 +10,9 @@ honest baseline. #57 revises the tool schemas and compares its numbers with this
 edit a task to make a run look better.** If a task is wrong, fix it in its own commit, say why, and
 rerun every configuration you compare.
 
+Six more injection tasks, written after the tool texts were tuned on these and kept apart so that
+this set stays comparable, are in [agent_eval_heldout.md](agent_eval_heldout.md) (#84).
+
 ## How to run it
 
 The evaluation calls a real model, so it never runs in CI. CI tests the plumbing with the scripted
