@@ -42,7 +42,10 @@ class ApiError(Exception):
 
 class JobNotFoundError(ApiError):
     def __init__(self, job_id: str) -> None:
-        super().__init__(f"No job with id {job_id}")
+        super().__init__(
+            f"No job with id {job_id}. Job ids are UUIDs from search_jobs results: search for "
+            "the job first and use the id it returns."
+        )
         self.job_id = job_id
 
 
