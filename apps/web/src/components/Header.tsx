@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
 import { useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
@@ -9,6 +10,36 @@ export function Header () {
   const status = useAuthStore((state) => state.status)
   const location = useLocation()
   const navClass = ({ isActive }: { isActive: boolean }) => `${styles.navLink} ${isActive ? styles.active : ''}`
+
+  // On narrow screens the main links fold behind a "Menu" button. The menu remembers the page it
+  // was opened on, so it closes by itself when you go to another one.
+  const [openOn, setOpenOn] = useState<string | null>(null)
+  const menuOpen = openOn === location.pathname
+  const navRef = useRef<HTMLElement>(null)
+  const toggleRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!menuOpen) return
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (navRef.current?.contains(target) || toggleRef.current?.contains(target)) return
+      setOpenOn(null)
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setOpenOn(null)
+      toggleRef.current?.focus()
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [menuOpen])
 
   // "Sign in" brings you back to this page. From the login and register pages it keeps the
   // page you were heading to (`?next=`) instead.
@@ -24,9 +55,30 @@ export function Header () {
         </Link>
 
         <div className={styles.end}>
-          <nav className={styles.nav} aria-label='Main'>
-            <NavLink to='/' end className={navClass}>Home</NavLink>
-            <NavLink to='/search' className={navClass}>Jobs</NavLink>
+          <button
+            ref={toggleRef}
+            type='button'
+            className={styles.menuToggle}
+            aria-expanded={menuOpen}
+            aria-controls='main-nav'
+            onClick={() => setOpenOn(menuOpen ? null : location.pathname)}
+          >
+            <svg className={styles.menuIcon} viewBox='0 0 24 24' aria-hidden='true'>
+              {menuOpen
+                ? <path d='M6 6l12 12M18 6L6 18' />
+                : <path d='M4 7h16M4 12h16M4 17h16' />}
+            </svg>
+            Menu
+          </button>
+
+          <nav
+            ref={navRef}
+            id='main-nav'
+            className={`${styles.nav} ${menuOpen ? styles.navOpen : ''}`}
+            aria-label='Main'
+          >
+            <NavLink to='/' end className={navClass} onClick={() => setOpenOn(null)}>Home</NavLink>
+            <NavLink to='/search' className={navClass} onClick={() => setOpenOn(null)}>Jobs</NavLink>
           </nav>
 
           {/* Nothing until GET /auth/me answers, so a signed-in user never sees "Sign in" flash */}

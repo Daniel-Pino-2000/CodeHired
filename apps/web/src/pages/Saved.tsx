@@ -29,6 +29,7 @@ export default function SavedPage () {
       </header>
 
       <JobList
+        headingLevel={2}
         jobs={status === 'ready' ? jobs : []}
         loading={loading}
         error={status === 'error' ? error : null}

@@ -77,7 +77,7 @@ export default function ApplicationsPage () {
         </div>
       )}
 
-      {loading && <div className={styles.skeleton} aria-busy='true' aria-label='Loading applications' />}
+      {loading && <div className={styles.skeleton} role='status' aria-busy='true' aria-label='Loading applications' />}
 
       {status === 'error' && (
         <div className={styles.state} role='alert'>

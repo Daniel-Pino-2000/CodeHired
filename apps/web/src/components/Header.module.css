@@ -71,12 +71,62 @@
   font-size: 14px;
 }
 
-@media (max-width: 480px) {
+.menuToggle {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.menuToggle:hover {
+  border-color: var(--color-text-muted);
+}
+
+.menuIcon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* Phones: the links fold into a panel under the header, opened by the Menu button */
+@media (max-width: 640px) {
   .end {
-    gap: 4px;
+    gap: 8px;
+  }
+
+  .menuToggle {
+    display: inline-flex;
+  }
+
+  .nav {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 12px 12px;
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-border);
+    box-shadow: var(--shadow-md);
+  }
+
+  .navOpen {
+    display: flex;
   }
 
   .navLink {
-    padding: 8px 10px;
+    padding: 12px 14px;
   }
 }

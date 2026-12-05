@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { lazy, useEffect } from 'react'
 import { Route, Routes } from 'react-router'
 import { Layout } from './components/Layout.tsx'
 import { ProtectedRoute } from './components/ProtectedRoute.tsx'
@@ -6,18 +6,21 @@ import { useApplicationsStore } from './store/applicationsStore.ts'
 import { useAuthStore } from './store/authStore.ts'
 import { useFavoritesStore } from './store/favoritesStore.ts'
 import { useProfileStore } from './store/profileStore.ts'
-import HomePage from './pages/Home.tsx'
-import SearchPage from './pages/Search.tsx'
-import JobDetailPage from './pages/JobDetail.tsx'
-import CompanyPage from './pages/Company.tsx'
-import SourcesPage from './pages/Sources.tsx'
-import LoginPage from './pages/Login.tsx'
-import RegisterPage from './pages/Register.tsx'
-import AccountPage from './pages/Account.tsx'
-import SavedPage from './pages/Saved.tsx'
-import ApplicationsPage from './pages/Applications.tsx'
-import ProfilePage from './pages/Profile.tsx'
-import NotFoundPage from './pages/NotFound.tsx'
+
+// Each page is its own chunk, so a visit downloads only the pages it opens. Layout wraps them in
+// Suspense while a chunk loads.
+const HomePage = lazy(() => import('./pages/Home.tsx'))
+const SearchPage = lazy(() => import('./pages/Search.tsx'))
+const JobDetailPage = lazy(() => import('./pages/JobDetail.tsx'))
+const CompanyPage = lazy(() => import('./pages/Company.tsx'))
+const SourcesPage = lazy(() => import('./pages/Sources.tsx'))
+const LoginPage = lazy(() => import('./pages/Login.tsx'))
+const RegisterPage = lazy(() => import('./pages/Register.tsx'))
+const AccountPage = lazy(() => import('./pages/Account.tsx'))
+const SavedPage = lazy(() => import('./pages/Saved.tsx'))
+const ApplicationsPage = lazy(() => import('./pages/Applications.tsx'))
+const ProfilePage = lazy(() => import('./pages/Profile.tsx'))
+const NotFoundPage = lazy(() => import('./pages/NotFound.tsx'))
 
 export default function App () {
   const fetchMe = useAuthStore((state) => state.fetchMe)
