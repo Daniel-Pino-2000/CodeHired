@@ -1,8 +1,11 @@
 import { createApp } from './app.js'
-import { CONFIG } from './config.js'
+import { assertProductionConfig, CONFIG } from './config.js'
 import { runMigrations } from './db/migrations.js'
 import { seedJobs } from './db/seed.js'
 import { JobModel } from './models/job.js'
+
+// Refuses to start without the settings production needs (JWT_SECRET)
+assertProductionConfig()
 
 const applied = await runMigrations()
 if (applied.length > 0) {

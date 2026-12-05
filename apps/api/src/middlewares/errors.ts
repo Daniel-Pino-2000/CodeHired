@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express'
+import { reportError } from '../sentry.js'
 
 export function notFound (req: Request, res: Response) {
   res.status(404).json({ error: `Route ${req.method} ${req.path} not found` })
@@ -23,5 +24,8 @@ export function errorHandler (err: HttpError, req: Request, res: Response, next:
 
   delete err.body
   console.error(err)
-  res.status(500).json({ error: 'Internal server error' })
+  // Reported before answering, so the event has left before the function can be frozen
+  reportError(err)
+    .catch(() => {})
+    .finally(() => res.status(500).json({ error: 'Internal server error' }))
 }

@@ -1,5 +1,7 @@
 const DATABASE_URL = process.env.DATABASE_URL ?? 'file:codehired.db'
-const NODE_ENV = process.env.NODE_ENV ?? 'development'
+// Vercel sets VERCEL=1 in its builds and functions: a deployment is never development, even if
+// NODE_ENV were missing (which would otherwise mean insecure cookies and the fallback secret)
+const NODE_ENV = process.env.NODE_ENV || (process.env.VERCEL ? 'production' : 'development')
 const IS_DEVELOPMENT = NODE_ENV === 'development'
 
 // Signs the session cookies. Development and tests fall back to a fixed secret so the API runs
@@ -25,6 +27,10 @@ export const CONFIG = {
   // client's IP: one on Vercel, none locally (the Vite proxy does not send the header)
   TRUST_PROXY: Number(process.env.TRUST_PROXY || (IS_DEVELOPMENT ? 0 : 1)),
   JWT_SECRET,
+  // Error tracking: errors that answer 500 go to Sentry when set, nowhere else when not
+  SENTRY_DSN: process.env.SENTRY_DSN || undefined,
+  // `production` or `preview` on Vercel, so Sentry tells the two apart
+  DEPLOY_ENV: process.env.VERCEL_ENV || NODE_ENV,
   SESSION_COOKIE: 'codehired_session',
   SESSION_DAYS: 7,
   // Login attempts per IP and window; registrations get the same budget
@@ -34,3 +40,16 @@ export const CONFIG = {
   DEFAULT_COMPANIES_PAGE_SIZE: 24,
   MAX_COMPANIES_PAGE_SIZE: 100
 } as const
+
+// Settings a production API cannot run without. The server and the Vercel function call this
+// before answering anything, so a missing secret fails the deployment's every request (and its
+// logs say why) instead of only the sign-in routes. Development and tests skip it.
+export function assertProductionConfig ({ NODE_ENV, JWT_SECRET }: { NODE_ENV: string, JWT_SECRET: string | undefined } = CONFIG) {
+  if (NODE_ENV !== 'production') return
+  if (!JWT_SECRET) {
+    throw new Error('JWT_SECRET is not set: it is required in production (see docs/deploy.md)')
+  }
+  if (JWT_SECRET.length < 32) {
+    throw new Error('JWT_SECRET is too short: use at least 32 random characters (see docs/deploy.md)')
+  }
+}

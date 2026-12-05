@@ -1,0 +1,186 @@
+# Deploying CodeHired (Vercel + Turso, $0)
+
+CodeHired runs on free plans only:
+
+| Piece | Where | Plan |
+| --- | --- | --- |
+| Web app (`apps/web`) and API (`apps/api`) | [Vercel](https://vercel.com), one project | Hobby (free) |
+| Database | [Turso](https://turso.tech) (hosted libSQL) | Free |
+| Migrations and job ingestion | GitHub Actions | Free for public repositories |
+| Error tracking (optional) | [Sentry](https://sentry.io) | Developer (free) |
+| Uptime check (optional) | [UptimeRobot](https://uptimerobot.com) | Free |
+
+The agent (`apps/agent`, Python) is not part of this deployment.
+
+You never run a command against the production database yourself: GitHub Actions creates the tables and keeps them up to date (see [Migrations](#migrations)).
+
+## How it fits together
+
+One Vercel project serves both apps from one address (`https://<project>.vercel.app`):
+
+- `/api/...` goes to the API, which runs as a single [Vercel Function](https://vercel.com/docs/functions/runtimes/node-js) (`api/index.js` at the repository root, which re-exports `apps/api/src/vercel.ts`).
+- Everything else is the web app, a static Vite build. A path that is not a file (`/jobs/42`, `/profile`) gets `index.html`, and React Router shows the page.
+
+Both live on one origin on purpose: the session cookie is then a first-party cookie, and the browser never makes a cross-origin call, so CORS needs no setup.
+
+Why one project rather than two (a web project and an API project joined by a rewrite)? One project means one import, one set of environment variables, one deployment per commit, and preview deployments where the web app and the API always match. Two projects would need a rewrite to the other project's address, which breaks on previews (each preview of the web app would call the production API).
+
+All of this is set in [`vercel.json`](../vercel.json) at the repository root, so the import screen needs almost no changes:
+
+```json
+{
+  "framework": null,
+  "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "pnpm --filter @codehired/api --filter @codehired/web build",
+  "outputDirectory": "apps/web/dist",
+  "rewrites": [
+    { "source": "/api", "destination": "/api" },
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
+```
+
+- `framework: null` is the "Other" preset ([vercel.json reference](https://vercel.com/docs/project-configuration/vercel-json)). The repository root is a pnpm workspace, not a Vite app, so no preset fits.
+- The build compiles the API to `apps/api/dist` (the function imports it from there) and builds the web app to `apps/web/dist` (served as static files).
+- Rewrites keep the URL the browser asked for ([Rewrites](https://vercel.com/docs/rewrites)). The first match wins, so the `/api` rules come before the catch-all. Static files (`/assets/...`, `/favicon.svg`) are served before the catch-all applies, the same pattern as Vercel's [Vite SPA example](https://vercel.com/docs/frameworks/frontend/vite).
+- The API's routes have no `/api` prefix (`/jobs`, the same as behind Vite's proxy in development); the function removes it before Express sees the request.
+
+## 1. Create the Turso database
+
+Skip this if you already did it for the ingestion workflow (owner checklist, step 1).
+
+1. Sign up at [app.turso.tech](https://app.turso.tech) (GitHub sign-in works).
+2. Create a database named `codehired` in a US region (close to Vercel's default function region, Washington, D.C.).
+3. On the database's page, copy its URL: `libsql://codehired-<your-user>.turso.io`.
+4. Create an auth token for the database (on the same page; with the CLI: `turso db tokens create codehired`, see [docs.turso.tech](https://docs.turso.tech)). Copy it: it is shown once.
+5. Save both as GitHub repository secrets, from the repository folder (each command asks for the value, so it never lands in your shell history):
+
+   ```powershell
+   gh secret set DATABASE_URL
+   gh secret set DATABASE_AUTH_TOKEN
+   ```
+
+   Or in the browser: **Settings > Secrets and variables > Actions > New repository secret**.
+
+Then start the [Migrate database](../.github/workflows/migrate.yml) workflow once (**Actions > Migrate database > Run workflow**, or `gh workflow run migrate.yml`). Its summary lists the migrations it applied. You can skip this: the next scheduled ingestion migrates first anyway.
+
+Keep the URL and the token at hand: Vercel needs them too (step 3).
+
+## 2. Import the repository on Vercel
+
+1. Sign up at [vercel.com/signup](https://vercel.com/signup) and choose **Continue with GitHub**. Pick the **Hobby** plan. Hobby is free and meant for personal projects; read [Vercel's terms](https://vercel.com/legal/terms) before using it for anything commercial.
+2. Open [vercel.com/new](https://vercel.com/new). Under **Import Git Repository**, connect your GitHub account if asked, and let the Vercel GitHub app see the `CodeHired` repository (all repositories, or only this one).
+3. Click **Import** next to `CodeHired`. The **Configure Project** screen opens. Its fields:
+
+   | Field | What to enter |
+   | --- | --- |
+   | **Vercel Team** | Your personal account (Hobby) |
+   | **Project Name** | `codehired`. It becomes the address, `https://codehired.vercel.app`, if that name is free; otherwise Vercel adds a suffix. It can be changed later |
+   | **Framework Preset** | `Other`. `vercel.json` sets this anyway; if the screen picked something else (Vite), change it to `Other` |
+   | **Root Directory** | Leave it as `./` (the repository root). Do **not** pick `apps/web` or `apps/api`: the build needs the whole workspace, and the API function lives in `api/` at the root |
+   | **Build and Output Settings** | Leave every override switch **off**. `vercel.json` sets the commands: Build `pnpm --filter @codehired/api --filter @codehired/web build`, Output Directory `apps/web/dist`, Install `pnpm install --frozen-lockfile` |
+   | **Environment Variables** | Add the variables in step 3 now, before the first deploy |
+
+4. Click **Deploy**. The first deployment of a project is a production deployment ([Environments](https://vercel.com/docs/deployments/environments)). It takes a few minutes; when it is done, Vercel shows the address.
+
+Monorepo notes ([Monorepos](https://vercel.com/docs/monorepos)): Vercel installs with pnpm because the repository has a `pnpm-lock.yaml` ([Node.js runtime](https://vercel.com/docs/functions/runtimes/node-js)), and uses the Node.js major version from `engines.node` in the root `package.json` (`>=22`, so the newest Vercel offers; [Node.js versions](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions)).
+
+## 3. Environment variables
+
+Add them on the import screen, or later in the project: **Settings > Environment Variables**. For each one, tick the environments it applies to. A change only reaches new deployments: after changing one, redeploy (**Deployments**, the **...** menu on the latest one, **Redeploy**) ([Environment variables](https://vercel.com/docs/environment-variables)).
+
+| Name | Required | Environments | Value |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | Yes | Production, Preview | The Turso URL from step 1: `libsql://codehired-<your-user>.turso.io` |
+| `DATABASE_AUTH_TOKEN` | Yes | Production, Preview | The Turso token from step 1 |
+| `JWT_SECRET` | Yes | Production, Preview | 32 random bytes, generated as below. The API refuses to answer without it (or with fewer than 32 characters) |
+| `SENTRY_DSN` | No | Production (and Preview if you want preview errors too) | Your Sentry project's DSN (step 5). Without it no error is sent anywhere |
+
+Generate `JWT_SECRET` in PowerShell (it prints the value once; paste it straight into Vercel and don't save it anywhere else):
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+Mark `DATABASE_AUTH_TOKEN`, `JWT_SECRET` and `SENTRY_DSN` as secret if the form offers it (secret values are write-only after saving). Changing `JWT_SECRET` later signs everyone out; nothing else breaks.
+
+Do **not** set these; the defaults are right on Vercel:
+
+| Name | Why not |
+| --- | --- |
+| `NODE_ENV` | Vercel sets `VERCEL=1`, and the API treats every Vercel deployment as production (secure cookies, `JWT_SECRET` required, no demo jobs). Setting `NODE_ENV=production` in the project would also apply to the build, where it makes pnpm skip the dev dependencies the build needs (TypeScript, Vite) |
+| `CORS_ORIGINS` | The web app and the API share one origin, so the browser makes no CORS requests |
+| `TRUST_PROXY` | Defaults to `1` outside development: Vercel's proxy is the one hop in front of the API, so the login rate limit counts the visitor's IP |
+| `PORT` | A function doesn't listen on a port |
+
+Previews and production share the one Turso database (a second database would need its own migrations and ingestion). So a preview deployment shows real jobs and real accounts. A pull request that adds a migration can fail on its preview until it merges and the migration runs; that's expected.
+
+## 4. Check the deployment
+
+Open, with your address:
+
+- `https://<project>.vercel.app/api/health`: `{"status":"ok"}`
+- `https://<project>.vercel.app/`: the home page with jobs (after the first ingestion has run)
+- `https://<project>.vercel.app/jobs`: reload the page; it must still load (the SPA fallback)
+- Register an account, sign out, sign in: the session cookie works
+
+If `/api/health` answers `500`, open the project's **Logs** tab. `JWT_SECRET is not set` or `JWT_SECRET is too short` means step 3 is incomplete; add it and redeploy. `no such table` means the database is not migrated yet: run the Migrate database workflow.
+
+## Preview and production deployments
+
+([Environments](https://vercel.com/docs/deployments/environments))
+
+- **Production:** every push to `main` (each merged pull request) deploys to the production address.
+- **Preview:** every push to another branch, and every pull request, gets its own address; Vercel's bot comments it on the pull request. Previews use the variables ticked for **Preview**. New projects protect previews with Vercel Authentication by default (only you, signed in to Vercel, can open them; **Settings > Deployment Protection**); production is public.
+- **Rollback:** on **Deployments**, an earlier production deployment's **...** menu can put it back (Instant Rollback) in seconds.
+- Changes to `apps/agent` or the docs alone still redeploy; that's harmless.
+
+## Migrations
+
+Two GitHub Actions workflows apply `apps/api/src/db/migrations/*.sql` to Turso with `pnpm db:migrate`, which skips the migrations already applied:
+
+- [Migrate database](../.github/workflows/migrate.yml): on every push to `main` that changes a migration, and on demand (**Actions > Migrate database > Run workflow**).
+- [Ingest jobs](../.github/workflows/ingest.yml): every scheduled or manual run migrates before it ingests (except a dry run), so a new database gets its tables on the first run.
+
+Both skip cleanly, with a notice and a green run, while the `DATABASE_URL` and `DATABASE_AUTH_TOKEN` repository secrets are missing, and they never run at the same time (one concurrency group). The API function never migrates.
+
+A migration should keep the previous code working (add columns and tables; don't rename or drop in the same change), because Vercel may deploy the new code a minute before the migration runs, or the other way around.
+
+## 5. Error tracking with Sentry (optional)
+
+The API reports every error that answers `500` to Sentry when `SENTRY_DSN` is set, and does nothing without it ([`apps/api/src/sentry.ts`](../apps/api/src/sentry.ts)). It sends the error and its stack trace only: no request bodies, cookies, headers or query strings. Client mistakes (`400`, `404`, `429`) are never reported.
+
+1. Sign up at [sentry.io/signup](https://sentry.io/signup/) (Developer plan: free, 5,000 errors a month).
+2. Create a project with the platform **Node.js** (or **Express**). Skip the SDK setup steps: the code is already in place.
+3. Copy the project's **DSN** (**Project Settings > Client Keys (DSN)**; it looks like `https://<key>@o<number>.ingest.<region>.sentry.io/<number>`).
+4. Add it in Vercel as `SENTRY_DSN` (step 3), for Production, and redeploy.
+
+Events are tagged with the environment (`production` or `preview`, from Vercel's `VERCEL_ENV`). The web app has no Sentry yet.
+
+## 6. Uptime check with UptimeRobot (optional)
+
+1. Sign up at [dashboard.uptimerobot.com/sign-up](https://dashboard.uptimerobot.com/sign-up/) (free: 50 monitors, checked every 5 minutes).
+2. **New monitor**: type **HTTP(s)**, URL `https://<project>.vercel.app/api/health`, interval 5 minutes, and your email as the alert contact.
+
+`/api/health` answers `200 {"status":"ok"}` when the API function starts, so the check catches a broken deployment or a missing `JWT_SECRET`. It doesn't query the database. Each check is one function call: about 8,600 a month, far below Hobby's 1,000,000 included invocations ([Hobby plan](https://vercel.com/docs/plans/hobby)).
+
+## Limits worth knowing (Hobby)
+
+From [Hobby plan](https://vercel.com/docs/plans/hobby) and [Function duration](https://vercel.com/docs/functions/configuring-functions/duration):
+
+- 1,000,000 function invocations, 4 hours of active CPU and 360 GB-hours of memory a month.
+- A function call can run up to 300 seconds (the default too); API calls take milliseconds.
+- 100 deployments a day.
+- Login rate limits are counted in memory per function instance, so with several instances running at once the limit is per instance. That's fine at this scale.
+
+## Running the production build locally
+
+Without a Vercel account you can still check the function the way Vercel runs it:
+
+```powershell
+pnpm --filter @codehired/api --filter @codehired/web build
+pnpm db:migrate
+```
+
+Then serve `api/index.js` with Node's `http` module, with `VERCEL=1` and a `JWT_SECRET` set: `/api/health` answers `{"status":"ok"}`, and without `JWT_SECRET` the import fails with `JWT_SECRET is not set`. The tests in `apps/api/test/vercel.test.ts` check the same handler through Supertest.

@@ -82,7 +82,7 @@ The API talks to SQLite through [libSQL](https://github.com/tursodatabase/libsql
 | `:memory:` | Tests |
 | `libsql://<database>-<user>.turso.io` + `DATABASE_AUTH_TOKEN` | Production |
 
-Schema changes are numbered `.sql` files in `apps/api/src/db/migrations/`. They are applied in order, each in its own transaction (so a file must not contain `BEGIN`/`COMMIT` itself), and recorded in the `schema_migrations` table. The API applies pending migrations on start, which is safe when several instances start at once; `pnpm db:migrate` does it on demand.
+Schema changes are numbered `.sql` files in `apps/api/src/db/migrations/`. They are applied in order, each in its own transaction (so a file must not contain `BEGIN`/`COMMIT` itself), and recorded in the `schema_migrations` table. The API server (`pnpm dev`, `pnpm start`) applies pending migrations on start, which is safe when several instances start at once; `pnpm db:migrate` does it on demand. On Vercel the API never migrates: GitHub Actions does ([docs/deploy.md](docs/deploy.md#migrations)).
 
 To try a free Turso database with the [Turso CLI](https://docs.turso.tech/cli/introduction):
 
@@ -128,7 +128,7 @@ To turn it on, add two repository secrets under **Settings → Secrets and varia
 | `DATABASE_URL` | `turso db show codehired --url` (`libsql://…`) |
 | `DATABASE_AUTH_TOKEN` | `turso db tokens create codehired` |
 
-Without them every run ends early with an "Ingestion skipped" notice, and stays green.
+Without them every run ends early with an "Ingestion skipped" notice, and stays green. With them, each run first applies pending migrations (`pnpm db:migrate`), and the [`Migrate database`](.github/workflows/migrate.yml) workflow does the same whenever a migration reaches `main`. Deploying the web app and the API to Vercel is described in [`docs/deploy.md`](docs/deploy.md).
 
 Sources that need a key run once their secrets are added too, and are skipped until then:
 
@@ -225,7 +225,7 @@ A `user` is `{ id, email, name, role, createdAt }`; `role` is `candidate` (`empl
 
 - **Passwords** are hashed with argon2id ([`@node-rs/argon2`](https://github.com/napi-rs/node-rs/tree/main/packages/argon2)) and only the hash is stored. No response includes it, and the API never logs a request body: a malformed JSON body is answered with `400` and not logged.
 - **Sessions** are a JWT (HS256, [`jose`](https://github.com/panva/jose)) holding the user's id, valid for 7 days, in an `httpOnly`, `sameSite=lax` cookie named `codehired_session`, which is also `secure` everywhere except local development. It is signed with `JWT_SECRET`, which must be set outside development (`apps/api/.env.example` shows how to generate one). Logging out clears the cookie.
-- **Same origin:** the web app calls the API at `/api`. In development Vite's proxy forwards `/api/*` to <http://localhost:3000>; in production the hosting rewrites it (#21). So the cookie is first-party and needs no CORS credentials.
+- **Same origin:** the web app calls the API at `/api`. In development Vite's proxy forwards `/api/*` to <http://localhost:3000>; in production Vercel rewrites it to the API function ([docs/deploy.md](docs/deploy.md)). So the cookie is first-party and needs no CORS credentials.
 - **Rate limits:** 10 failed logins and 10 registrations per IP every 15 minutes (`429` after that). The counts are kept in memory, per server instance. Behind a proxy, set `TRUST_PROXY` to the number of proxies (1 by default outside development) so the limit counts the client's IP.
 
 ## Project Structure
