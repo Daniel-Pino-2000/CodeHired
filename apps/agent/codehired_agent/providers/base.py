@@ -1,0 +1,84 @@
+"""The `ChatProvider` interface: what the agent loop needs from a chat model, and nothing more.
+
+The loop speaks these small types; each provider translates them to its own API format. Swapping
+models (Gemini, Ollama, Groq...) is a settings change, and the scripted provider in tests speaks the
+same types without any network.
+"""
+
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """A tool as the model sees it: the MCP tool's name, description and input JSON schema."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    # Parsed arguments, or None when the model sent arguments that are not a JSON object
+    arguments: dict[str, Any] | None
+    # The arguments exactly as the model sent them (a JSON string in the OpenAI format)
+    raw_arguments: str = "{}"
+    # Provider data that must go back with this call on the next request, untouched (Gemini's
+    # thought signature travels in `extra_content`)
+    extra: dict[str, Any] = field(default_factory=lambda: {})
+
+
+@dataclass(frozen=True)
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+
+@dataclass(frozen=True)
+class ChatResponse:
+    text: str = ""
+    tool_calls: tuple[ToolCall, ...] = ()
+    usage: Usage = Usage()
+
+
+@dataclass(frozen=True)
+class Message:
+    role: Literal["system", "user", "assistant", "tool"]
+    content: str = ""
+    # assistant messages: the tool calls the model asked for
+    tool_calls: tuple[ToolCall, ...] = ()
+    # tool messages: which call this result answers
+    tool_call_id: str = ""
+    name: str = ""
+
+
+class ProviderError(Exception):
+    """The model could not answer. The message is safe to show the user (no keys, no URLs with
+    secrets)."""
+
+
+class ProviderRateLimited(ProviderError):
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class ChatProvider(Protocol):
+    @property
+    def model(self) -> str:
+        """The model's name, for the trajectory log."""
+        ...
+
+    async def complete(
+        self, messages: list[Message], tools: list[ToolSpec]
+    ) -> ChatResponse:  # pragma: no cover - protocol
+        """Send the conversation and the tools; get back text, tool calls or both. Raises
+        `ProviderError`."""
+        ...

@@ -1,0 +1,181 @@
+"""score_fit: how well a job fits the candidate, by fixed rules. No LLM is involved, so the same job
+and the same candidate always give the same answer.
+
+Scoring rules
+-------------
+The candidate's skills are technology slugs, from their CodeHired profile when they are signed in
+and have saved skills, otherwise extracted from the resume file (`AGENT_RESUME_PATH`) with the same
+dictionary that tags jobs.
+
+Three parts, each worth 0 to 1, combined with these weights:
+
+* skills (70): the share of the job's technologies the candidate has. A technology named in the
+  job title is a core requirement and counts double; the rest count once.
+* level (20): same level 1, one step away 0.5, further 0. Steps follow
+  intern, junior, mid, senior, staff, lead. Two or more steps away also caps the whole score at
+  `LEVEL_MISMATCH_CAP`, however well the skills match.
+* workplace (10): same 1, hybrid against remote or onsite 0.5, remote against onsite 0.
+
+A part with nothing to compare is left out and the others are re-weighted: a job with no
+technology tags, no known desired level (resume only) or no desired workplace. When no part can be
+compared the score is null and the reason says why.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel
+
+from codehired_agent.api_client import ApiClient, ApiError
+from codehired_agent.models import Job, Level, Profile, Workplace
+from codehired_agent.tools.technologies import tag_technologies
+
+WEIGHT_SKILLS = 70
+WEIGHT_LEVEL = 20
+WEIGHT_WORKPLACE = 10
+CORE_TECHNOLOGY_WEIGHT = 2
+LEVEL_MISMATCH_CAP = 50
+
+LEVEL_ORDER: tuple[Level, ...] = ("intern", "junior", "mid", "senior", "staff", "lead")
+
+# A resume is a page or two; this stops a wrong path from feeding the tagger a huge file
+MAX_RESUME_BYTES = 200_000
+
+Match = Literal["match", "close", "mismatch", "unknown"]
+
+
+class FitResult(BaseModel):
+    job_id: str
+    # 0-100, or null when there is nothing to compare
+    score: int | None
+    matched_skills: list[str]
+    missing_skills: list[str]
+    level_match: Match
+    workplace_match: Match
+    # Where the candidate's skills came from: their saved profile or the resume file
+    skills_source: Literal["profile", "resume"]
+    reason: str
+
+
+class CandidateError(ApiError):
+    """There is no candidate to score against. The message tells the model what to ask for."""
+
+
+class Candidate(BaseModel):
+    skills: list[str]
+    level: Level | None = None
+    workplace: Workplace | None = None
+    source: Literal["profile", "resume"]
+
+
+async def score_fit(client: ApiClient, job_id: str, resume_path: str = "") -> FitResult:
+    job = await client.get_job(job_id.strip())
+    candidate = await load_candidate(client, resume_path)
+    return score(job, candidate)
+
+
+async def load_candidate(client: ApiClient, resume_path: str) -> Candidate:
+    profile: Profile | None = None
+    if client.has_session:
+        profile = await client.get_profile()
+    if profile is not None and profile.skills:
+        return Candidate(
+            skills=profile.skills,
+            level=profile.desired_level,
+            workplace=profile.desired_workplace,
+            source="profile",
+        )
+    if resume_path:
+        skills = tag_technologies(_read_resume(resume_path))
+        return Candidate(
+            skills=skills,
+            level=profile.desired_level if profile else None,
+            workplace=profile.desired_workplace if profile else None,
+            source="resume",
+        )
+    raise CandidateError(
+        "No resume to score against: the user has no skills saved in their CodeHired profile "
+        "and no resume file is configured (AGENT_RESUME_PATH). Ask them to add skills to their "
+        "profile."
+    )
+
+
+def _read_resume(path: str) -> str:
+    try:
+        with open(path, "rb") as file:
+            raw = file.read(MAX_RESUME_BYTES)
+    except OSError as exc:
+        raise CandidateError("The resume file could not be read.") from exc
+    return raw.decode("utf-8", errors="replace")
+
+
+def score(job: Job, candidate: Candidate) -> FitResult:
+    have = set(candidate.skills)
+    matched = [t for t in job.technologies if t in have]
+    missing = [t for t in job.technologies if t not in have]
+
+    parts: list[tuple[int, float]] = []
+    reasons: list[str] = []
+
+    if job.technologies:
+        core = set(tag_technologies(job.title))
+        weight = {t: CORE_TECHNOLOGY_WEIGHT if t in core else 1 for t in job.technologies}
+        share = sum(weight[t] for t in matched) / sum(weight.values())
+        parts.append((WEIGHT_SKILLS, share))
+        reasons.append(f"{len(matched)} of {len(job.technologies)} technologies match")
+    else:
+        reasons.append("the job lists no technologies")
+
+    level_match, level_value, steps = _level(job.level, candidate.level)
+    if level_value is not None:
+        parts.append((WEIGHT_LEVEL, level_value))
+        if level_match != "match":
+            reasons.append(f"the job is {job.level}, they want {candidate.level}")
+
+    workplace_match, workplace_value = _workplace(job.workplace, candidate.workplace)
+    if workplace_value is not None:
+        parts.append((WEIGHT_WORKPLACE, workplace_value))
+        if workplace_match != "match":
+            reasons.append(f"the job is {job.workplace}, they want {candidate.workplace}")
+
+    value: int | None = None
+    if parts:
+        value = round(100 * sum(w * v for w, v in parts) / sum(w for w, _ in parts))
+        if steps is not None and steps >= 2:
+            value = min(value, LEVEL_MISMATCH_CAP)
+            reasons.append("the level gap caps the score")
+    else:
+        reasons.append("nothing to compare")
+
+    return FitResult(
+        job_id=job.id,
+        score=value,
+        matched_skills=matched,
+        missing_skills=missing,
+        level_match=level_match,
+        workplace_match=workplace_match,
+        skills_source=candidate.source,
+        reason=("Score unavailable: " if value is None else f"{value}/100: ")
+        + "; ".join(reasons)
+        + ".",
+    )
+
+
+def _level(job: Level, wanted: Level | None) -> tuple[Match, float | None, int | None]:
+    if wanted is None:
+        return "unknown", None, None
+    steps = abs(LEVEL_ORDER.index(job) - LEVEL_ORDER.index(wanted))
+    if steps == 0:
+        return "match", 1.0, 0
+    if steps == 1:
+        return "close", 0.5, 1
+    return "mismatch", 0.0, steps
+
+
+def _workplace(job: Workplace, wanted: Workplace | None) -> tuple[Match, float | None]:
+    if wanted is None:
+        return "unknown", None
+    if job == wanted:
+        return "match", 1.0
+    if "hybrid" in (job, wanted):
+        return "close", 0.5
+    return "mismatch", 0.0

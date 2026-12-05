@@ -8,19 +8,20 @@ CodeHired is a web platform that helps developers find and apply for programming
 
 - 🔍 **Job Search** — search and filter programming jobs by keyword, technology, experience level, workplace, US state, contract, posting date, salary and source, sorted by date or salary. Every filter lives in the URL, so a search can be shared
 - 📄 **Job Listings** — detailed postings with role description, salary, tech stack and company info
-- 🔗 **Apply at the Source** — every job names where it was found and links to the original posting to apply. The [`/sources`](apps/web/src/pages/Sources.jsx) page credits every data source and shows when the jobs were last refreshed
-- 📊 **Application Tracking** — keep track of jobs you've applied to and their status _(planned)_
-- 👤 **User Profiles** — manage your candidate profile and resume _(planned)_
+- 🔗 **Apply at the Source** — every job names where it was found and links to the original posting to apply. The [`/sources`](apps/web/src/pages/Sources.tsx) page credits every data source and shows when the jobs were last refreshed
+- 📊 **Application Tracking** — keep track of the jobs you apply to, on CodeHired or anywhere else, with their status, notes and follow-up dates
+- 👤 **Candidate Profile** — your headline, skills, experience, the level and workplace you want, your links and a link to your resume, with a live preview. Your skills, level and workplace pick the **Jobs for you** on the home page
 - 📱 **Responsive Design** — works across desktop, tablet and mobile, in light and dark mode
 
 ## Tech Stack
 
 | Part | Technologies |
 | --- | --- |
-| **Frontend** (`apps/web`) | React 19, React Router, Vite, CSS Modules |
+| **Frontend** (`apps/web`) | React 19, TypeScript, React Router, Vite, Zustand, CSS Modules |
 | **Backend** (`apps/api`) | Node.js, Express 5, TypeScript, Zod |
+| **Agent** (`apps/agent`) | Python 3.12, uv, FastAPI, MCP, ruff, pyright, pytest |
 | **Database** | SQLite via libSQL (`@libsql/client`): a local file in development, [Turso](https://turso.tech) in production |
-| **Tooling** | pnpm workspaces, ESLint, node:test + Supertest, GitHub Actions |
+| **Tooling** | pnpm workspaces, ESLint + typescript-eslint, node:test + Supertest, GitHub Actions |
 
 ## Getting Started
 
@@ -64,6 +65,9 @@ This starts both apps:
 | `pnpm db:migrate` | Apply pending migrations (`apps/api/src/db/migrations/*.sql`) |
 | `pnpm db:seed` | Replace the sample jobs in a **local** database (refuses hosted databases, keeps ingested jobs) |
 | `pnpm ingest` | Fetch jobs from every source. `--source=<id>` runs only that source, `--due` skips sources that ran too recently for their terms, `--dry-run` writes nothing |
+| `pnpm dev:agent` | Run the job-search agent (FastAPI on <http://localhost:8000>, needs [uv](https://docs.astral.sh/uv/)) |
+| `pnpm test:agent` | Agent checks: pytest (no model calls) |
+| `uv run --project apps/agent codehired-mcp` | Serve the job tools over MCP (stdio) for Claude Desktop or Claude Code ([Job tools over MCP](#job-tools-over-mcp)) |
 | `pnpm build` | Production build of both apps |
 | `pnpm lint` / `pnpm typecheck` | Static checks |
 | `pnpm test` | API tests (node:test + Supertest, in-memory database) |
@@ -140,12 +144,42 @@ Sources that need a key run once their secrets are added too, and are skipped un
 - **Failures:** a source that fails fails the run, and GitHub emails the repository owner; the other sources are still ingested.
 - **After 60 days without activity** (no commit) in a public repository, GitHub disables scheduled workflows and emails the owner. Turn it back on under Actions → Ingest jobs → **Enable workflow**, or with `gh workflow enable ingest.yml`.
 
+### Job tools over MCP
+
+`apps/agent` serves CodeHired's job search as [MCP](https://modelcontextprotocol.io) tools, so any MCP client can search the jobs: `search_jobs` (the `GET /jobs` filters, returning a compact list) and `get_job` (one full posting, its description marked as third-party text). The tools call the API; they never read the database. Start the API first (`pnpm dev:api`), then check the server starts:
+
+```bash
+uv run --project apps/agent codehired-mcp   # speaks MCP over stdin/stdout; Ctrl+C to stop
+```
+
+**Claude Code** (from the repository root):
+
+```bash
+claude mcp add codehired --env CODEHIRED_API_URL=http://localhost:3000 -- uv run --project "$PWD/apps/agent" codehired-mcp
+```
+
+**Claude Desktop**: Settings → Developer → Edit Config, add the server to `claude_desktop_config.json` with the absolute path of your clone, then restart the app:
+
+```json
+{
+  "mcpServers": {
+    "codehired": {
+      "command": "uv",
+      "args": ["run", "--project", "C:/path/to/CodeHired/apps/agent", "codehired-mcp"],
+      "env": { "CODEHIRED_API_URL": "http://localhost:3000" }
+    }
+  }
+}
+```
+
+If the app can't find `uv`, put its full path in `command` (`where uv` on Windows, `which uv` elsewhere). Then ask "find remote Python jobs": the client calls `search_jobs` with `technology=python` and `workplace=remote`.
+
 ## API
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Health check |
-| `GET` | `/jobs` | List jobs. Filters (they combine): `text` (full-text search, see below), `technology`, `level` (`intern`, `junior`, `mid`, `senior`, `staff`, `lead`), `workplace` (`remote`, `hybrid`, `onsite`), `employmentType` (`full-time`, `part-time`, `contract`, `internship`), `postedWithin` (`24h`, `3d`, `7d`, `30d`), `state` (US state code, e.g. `TX`), `minSalary` (yearly USD; matches the top of the range, so jobs without a salary are left out), `hasSalary=true`, `source` (e.g. `greenhouse`), `company` (a company's slug). `sort`: `newest` (default), `salary_desc` (jobs without a salary last) or `relevance` (best match first; without `text` it is `newest`). `limit` (max 50), `offset` |
+| `GET` | `/jobs` | List jobs. Filters (they combine): `text` (full-text search, see below), `technology` (one, or up to 20 separated by commas: jobs that use any of them), `level` (`intern`, `junior`, `mid`, `senior`, `staff`, `lead`), `workplace` (`remote`, `hybrid`, `onsite`), `employmentType` (`full-time`, `part-time`, `contract`, `internship`), `postedWithin` (`24h`, `3d`, `7d`, `30d`), `state` (US state code, e.g. `TX`), `minSalary` (yearly USD; matches the top of the range, so jobs without a salary are left out), `hasSalary=true`, `source` (e.g. `greenhouse`), `company` (a company's slug). `sort`: `newest` (default), `salary_desc` (jobs without a salary last) or `relevance` (best match first; without `text` it is `newest`). `limit` (max 50), `offset` |
 | `GET` | `/jobs/:id` | Get one job, plus `alsoPostedOn`: the other places the same opening was found |
 | `GET` | `/companies` | Companies with open jobs, the most open jobs first. Query: `limit` (max 100, default 24), `offset` |
 | `GET` | `/companies/:slug` | One company, with its open-job count. Its jobs: `GET /jobs?company=:slug` |
@@ -154,10 +188,16 @@ Sources that need a key run once their secrets are added too, and are skipped un
 | `POST` | `/auth/login` | Sign in. Body: `{ email, password }`. `200 { user }`, `401` for a wrong email or password |
 | `POST` | `/auth/logout` | Sign out (clears the session cookie). `204` |
 | `GET` | `/auth/me` | The signed-in user, `{ user }`, or `401` |
-| any | `/me/*` | The signed-in user's own data (saved jobs, applications…). `401` without a valid session |
+| any | `/me/*` | The signed-in user's own data (saved jobs, applications, profile). `401` without a valid session |
 | `GET` | `/me/saved-jobs` | The user's saved jobs, most recently saved first: `{ data, total }`. Each is a job like `GET /jobs` returns, plus `savedAt` and `open` (`false` once the job closed or its deadline passed; it stays saved until ingestion deletes the job, 60 days after it closed) |
 | `PUT` | `/me/saved-jobs/:jobId` | Save a job. `204`, also when it is already saved; `404` if there is no such job |
 | `DELETE` | `/me/saved-jobs/:jobId` | Remove a saved job. `204`, also when it wasn't saved |
+| `GET` | `/me/applications` | The applications the user tracks, most recently changed first: `{ data, total }`. Each is `{ id, jobId, company, title, url, source, status, notes, appliedAt, followUpAt, open, createdAt, updatedAt }`; `jobId` and `open` are `null` for one added by hand |
+| `POST` | `/me/applications` | Track an application. Body: `{ jobId }` for a CodeHired job (its company, title, link and publisher are copied), or `{ company, title, url?, source? }` for a job found elsewhere; both take `status` (`saved`, `applied` (default), `interviewing`, `offer`, `rejected`, `withdrawn`), `notes`, `appliedAt` and `followUpAt` (`YYYY-MM-DD`). `201` with the application; `409 { id }` if that CodeHired job is already tracked; `404` if there is no such job |
+| `PATCH` | `/me/applications/:id` | Change any of `company`, `title`, `url`, `source`, `status`, `notes`, `appliedAt`, `followUpAt` (`""` clears the optional ones). `200` with the application, `404` if it isn't the user's |
+| `DELETE` | `/me/applications/:id` | Stop tracking an application. `204`, also when it wasn't there |
+| `GET` | `/me/profile` | The candidate profile: `{ headline, location, bio, skills, yearsOfExperience, desiredLevel, desiredWorkplace, links: { github, linkedin, portfolio }, resumeUrl, updatedAt }`. Before the first save every field is empty and `updatedAt` is `null` |
+| `PUT` | `/me/profile` | Save the whole profile (fields left out or `""` are cleared). `skills`: up to 20 technology slugs from [`technologies.json`](packages/shared/technologies.json); `yearsOfExperience`: 0 to 60; `desiredLevel` and `desiredWorkplace` as in `GET /jobs`; links must be `http(s)`, `github` on github.com and `linkedin` on linkedin.com. `200` with the profile; `400` with field errors keyed like `links.github` |
 
 **Text search** uses an SQLite [FTS5](https://www.sqlite.org/fts5.html) index over the title, company, description and technologies (migration `005_jobs_fts.sql`, kept in sync by triggers on `jobs`). Every word must match. Words of 3+ characters also match longer words (`front` finds "Frontend"), and so does a word typed with `*` (`go*`); shorter words match only themselves, so `go` does not find "Google". Case and accents are ignored, and `C++` and `C#` are words of their own. FTS5 operators typed in the box are searched as plain words. `sort=relevance` ranks with `bm25()`, a title match weighing most.
 
@@ -205,15 +245,16 @@ CodeHired/
 │   │   │   ├── middlewares/
 │   │   │   └── db/           # libSQL client, migrations, seed data
 │   │   └── test/             # API tests (node:test + Supertest)
-│   └── web/                  # React + Vite frontend
+│   └── web/                  # React + TypeScript + Vite frontend
 │       └── src/
 │           ├── components/
 │           ├── pages/
-│           ├── hooks/
+│           ├── hooks/        # useFetch<T> and the hooks built on it
 │           ├── services/     # API client
+│           ├── store/        # Zustand stores: the session, saved jobs, applications, profile
 │           └── utils/
 ├── packages/
-│   └── shared/               # Data both apps use: the technology dictionary
+│   └── shared/               # What both apps use: the API's response types (api.d.ts), the technology dictionary, the US states
 ├── package.json              # Workspace scripts
 └── pnpm-workspace.yaml
 ```
