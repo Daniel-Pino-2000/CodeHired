@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     agent_model: str = ""
     agent_api_key: str = ""
     agent_resume_path: str = ""
+    # Guards on one chat request (loop.py)
+    agent_max_steps: int = 8
+    agent_token_budget: int = 60_000
+    # One JSON line per chat request; empty: no file
+    agent_log_path: str = "logs/trajectories.jsonl"
+    # POST /agent/chat requests per client IP per minute
+    agent_rate_limit_per_minute: int = 10
 
 
 def get_settings() -> Settings:
