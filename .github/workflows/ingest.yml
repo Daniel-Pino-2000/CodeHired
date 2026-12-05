@@ -23,9 +23,10 @@ on:
 permissions:
   contents: read
 
-# Never two runs at once: a manual run waits for the scheduled one, and the other way around
+# Never two runs at once: a manual run waits for the scheduled one, and the other way around.
+# Shared with the migration workflow, so ingestion never runs while the schema is changing.
 concurrency:
-  group: ingest
+  group: turso
   cancel-in-progress: false
 
 jobs:
@@ -65,6 +66,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-pnpm
+
+      # Brings the schema up to date first: a new database gets its tables on the first run, and
+      # a migration merged since the last run is applied before the code that needs it ingests.
+      # Already applied migrations are skipped, so this is quick. A dry run writes nothing.
+      - name: Migrate the database
+        if: inputs.dry_run != true
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+          NODE_ENV: production
+        run: pnpm db:migrate
 
       - name: Ingest
         env:

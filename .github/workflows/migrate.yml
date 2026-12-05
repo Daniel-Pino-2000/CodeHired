@@ -1,0 +1,70 @@
+name: Migrate database
+
+# Applies pending migrations (apps/api/src/db/migrations) to the production database (Turso), so
+# nobody runs `pnpm db:migrate` by hand. Runs when a migration reaches the default branch, and on
+# demand from the Actions tab. The ingestion workflow also migrates before every run, so a new
+# database gets its tables even before this workflow has run once.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/api/src/db/migrations/**
+      - apps/api/src/db/migrations.ts
+      - .github/workflows/migrate.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The same group as ingestion: never migrate while jobs are being written
+concurrency:
+  group: turso
+  cancel-in-progress: false
+
+jobs:
+  # Without the database secrets the workflow is a no-op, not a failure
+  check:
+    name: Check the database secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      configured: ${{ steps.secrets.outputs.configured }}
+    steps:
+      - name: Check DATABASE_URL and DATABASE_AUTH_TOKEN
+        id: secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$DATABASE_AUTH_TOKEN" ]; then
+            message="Add the DATABASE_URL and DATABASE_AUTH_TOKEN repository secrets (Settings > Secrets and variables > Actions) to migrate the Turso database."
+            echo "::notice title=Migration skipped::$message"
+            printf '## Migration skipped\n\n%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$DATABASE_URL" != libsql://* && "$DATABASE_URL" != https://* ]]; then
+            echo "::error title=Wrong DATABASE_URL::DATABASE_URL must be a hosted database (libsql://<database>-<user>.turso.io)."
+            exit 1
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  migrate:
+    name: Migrate Turso
+    needs: check
+    if: needs.check.outputs.configured == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-pnpm
+
+      - name: Migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+          NODE_ENV: production
+        # Prints the migrations it applied, or that the database is up to date
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm --silent db:migrate | tee -a "$GITHUB_STEP_SUMMARY"
