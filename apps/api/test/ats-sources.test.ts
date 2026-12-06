@@ -11,6 +11,7 @@ import { createGreenhouseSource } from '../src/ingest/sources/greenhouse.js'
 import { resolveSources } from '../src/ingest/sources/index.js'
 import { createLeverSource } from '../src/ingest/sources/lever.js'
 import { createSmartRecruitersSource, smartRecruitersListUrl, smartRecruitersPostingUrl } from '../src/ingest/sources/smartrecruiters.js'
+import { createWorkableSource, workableBoardUrl } from '../src/ingest/sources/workable.js'
 import type { Source } from '../src/ingest/types.js'
 import { db } from '../src/db/database.js'
 import { runMigrations } from '../src/db/migrations.js'
@@ -81,7 +82,7 @@ describe('companies.json', () => {
   test('a full run includes every ATS source, which only list open jobs and rank first', () => {
     const sources = resolveSources([], { isLocalDatabase: false })
     const ats = sources.filter((source) => ATS_PLATFORMS.some((platform) => platform === source.id))
-    assert.deepEqual(ats.map((source) => source.id), ['greenhouse', 'lever', 'ashby', 'smartrecruiters'])
+    assert.deepEqual(ats.map((source) => source.id), ['greenhouse', 'lever', 'ashby', 'smartrecruiters', 'workable'])
     assert.ok(ats.every((source) => source.listsOnlyOpenJobs && source.priority === 0))
   })
 })
@@ -293,6 +294,81 @@ describe('SmartRecruiters source', () => {
 
     assert.deepEqual(await source.inspectBoard(serviceNow), { total: 4, kept: 2 })
     assert.equal(calls.length, 1)
+  })
+})
+
+describe('Workable source', () => {
+  const huggingFace = company('workable', 'huggingface', 'Hugging Face')
+  const url = workableBoardUrl(huggingFace)
+
+  test('keeps the US tech roles from the account endpoint and maps them', async () => {
+    const { fetch, calls } = fakeFetch({ [url]: jsonResponse(await readFixture('workable-board.json')) })
+    const { logger, infos } = recordingLogger()
+
+    const jobs = await collect(createWorkableSource({ companies: [huggingFace], http: testHttp(fetch) }), logger)
+
+    assert.equal(url, 'https://apply.workable.com/api/v1/widget/accounts/huggingface?details=true')
+    assert.equal(calls.length, 1)
+    // Dropped: the same role in Paris, and an open application that is not a tech role
+    assert.deepEqual(infos, ['[workable] Hugging Face: kept 3 of 5 postings'])
+    assert.deepEqual(jobs.map((job) => [job.sourceId, job.location]), [
+      ['huggingface:19A136F8E2', 'Remote (New York, NY)'],
+      // Its only location, the US, is hidden from the posting's page
+      ['huggingface:F88446C814', 'Remote (US)'],
+      ['huggingface:2EC9909936', 'Remote (New York, NY)']
+    ])
+    const [mlEngineer] = jobs
+    assert.equal(mlEngineer.title, 'Open-Source Machine Learning Engineer - US Remote')
+    assert.equal(mlEngineer.company, 'Hugging Face')
+    assert.equal(mlEngineer.sourceUrl, 'https://apply.workable.com/j/19A136F8E2')
+    assert.deepEqual([mlEngineer.remote, mlEngineer.workplace, mlEngineer.employmentType], [true, 'remote', 'full-time'])
+    assert.equal(mlEngineer.postedAt, '2026-05-29T00:00:00Z')
+    assert.match(mlEngineer.description, /^At Hugging Face, we're on a journey/)
+    assert.deepEqual([mlEngineer.salaryMin, mlEngineer.salaryMax], [null, null])
+  })
+
+  test('merges the copies of a job listed once per location', async () => {
+    // Shaped like TheIncLab's board, which lists a role once for each city it hires in
+    const copy = (city: string, region: string, country: string, countryCode: string) => ({
+      title: 'Software Engineer II',
+      shortcode: '0413A02DFD',
+      url: 'https://apply.workable.com/j/0413A02DFD',
+      description: '<p>Build mission software for teams that make high-stakes decisions.</p>',
+      city,
+      state: region,
+      country,
+      locations: [{ country, countryCode, city, region, hidden: false }]
+    })
+    const board = { jobs: [copy('Toronto', 'Ontario', 'Canada', 'CA'), copy('Tampa', 'Florida', 'United States', 'US'), copy('McLean', 'Virginia', 'United States', 'US')] }
+    const { fetch } = fakeFetch({ [url]: jsonResponse(JSON.stringify(board)) })
+    const { logger, infos } = recordingLogger()
+    const source = createWorkableSource({ companies: [huggingFace], http: testHttp(fetch) })
+
+    const jobs = await collect(source, logger)
+
+    assert.deepEqual(infos, ['[workable] Hugging Face: kept 1 of 1 postings'])
+    assert.deepEqual(jobs.map((job) => [job.sourceId, job.location]), [['huggingface:0413A02DFD', 'Tampa, FL']])
+  })
+
+  test('requests no more boards once Workable keeps answering 429', async () => {
+    const limited = company('workable', 'limited', 'Limited')
+    const later = company('workable', 'later', 'Later')
+    const { fetch, calls } = fakeFetch({
+      [workableBoardUrl(limited)]: () => new Response('Too Many Requests', { status: 429, headers: { 'Retry-After': '0' } }),
+      [workableBoardUrl(later)]: jsonResponse('{"jobs":[]}')
+    })
+    const http = createHttpClient({ fetch, sleep: async () => {}, retries: 1 })
+    const { logger, warnings } = recordingLogger()
+
+    const jobs = await collect(createWorkableSource({ companies: [limited, later], http }), logger)
+
+    assert.deepEqual(jobs, [])
+    // The first board and its one retry; the second board is never asked for
+    assert.deepEqual(calls.map((call) => call.url), [workableBoardUrl(limited), workableBoardUrl(limited)])
+    assert.deepEqual(warnings, [
+      `[workable] skipped Limited (limited): GET ${workableBoardUrl(limited)} responded 429`,
+      '[workable] skipped Later (later): not requested: Workable rate limited this run'
+    ])
   })
 })
 

@@ -79,7 +79,7 @@ describe('pnpm companies:check', () => {
   })
 
   test('adds boards grouped by platform and sorted by name, in the hand-written format', async () => {
-    const merged = mergeCompanies(COMPANIES, [company('smartrecruiters', 'Zeta', 'Zeta'), company('greenhouse', 'aaa', 'AAA Labs')])
+    const merged = mergeCompanies(COMPANIES, [company('workable', 'zeta', 'Zeta'), company('greenhouse', 'aaa', 'AAA Labs')])
 
     assert.equal(merged.length, COMPANIES.length + 2)
     assert.equal(merged[0].name, 'AAA Labs')

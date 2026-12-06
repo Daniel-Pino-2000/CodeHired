@@ -9,7 +9,7 @@ import NotFoundPage from './NotFound.tsx'
 import styles from './Company.module.css'
 import { scrollToTop } from '../utils/scroll.ts'
 
-const ATS_NAMES: Record<string, string> = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', smartrecruiters: 'SmartRecruiters' }
+const ATS_NAMES: Record<string, string> = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', smartrecruiters: 'SmartRecruiters', workable: 'Workable' }
 
 const hostname = (url: string) => {
   try {
