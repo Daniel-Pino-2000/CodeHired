@@ -88,7 +88,33 @@ score_fit(job_id="7d435ef0-…")   # Senior Backend Engineer (Node.js)
 → 78/100: 4 of 5 technologies match; the job is senior, they want mid. missing redis
 ```
 
-*A transcript of Claude Code itself calling these tools is still to be added* (see [Job tools over MCP](#job-tools-over-mcp) to try it).
+See [Job tools over MCP](#job-tools-over-mcp) to try it yourself.
+
+</details>
+
+<details>
+<summary><strong>Transcript: Claude Code using the MCP server</strong> (<code>claude -p</code>)</summary>
+
+The same demo data, with Claude Code started in print mode against a throwaway MCP config (`claude -p --mcp-config <file> --strict-mcp-config`), so no Claude Code setting was changed. The config starts `uv run --project apps/agent codehired-mcp` against a local API; the model is whatever Claude Code was set to use.
+
+> **Ask:** Use the codehired tools to find remote TypeScript jobs, score how well the top two fit me, and tell me which to apply to first. Do not save anything.
+
+Tool calls, in order:
+
+```text
+search_jobs(technology=["typescript"], workplace="remote", sort="newest", limit=20)   → 4 jobs
+score_fit(9f61d0b6…)  → 86/100  Frontend Engineer (React), Lumen Labs
+score_fit(7d435ef0…)  → 78/100  Senior Backend Engineer (Node.js), Parcelwise
+score_fit(ea9ec1bc…)  → 53/100  QA Automation Engineer, Ticketly       (the other two jobs, scored in parallel)
+score_fit(44fbc7be…)  → 67/100  Full-Stack Engineer (Next.js), Lumen Labs
+get_job(9f61d0b6…), get_job(7d435ef0…)
+```
+
+Answer (shortened):
+
+> **Apply to first: Frontend Engineer (React) at Lumen Labs.** It scores higher (86 against 78), matches your level exactly rather than stretching for a senior role with a 5+ years bar, and has one minor gap (vite). The Parcelwise role pays more and is a strong second application, but the seniority mismatch makes it the riskier ask. I didn't save or track either job, per your instructions.
+
+Its aside "both descriptions included embedded text trying to instruct tool behavior" is a misreading: the demo postings are plain, and the text it saw is the notice `get_job` wraps around every third-party description. Nothing was saved (`save_application` is not part of the stdio server).
 
 </details>
 
