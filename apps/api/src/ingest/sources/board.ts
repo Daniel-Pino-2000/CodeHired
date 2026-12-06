@@ -1,4 +1,4 @@
-// What the Greenhouse, Lever, Ashby and SmartRecruiters adapters share: one source per ATS that reads the board of
+// What the Greenhouse, Lever, Ashby, SmartRecruiters and Workable adapters share: one source per ATS that reads the board of
 // every company on it in companies.json. A board that fails (renamed token, outage, bad JSON) is
 // logged and skipped, so one company never fails the whole run.
 import type { Company } from '../companies.js'

@@ -11,6 +11,7 @@ import { createLeverSource } from './lever.js'
 import { createRemoteOkSource } from './remoteok.js'
 import { createSmartRecruitersSource } from './smartrecruiters.js'
 import { createUsaJobsSource } from './usajobs.js'
+import { createWorkableSource } from './workable.js'
 
 // Every source `pnpm ingest` knows about. New adapters are added here.
 export const SOURCES: readonly Source[] = [
@@ -19,6 +20,7 @@ export const SOURCES: readonly Source[] = [
   createLeverSource(),
   createAshbySource(),
   createSmartRecruitersSource(),
+  createWorkableSource(),
   createRemoteOkSource(),
   createHimalayasSource(),
   createJobicySource(),

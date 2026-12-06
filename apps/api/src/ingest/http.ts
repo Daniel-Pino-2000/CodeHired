@@ -23,9 +23,12 @@ export interface HttpClientOptions {
   maxDelayMs?: number
   // Requests in flight at the same time, across everything that shares this client
   concurrency?: number
+  // Least time between the starts of two requests, for APIs that rate limit hard (Workable)
+  minIntervalMs?: number
   // Injected by tests, which must never hit the network
   fetch?: typeof fetch
   sleep?: (ms: number) => Promise<void>
+  now?: () => number
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -67,10 +70,23 @@ export function createHttpClient ({
   baseDelayMs = 500,
   maxDelayMs = 30_000,
   concurrency = 4,
+  minIntervalMs = 0,
   fetch: fetchImpl = globalThis.fetch,
-  sleep = wait
+  sleep = wait,
+  now = Date.now
 }: HttpClientOptions = {}) {
-  const limit = createLimiter(concurrency)
+  const limiter = createLimiter(concurrency)
+  // When the last request was let through, to keep `minIntervalMs` between starts
+  let lastStart = -Infinity
+  const limit = <T>(task: () => Promise<T>) => limiter(async () => {
+    if (minIntervalMs > 0) {
+      const delay = lastStart + minIntervalMs - now()
+      // Taken before sleeping, so a request waiting in parallel counts from this one
+      lastStart = now() + Math.max(0, delay)
+      if (delay > 0) await sleep(delay)
+    }
+    return task()
+  })
 
   // Up to 20% of random jitter, so parallel retries do not all land at the same moment
   const backoff = (retry: number) => {
@@ -111,7 +127,7 @@ export function createHttpClient ({
       if (!RETRYABLE_STATUSES.has(response.status) || attempt >= retries) {
         throw new HttpError(response.status, url, method)
       }
-      await sleep(Math.min(maxDelayMs, retryAfterMs(response) ?? backoff(attempt)))
+      await sleep(Math.min(maxDelayMs, retryAfterMs(response) || backoff(attempt)))
     }
   }
 

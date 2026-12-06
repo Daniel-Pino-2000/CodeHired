@@ -8,6 +8,7 @@ import { createAshbySource } from './sources/ashby.js'
 import { createGreenhouseSource } from './sources/greenhouse.js'
 import { createLeverSource } from './sources/lever.js'
 import { createSmartRecruitersSource } from './sources/smartrecruiters.js'
+import { createWorkableSource } from './sources/workable.js'
 
 export type InspectBoard = (company: Company) => Promise<BoardInspection>
 
@@ -17,13 +18,16 @@ export function createBoardInspectors ({ http }: { http?: HttpClient } = {}): Re
     greenhouse: createGreenhouseSource({ companies: [], http }),
     lever: createLeverSource({ companies: [], http }),
     ashby: createAshbySource({ companies: [], http }),
-    smartrecruiters: createSmartRecruitersSource({ companies: [], http })
+    smartrecruiters: createSmartRecruitersSource({ companies: [], http }),
+    // Without an injected client, Workable keeps its own spaced-out one
+    workable: createWorkableSource({ companies: [], http })
   }
   return {
     greenhouse: (company) => sources.greenhouse.inspectBoard(company),
     lever: (company) => sources.lever.inspectBoard(company),
     ashby: (company) => sources.ashby.inspectBoard(company),
-    smartrecruiters: (company) => sources.smartrecruiters.inspectBoard(company)
+    smartrecruiters: (company) => sources.smartrecruiters.inspectBoard(company),
+    workable: (company) => sources.workable.inspectBoard(company)
   }
 }
 

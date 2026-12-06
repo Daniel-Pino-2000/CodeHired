@@ -85,6 +85,32 @@ describe('createHttpClient', () => {
     assert.deepEqual(delays, [7000])
   })
 
+  test('backs off on a 429 whose Retry-After is 0 (Workable), instead of retrying at once', async () => {
+    const { fetch } = fakeFetch(json({}, 429, { 'Retry-After': '0' }), json({ ok: true }))
+    const { sleep, delays } = fakeSleep()
+
+    await createHttpClient({ fetch, sleep, baseDelayMs: 1000 }).getJson(URL)
+
+    assert.equal(delays.length, 1)
+    assert.ok(delays[0] >= 1000 && delays[0] <= 1200, `waited ${delays[0]} ms`)
+  })
+
+  test('keeps minIntervalMs between the starts of two requests', async () => {
+    const { fetch, calls } = fakeFetch(json({}), json({}), json({}))
+    let clock = 0
+    const delays: number[] = []
+    const sleep = async (ms: number) => { delays.push(ms); clock += ms }
+    const http = createHttpClient({ fetch, sleep, now: () => clock, concurrency: 1, minIntervalMs: 3000 })
+
+    await http.getJson(URL)
+    clock += 500
+    // Both wait behind the first: the second 2.5 s, the third a full interval after the second
+    await Promise.all([http.getJson(URL), http.getJson(URL)])
+
+    assert.equal(calls.length, 3)
+    assert.deepEqual(delays, [2500, 3000])
+  })
+
   test('does not retry client errors such as 404', async () => {
     const { fetch, calls } = fakeFetch(json({}, 404))
 

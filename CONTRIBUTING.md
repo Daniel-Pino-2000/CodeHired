@@ -27,7 +27,7 @@ CodeHired reads the public career boards of the companies listed in [`apps/api/s
 | Field | What it is |
 | --- | --- |
 | `name` | The company name shown on its jobs |
-| `ats` | `greenhouse`, `lever`, `ashby` or `smartrecruiters` |
+| `ats` | `greenhouse`, `lever`, `ashby`, `smartrecruiters` or `workable` |
 | `token` | The board's name in its URL (see below) |
 | `website` | The company's homepage, `https://` |
 
@@ -39,6 +39,7 @@ CodeHired reads the public career boards of the companies listed in [`apps/api/s
    | `jobs.lever.co/acme/...` | `lever` | `acme` |
    | `jobs.ashbyhq.com/acme/...` | `ashby` | `acme` |
    | `jobs.smartrecruiters.com/Acme/...` | `smartrecruiters` | `Acme` (keep the capitals) |
+   | `apply.workable.com/acme/j/...` | `workable` | `acme` |
 
    Companies on other platforms (Workday, iCIMS, a custom site...) cannot be added yet (#36).
 
@@ -49,9 +50,10 @@ CodeHired reads the public career boards of the companies listed in [`apps/api/s
    curl -s "https://api.lever.co/v0/postings/acme?mode=json" | head -c 300
    curl -s "https://api.ashbyhq.com/posting-api/job-board/acme" | head -c 300
    curl -s "https://api.smartrecruiters.com/v1/companies/Acme/postings?country=us" | head -c 300
+   curl -s "https://apply.workable.com/api/v1/widget/accounts/acme" | head -c 300
    ```
 
-   A `404` means the token is wrong (Ashby and SmartRecruiters answer a wrong token with an empty list instead). An empty list is fine for now, but prefer companies that hire in the US.
+   A `404` means the token is wrong (Ashby and SmartRecruiters answer a wrong token with an empty list instead). Workable answers `429` after a few dozen quick requests and then blocks for a while, so try its boards one at a time, or with `pnpm companies:check`, which spaces them out. An empty list is fine for now, but prefer companies that hire in the US.
 
 3. **Add the entry** to `companies.json`, in alphabetical order within its platform. Use the company's usual name, not the token.
 
