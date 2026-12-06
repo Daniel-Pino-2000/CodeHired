@@ -33,6 +33,11 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # Vercel's runtime turns require(esm) off; tests run with it on, so they can't catch a
+      # CommonJS package that require()s an ES module (it crashed the first deploy)
+      - name: Load the Vercel Function as Vercel does
+        run: pnpm --filter @codehired/api check:function
+
   agent:
     name: Agent (ruff, pyright, pytest)
     runs-on: ubuntu-24.04

@@ -18,7 +18,7 @@ You never run a command against the production database yourself: GitHub Actions
 
 One Vercel project serves both apps from one address (`https://<project>.vercel.app`):
 
-- `/api/...` goes to the API, which runs as a single [Vercel Function](https://vercel.com/docs/functions/runtimes/node-js) (`api/index.js` at the repository root, which re-exports `apps/api/src/vercel.ts`).
+- `/api/...` goes to the API, which runs as a single [Vercel Function](https://vercel.com/docs/functions/runtimes/node-js) (`api/index.js` at the repository root, which re-exports `apps/api/src/vercel.ts`, bundled into `apps/api/dist/function.js`).
 - Everything else is the web app, a static Vite build. A path that is not a file (`/jobs/42`, `/profile`) gets `index.html`, and React Router shows the page.
 
 Both live on one origin on purpose: the session cookie is then a first-party cookie, and the browser never makes a cross-origin call, so CORS needs no setup.
@@ -43,7 +43,7 @@ All of this is set in [`vercel.json`](../vercel.json) at the repository root, so
 ```
 
 - `framework: null` is the "Other" preset ([vercel.json reference](https://vercel.com/docs/project-configuration/vercel-json)). The repository root is a pnpm workspace, not a Vite app, so no preset fits.
-- The build compiles the API to `apps/api/dist` (the function imports it from there) and builds the web app to `apps/web/dist` (served as static files).
+- The build compiles the API to `apps/api/dist`, bundles the function into `apps/api/dist/function.js` (`api/index.js` imports it from there; see [Why the function is bundled](#why-the-function-is-bundled)) and builds the web app to `apps/web/dist` (served as static files).
 - Rewrites keep the URL the browser asked for ([Rewrites](https://vercel.com/docs/rewrites)). The first match wins, so the `/api` rules come before the catch-all. Static files (`/assets/...`, `/favicon.svg`) are served before the catch-all applies, the same pattern as Vercel's [Vite SPA example](https://vercel.com/docs/frameworks/frontend/vite).
 - `regions: ["iad1"]` pins the API function to Washington, D.C. (see [Region](#region)).
 - The API's routes have no `/api` prefix (`/jobs`, the same as behind Vite's proxy in development); the function removes it before Express sees the request.
@@ -185,6 +185,14 @@ From [Hobby plan](https://vercel.com/docs/plans/hobby) and [Function duration](h
 - 100 deployments a day.
 - Login rate limits are counted in memory per function instance, so with several instances running at once the limit is per instance. That's fine at this scale.
 
+### Why the function is bundled
+
+Vercel's Node.js runtime loads functions with `require(esm)` turned off, as if Node were started with `--no-experimental-require-module`, whatever the project's Node.js version. Node 22.12+ and 24 allow it by default, so locally and in the tests a CommonJS package may `require()` an ES-module-only package; on Vercel the same code crashes the function at startup (`ERR_REQUIRE_ESM`, every `/api` request answers 500 `FUNCTION_INVOCATION_FAILED`). The first deploy did exactly that: `sanitize-html` (CommonJS) requires `htmlparser2`, ES modules only since version 11.
+
+So the build bundles the function with esbuild (`apps/api/scripts/bundle-function.mjs`): CommonJS and ES modules are linked together at build time, and nothing `require()`s an ES module at run time. Three packages stay outside the bundle and load from `node_modules`: `@node-rs/argon2` and `@libsql/client` (native binaries) and `@sentry/node` (it instruments modules as they load); the function imports all three as ES modules.
+
+CI checks it after the build: `pnpm --filter @codehired/api check:function` loads `api/index.js` with `require(esm)` off and asks it for `/api/health`. Run it after adding a dependency to the API.
+
 ## Running the production build locally
 
 Without a Vercel account you can still check the function the way Vercel runs it:
@@ -194,4 +202,4 @@ pnpm --filter @codehired/api --filter @codehired/web build
 pnpm db:migrate
 ```
 
-Then serve `api/index.js` with Node's `http` module, with `VERCEL=1` and a `JWT_SECRET` set: `/api/health` answers `{"status":"ok"}`, and without `JWT_SECRET` the import fails with `JWT_SECRET is not set`. The tests in `apps/api/test/vercel.test.ts` check the same handler through Supertest.
+`pnpm --filter @codehired/api check:function` loads the function the way Vercel does (see [Why the function is bundled](#why-the-function-is-bundled)). To try it against your database, serve `api/index.js` with Node's `http` module, with `VERCEL=1` and a `JWT_SECRET` set: `/api/health` answers `{"status":"ok"}`, and without `JWT_SECRET` the import fails with `JWT_SECRET is not set`. The tests in `apps/api/test/vercel.test.ts` check the same handler through Supertest.
