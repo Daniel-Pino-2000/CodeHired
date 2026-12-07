@@ -1,6 +1,8 @@
 # Contributing to CodeHired
 
-Thanks for helping. Issues and pull requests are welcome; the [issues page](https://github.com/Daniel-Pino-2000/CodeHired/issues) holds the roadmap.
+**CodeHired is not accepting outside contributions right now.** It is a personal project, and pull requests from people outside the project will be closed without review. You are welcome to fork it under the terms of its license.
+
+The rest of this file describes how the maintainer works on the project. The [issues page](https://github.com/Daniel-Pino-2000/CodeHired/issues) holds the roadmap.
 
 ## Workflow
 
