@@ -1,4 +1,4 @@
-import { Suspense } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { Outlet } from 'react-router'
 import { Header } from './Header.tsx'
@@ -10,6 +10,21 @@ function skipToContent (event: MouseEvent<HTMLAnchorElement>) {
   document.getElementById('main')?.focus()
 }
 
+function PageLoading () {
+  const [visible, setVisible] = useState(false)
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setVisible(true), 200)
+    return () => window.clearTimeout(timeout)
+  }, [])
+
+  return (
+    <p className={visible ? undefined : 'visually-hidden'} role='status'>
+      Loading page…
+    </p>
+  )
+}
+
 export function Layout () {
   return (
     <>
@@ -18,7 +33,7 @@ export function Layout () {
       <Header />
       {/* tabIndex -1 lets the skip link move focus here, so the next Tab starts inside the page */}
       <main id='main' tabIndex={-1} style={{ flex: 1 }}>
-        <Suspense fallback={<p className='visually-hidden' role='status'>Loading page…</p>}>
+        <Suspense fallback={<PageLoading />}>
           <Outlet />
         </Suspense>
       </main>
