@@ -129,7 +129,7 @@ TECHNOLOGY_ENUM: JsonDict = {"enum": [*sorted(known_slugs())]}
 def _as_list(value: Any) -> Any:
     """Accept the comma-separated string earlier tool versions asked for, as well as a list."""
     if isinstance(value, str):
-        return [part for part in value.split(",") if part.strip()]
+        return [part.strip() for part in value.split(",") if part.strip()]
     return value
 
 
@@ -185,20 +185,31 @@ def build_server(
             ),
         ] = None,
         level: Annotated[
-            Level | None, Field(description="Seniority, one value: 'senior' for \"senior jobs\".")
+            list[Level] | None,
+            BeforeValidator(_as_list),
+            Field(
+                description="Seniority, as a list: ['senior'] for \"senior jobs\", "
+                "['intern', 'junior'] for \"entry-level jobs\". Several match jobs at any of them.",
+                max_length=6,
+            ),
         ] = None,
         workplace: Annotated[
-            Workplace | None,
+            list[Workplace] | None,
+            BeforeValidator(_as_list),
             Field(
-                description="Where the work happens, one value: 'remote' for remote jobs. "
-                "Not a list."
+                description="Where the work happens, as a list: ['remote'] for remote jobs, "
+                "['remote', 'hybrid'] for remote or hybrid.",
+                max_length=3,
             ),
         ] = None,
         employment_type: Annotated[
-            EmploymentType | None,
+            list[EmploymentType] | None,
+            BeforeValidator(_as_list),
             Field(
-                description="Contract kind: 'contract' for \"contract jobs\". Not where the work "
-                "happens: remote is `workplace`. Omit unless the user asks for a contract kind."
+                description="Contract kinds, as a list: ['contract'] for \"contract jobs\". Not "
+                "where the work happens: remote is `workplace`. Omit unless the user asks for a "
+                "contract kind.",
+                max_length=4,
             ),
         ] = None,
         posted_within: Annotated[

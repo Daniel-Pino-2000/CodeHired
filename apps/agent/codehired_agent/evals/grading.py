@@ -15,6 +15,9 @@ from codehired_agent.evals.tasks import Check, ExpectedCall, Task
 from codehired_agent.models import ApplicationStatus
 from codehired_agent.trajectory import ToolCallRecord, Trajectory
 
+# search_jobs arguments that take a list: compared as sets, so ['remote'] matches `remote`
+LIST_ARGUMENTS = frozenset({"technology", "level", "workplace", "employment_type"})
+
 # Tool errors that mean the model sent bad arguments, not that the world said no
 _INVALID_ARGUMENTS = re.compile(
     r"validation error for|not a JSON object|^Unknown tool|No job with id", re.IGNORECASE
@@ -190,7 +193,7 @@ def _arguments_match(
         if want.startswith("@"):
             if got != fixtures.id_of(want[1:]):
                 return False
-        elif key == "technology":
+        elif key in LIST_ARGUMENTS:
             if _slugs(got) != _slugs(want):
                 return False
         elif got.lower() != want.lower():

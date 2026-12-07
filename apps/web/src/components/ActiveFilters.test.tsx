@@ -14,15 +14,28 @@ describe('ActiveFilters', () => {
 
   test('gives each technology its own chip, which removes only that one', () => {
     const onRemove = vi.fn()
-    render(<ActiveFilters filters={filters({ technology: 'react,typescript,node', level: 'senior' })} sources={[]} onRemove={onRemove} onClear={() => {}} />)
+    render(<ActiveFilters filters={filters({ technology: 'react,typescript,node', postedWithin: '7d' })} sources={[]} onRemove={onRemove} onClear={() => {}} />)
 
     const chips = within(screen.getByRole('list', { name: 'Active filters' })).getAllByRole('button')
-    expect(chips.map((chip) => chip.textContent)).toEqual(['React×', 'TypeScript×', 'Node.js×', 'Senior×'])
+    expect(chips.map((chip) => chip.textContent)).toEqual(['React×', 'TypeScript×', 'Node.js×', 'Last 7 days×'])
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove filter: TypeScript' }))
     expect(onRemove).toHaveBeenCalledExactlyOnceWith('technology', 'typescript')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Senior' }))
-    expect(onRemove).toHaveBeenLastCalledWith('level', undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Last 7 days' }))
+    expect(onRemove).toHaveBeenLastCalledWith('postedWithin', undefined)
+  })
+
+  test('gives each level, workplace and contract type its own chip', () => {
+    const onRemove = vi.fn()
+    render(<ActiveFilters filters={filters({ level: 'intern,junior', workplace: 'remote,hybrid', employmentType: 'contract' })} sources={[]} onRemove={onRemove} onClear={() => {}} />)
+
+    const chips = within(screen.getByRole('list', { name: 'Active filters' })).getAllByRole('button')
+    expect(chips.map((chip) => chip.textContent)).toEqual(['Intern×', 'Junior×', 'Remote×', 'Hybrid×', 'Contract×'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Junior' }))
+    expect(onRemove).toHaveBeenCalledExactlyOnceWith('level', 'junior')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Contract' }))
+    expect(onRemove).toHaveBeenLastCalledWith('employmentType', 'contract')
   })
 })

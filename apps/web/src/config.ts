@@ -62,9 +62,9 @@ export const MORE_FILTER_KEYS = ['postedWithin', 'state', 'employmentType', 'min
 export type FilterKey = (typeof MAIN_FILTER_KEYS)[number] | (typeof MORE_FILTER_KEYS)[number]
 // The search page's filters, as the URL holds them: '' when not set
 export type SearchFilterValues = Record<FilterKey, string>
-// Filters that hold several values, comma-separated in the URL (`?technology=react,node`):
-// each value gets its own chip (see utils/filterList.ts)
-export const LIST_FILTER_KEYS: readonly FilterKey[] = ['technology']
+// Filters that hold several values, comma-separated in the URL (`?technology=react,node`,
+// `?level=intern,junior`): jobs with any of them. Each value gets its own chip (see utils/filterList.ts)
+export const LIST_FILTER_KEYS: readonly FilterKey[] = ['technology', 'level', 'workplace', 'employmentType']
 
 // GET /jobs `postedWithin`
 export const POSTED_WITHIN = optionsOf<PostedWithin>({

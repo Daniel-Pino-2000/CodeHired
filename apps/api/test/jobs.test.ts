@@ -97,6 +97,29 @@ describe('GET /jobs', () => {
     assert.equal(body.total, expected)
   })
 
+  test('several values in one filter match any of them, and filters still combine', async () => {
+    const levels = ['intern', 'junior']
+    const workplaces = ['remote', 'hybrid']
+    const expected = SEED_JOBS.filter((job) => levels.includes(job.level) && workplaces.includes(job.workplace)).length
+    assert.ok(expected > 0)
+    const { body } = await getJobs({ level: 'intern,junior', workplace: 'remote,hybrid', limit: CONFIG.MAX_PAGE_SIZE })
+
+    assert.equal(body.total, expected)
+    assert.ok(body.data.every((job) => levels.includes(job.level) && workplaces.includes(job.workplace)))
+    // A job has one level, so the list is the sum of its values
+    const junior = (await getJobs({ level: 'junior', workplace: 'remote,hybrid' })).body.total
+    const intern = (await getJobs({ level: 'intern', workplace: 'remote,hybrid' })).body.total
+    assert.equal(junior + intern, expected)
+  })
+
+  test('list filters ignore duplicates, spaces and case', async () => {
+    const { body: once } = await getJobs({ employmentType: 'contract,full-time' })
+    const { body: twice } = await getJobs({ employmentType: ' Contract , full-time,contract,' })
+
+    assert.equal(twice.total, once.total)
+    assert.equal(once.total, SEED_JOBS.filter((job) => ['contract', 'full-time'].includes(job.employmentType)).length)
+  })
+
   test('treats empty filters as not set', async () => {
     const { body } = await getJobs({ text: '', level: '', workplace: '', technology: '' })
     const { body: commas } = await getJobs({ technology: ' , ' })
@@ -117,6 +140,9 @@ describe('GET /jobs', () => {
   const invalidQueries: Record<string, Record<string, string | number>> = {
     'an unknown level': { level: 'wizard' },
     'an unknown workplace': { workplace: 'moon' },
+    'an unknown level inside a list': { level: 'junior,wizard' },
+    'an unknown contract type inside a list': { employmentType: 'contract,gig' },
+    'a list longer than the filter allows': { workplace: `remote,${'x'.repeat(200)}` },
     'a limit of 0': { limit: 0 },
     'a limit above the maximum': { limit: CONFIG.MAX_PAGE_SIZE + 1 },
     'a negative offset': { offset: -1 },

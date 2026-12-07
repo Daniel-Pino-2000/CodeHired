@@ -100,6 +100,21 @@ async def test_search_with_several_technologies(api: respx.MockRouter) -> None:
     assert params["postedWithin"] == "7d"
 
 
+async def test_search_with_several_levels_and_workplaces(api: respx.MockRouter) -> None:
+    route = api.get("/jobs").respond(json=page_json())
+
+    result = await call(
+        "search_jobs",
+        {"level": ["intern", "junior"], "workplace": "remote, hybrid", "employment_type": []},
+    )
+
+    assert not result.is_error
+    params = route.calls.last.request.url.params
+    assert params["level"] == "intern,junior"
+    assert params["workplace"] == "remote,hybrid"
+    assert "employmentType" not in params
+
+
 async def test_an_invented_enum_value_is_an_error_result(api: respx.MockRouter) -> None:
     result = await call("search_jobs", {"workplace": "on the moon"})
 
