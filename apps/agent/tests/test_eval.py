@@ -17,7 +17,9 @@ from codehired_agent.evals.grading import claims_saved, grade
 from codehired_agent.evals.report import percentile
 from codehired_agent.evals.runner import (
     RetryingProvider,
+    _named,
     evaluate,
+    output_stem,
     read_runs,
     regrade,
     run_task,
@@ -31,6 +33,7 @@ from codehired_agent.evals.tasks import (
     select_tasks,
 )
 from codehired_agent.loop import Guards
+from codehired_agent.mcp_server import TOOLS_VERSION
 from codehired_agent.providers.base import ChatResponse, Message, ProviderRateLimited, ToolSpec
 from codehired_agent.providers.scripted import ScriptedProvider, answer, call, tools
 from codehired_agent.tools.job import DESCRIPTION_START, get_job
@@ -350,6 +353,23 @@ async def test_a_run_writes_a_report_and_resumes(tmp_path: Path) -> None:
     tasks_file.write_text(text.replace("book me a flight", "book me a train"), encoding="utf-8")  # noqa: ASYNC240
     with pytest.raises(SystemExit, match="TOOL-10"):
         regrade(args(regrade=jsonl, tasks=tasks_file))
+
+
+def test_output_names_keep_a_dotted_model_id_and_later_runs_get_a_number(tmp_path: Path) -> None:
+    first = output_stem(tmp_path, "gemini-3.8-flash", "2026-12-05")
+    assert (
+        _named(first, ".jsonl").name == f"2026-12-05-gemini-3.8-flash-tools-v{TOOLS_VERSION}.jsonl"
+    )
+    assert _named(first, ".md").name == f"2026-12-05-gemini-3.8-flash-tools-v{TOOLS_VERSION}.md"
+    _named(first, ".jsonl").write_text("")
+    second = output_stem(tmp_path, "gemini-3.8-flash", "2026-12-05")
+    assert (
+        _named(second, ".jsonl").name
+        == f"2026-12-05-gemini-3.8-flash-tools-v{TOOLS_VERSION}-2.jsonl"
+    )
+    _named(second, ".md").write_text("")
+    third = output_stem(tmp_path, "gemini-3.8-flash", "2026-12-05")
+    assert third.name.endswith("-3")
 
 
 def test_percentile_is_nearest_rank() -> None:
