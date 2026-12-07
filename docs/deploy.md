@@ -23,6 +23,8 @@ One Vercel project serves both apps from one address (`https://<project>.vercel.
 
 Both live on one origin on purpose: the session cookie is then a first-party cookie, and the browser never makes a cross-origin call, so CORS needs no setup.
 
+If you ever serve the API from another origin, set `VITE_API_URL` to its full address and list the web app's origin in the API's `CORS_ORIGINS`. The API then answers that origin with `Access-Control-Allow-Credentials: true`, so the browser sends the session cookie. The cookie is `SameSite=Lax`, which is enough when both stay on one site (`api.example.com` and `example.com`). On two different sites (`codehired-api.vercel.app` and `codehired.example`) the browser would not send a `Lax` cookie at all: that setup would also need the cookie to be `SameSite=None; Secure` (`apps/api/src/utils/session.ts`).
+
 Why one project rather than two (a web project and an API project joined by a rewrite)? One project means one import, one set of environment variables, one deployment per commit, and preview deployments where the web app and the API always match. Two projects would need a rewrite to the other project's address, which breaks on previews (each preview of the web app would call the production API).
 
 All of this is set in [`vercel.json`](../vercel.json) at the repository root, so the import screen needs almost no changes:

@@ -33,6 +33,7 @@ describe('CORS', () => {
     const res = await request(app).get('/health').set('Origin', ALLOWED_ORIGIN)
 
     assert.equal(res.headers['access-control-allow-origin'], ALLOWED_ORIGIN)
+    assert.equal(res.headers['access-control-allow-credentials'], 'true')
     assert.equal(res.headers.vary, 'Origin')
   })
 
@@ -40,12 +41,31 @@ describe('CORS', () => {
     const res = await request(app).get('/health').set('Origin', 'https://evil.example')
 
     assert.equal(res.headers['access-control-allow-origin'], undefined)
+    assert.equal(res.headers['access-control-allow-credentials'], undefined)
   })
 
   test('answers preflight requests with 204', async () => {
-    const res = await request(app).options('/jobs').set('Origin', ALLOWED_ORIGIN)
+    const res = await request(app)
+      .options('/jobs')
+      .set('Origin', ALLOWED_ORIGIN)
+      .set('Access-Control-Request-Method', 'POST')
 
     assert.equal(res.status, 204)
+    assert.equal(res.headers['access-control-allow-origin'], ALLOWED_ORIGIN)
+    assert.equal(res.headers['access-control-allow-credentials'], 'true')
     assert.match(res.headers['access-control-allow-methods'], /GET/)
+    assert.match(res.headers['access-control-max-age'], /^\d+$/)
+  })
+
+  test('answers preflight requests from other origins without CORS headers', async () => {
+    const res = await request(app)
+      .options('/jobs')
+      .set('Origin', 'https://evil.example')
+      .set('Access-Control-Request-Method', 'POST')
+
+    assert.equal(res.status, 204)
+    assert.equal(res.headers['access-control-allow-origin'], undefined)
+    assert.equal(res.headers['access-control-allow-credentials'], undefined)
+    assert.equal(res.headers['access-control-max-age'], undefined)
   })
 })

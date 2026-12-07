@@ -141,6 +141,8 @@ cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env
 ```
 
+Keep `VITE_API_URL=/api` in `apps/web/.env`: Vite's proxy forwards `/api/*` to the API, so the web app and the API share one origin. Pointing it straight at `http://localhost:3000` makes every call cross-origin, which works only if the web app's origin is in the API's `CORS_ORIGINS`.
+
 ### Running the project
 
 ```bash
@@ -331,7 +333,7 @@ A `user` is `{ id, email, name, role, createdAt }`; `role` is `candidate` (`empl
 
 - **Passwords** are hashed with argon2id ([`@node-rs/argon2`](https://github.com/napi-rs/node-rs/tree/main/packages/argon2)) and only the hash is stored. No response includes it, and the API never logs a request body: a malformed JSON body is answered with `400` and not logged.
 - **Sessions** are a JWT (HS256, [`jose`](https://github.com/panva/jose)) holding the user's id, valid for 7 days, in an `httpOnly`, `sameSite=lax` cookie named `codehired_session`, which is also `secure` everywhere except local development. It is signed with `JWT_SECRET`, which must be set outside development (`apps/api/.env.example` shows how to generate one). Logging out clears the cookie.
-- **Same origin:** the web app calls the API at `/api`. In development Vite's proxy forwards `/api/*` to <http://localhost:3000>; in production Vercel rewrites it to the API function ([docs/deploy.md](docs/deploy.md)). So the cookie is first-party and needs no CORS credentials.
+- **Same origin:** the web app calls the API at `/api`. In development Vite's proxy forwards `/api/*` to <http://localhost:3000>; in production Vercel rewrites it to the API function ([docs/deploy.md](docs/deploy.md)). So the cookie is first-party and needs no CORS. For a web app on another origin, the API allows credentials to the origins in `CORS_ORIGINS` ([docs/deploy.md](docs/deploy.md) has the cookie caveat).
 - **Rate limits:** 10 failed logins and 10 registrations per IP every 15 minutes (`429` after that). The counts are kept in memory, per server instance. Behind a proxy, set `TRUST_PROXY` to the number of proxies (1 by default outside development) so the limit counts the client's IP.
 
 ## Project Structure
