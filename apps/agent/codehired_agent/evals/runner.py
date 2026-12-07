@@ -131,12 +131,18 @@ def digest_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
+def _named(stem: Path, extension: str) -> Path:
+    return stem.parent / (stem.name + extension)
+
+
 def output_stem(out_dir: Path, model: str, today: str) -> Path:
     """`2026-12-05-granite4-tiny-h-tools-v3`, then `-2`, `-3`... for later runs that day."""
     slug = re.sub(r"[^A-Za-z0-9.]+", "-", model).strip("-").lower() or "model"
     base = f"{today}-{slug}-tools-v{TOOLS_VERSION}"
     stem, n = out_dir / base, 1
-    while stem.with_suffix(".jsonl").exists() or stem.with_suffix(".md").exists():
+    # Append the extension: with_suffix would treat the ".8-flash-tools-v3" of a dotted model id as
+    # one, dropping the name and looping forever on the second run.
+    while _named(stem, ".jsonl").exists() or _named(stem, ".md").exists():
         n += 1
         stem = out_dir / f"{base}-{n}"
     return stem
@@ -217,7 +223,7 @@ async def evaluate(args: argparse.Namespace, settings: Settings, provider: ChatP
         info = previous
     else:
         today = datetime.now().date().isoformat()
-        jsonl = output_stem(args.out, provider.model, today).with_suffix(".jsonl")
+        jsonl = _named(output_stem(args.out, provider.model, today), ".jsonl")
         append_line(jsonl, info.model_dump_json())
 
     todo = [t for t in tasks if t.id not in runs]
