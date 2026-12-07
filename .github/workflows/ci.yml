@@ -111,3 +111,38 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  docker:
+    name: Docker (build and compose smoke test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and start
+        run: docker compose up --build --wait --wait-timeout 180
+
+      - name: The web container serves the app and proxies the API
+        run: |
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          curl -fsS http://localhost:8080/some/client/route | grep -q '<div id="root">'
+          curl -fsS http://localhost:8080/api/health
+          curl -fsS "http://localhost:8080/api/jobs" | grep -q '"data"'
+
+      - name: Data survives a restart
+        run: |
+          curl -fsS -c jar -H 'Content-Type: application/json' \
+            -d '{"name":"Docker Tester","email":"docker@example.com","password":"correct-horse-battery"}' \
+            http://localhost:8080/api/auth/register
+          docker compose restart api
+          docker compose up --wait --wait-timeout 60
+          curl -fsS -H 'Content-Type: application/json' \
+            -d '{"email":"docker@example.com","password":"correct-horse-battery"}' \
+            http://localhost:8080/api/auth/login
+
+      - name: Logs
+        if: failure()
+        run: docker compose logs --tail 80
+
+      - name: Stop
+        if: always()
+        run: docker compose down -v

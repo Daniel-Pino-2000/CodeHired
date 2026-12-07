@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+.git
+.github
+.claude
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+apps/agent
+e2e
+docs
+test-results
+playwright-report
+**/*.log
