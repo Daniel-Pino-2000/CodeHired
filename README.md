@@ -8,6 +8,7 @@ CodeHired is a web platform that helps developers find and apply for programming
 
 - 🔍 **Job Search** — search and filter programming jobs by keyword, technology, experience level, workplace, US state, contract, posting date, salary and source, sorted by date or salary. Every filter lives in the URL, so a search can be shared
 - 📄 **Job Listings** — detailed postings with role description, salary, tech stack and company info
+- ✨ **AI Summaries** — the role, stack, requirements, salary and red flags of a long posting in five lines, streamed in from a free-tier model and cached per job
 - 🔗 **Apply at the Source** — every job names where it was found and links to the original posting to apply. The [`/sources`](apps/web/src/pages/Sources.tsx) page credits every data source and shows when the jobs were last refreshed
 - 📊 **Application Tracking** — keep track of the jobs you apply to, on CodeHired or anywhere else, with their status, notes and follow-up dates
 - 👤 **Candidate Profile** — your headline, skills, experience, the level and workplace you want, your links and a link to your resume, with a live preview. Your skills, level and workplace pick the **Jobs for you** on the home page
@@ -279,6 +280,7 @@ If the app can't find `uv`, put its full path in `command` (`where uv` on Window
 | `GET` | `/companies` | Companies with open jobs, the most open jobs first. Query: `limit` (max 100, default 24), `offset` |
 | `GET` | `/companies/:slug` | One company, with its open-job count. Its jobs: `GET /jobs?company=:slug` |
 | `GET` | `/sources` | Every data source with its credit and terms links, and when it was last refreshed |
+| `GET` | `/ai/summary/:jobId` | An AI summary of the job in five plain-text lines (role, stack, requirements, salary, red flags), streamed as the model writes it; `X-Summary-Source` is `model` or `cache`. `404` if there is no such job, `429` past 5 requests a minute per IP or the day's model quota, `503` when no model is set up, `502` when the model fails. See [AI summaries](#ai-summaries) |
 | `POST` | `/auth/register` | Create a candidate account and sign in. Body: `{ email, password, name }` (password 8 to 128 characters). `201 { user }`, `409` if the email is taken |
 | `POST` | `/auth/login` | Sign in. Body: `{ email, password }`. `200 { user }`, `401` for a wrong email or password |
 | `POST` | `/auth/logout` | Sign out (clears the session cookie). `204` |
@@ -313,6 +315,15 @@ Companies are a table of their own (`companies`, linked by `jobs.company_id`). A
 `GET /sources` responds with `{ updatedAt, data }`: `updatedAt` is when the latest successful ingestion run finished, and each source has `{ id, name, url, termsUrl, updatedAt }`.
 
 The fictional seed jobs are only served from a local database: a hosted one never lists them.
+
+### AI summaries
+
+The job page's **Summarize with AI** button streams a short summary from `GET /ai/summary/:jobId`. It costs nothing: the API calls Gemini Flash on Google's free tier through its OpenAI-compatible endpoint, with the [Vercel AI SDK](https://ai-sdk.dev/) (`streamText`), and takes the same settings as the [agent](docs/agent.md#model-provider). `AGENT_API_KEY` alone means Gemini (`gemini-3.8-flash`); set `AGENT_BASE_URL` and `AGENT_MODEL` for any other OpenAI-compatible endpoint, such as a local Ollama. With neither a key nor a base URL the route answers `503` and the page says summaries are not set up. The key stays in the API's environment.
+
+- **Cached:** a finished summary is stored in `job_summaries` (migration `012`) and served from there afterwards, even without a key, so each job is summarized once.
+- **Quotas:** the free tier allowed 20 requests a day per model when measured (#94), shared with the agent, so the API makes at most 15 summary calls per UTC day (`AI_SUMMARY_DAILY_LIMIT`, counted in `api_usage`) and never retries. A request past that, or a `429` from Google, gets a "quota used up" message; more than 5 requests a minute from one IP get a "wait a minute" message.
+- **Prompt hygiene:** the posting is untrusted input. It goes to the model inside `<job_posting>` tags (any such tags in the posting are removed), the instructions tell the model it is data and to list any instructions it contains as a red flag, and the answer has a fixed five-line, plain-text format under 120 words. Thinking runs at low effort and output is capped at 2,048 tokens; a summary cut short by the cap is never cached or shown as complete. The web app renders the answer as text, never as HTML.
+- **Timeouts:** the model gets 30 seconds to start writing and 60 in all, so a stalled provider never holds a request open.
 
 ### Accounts
 

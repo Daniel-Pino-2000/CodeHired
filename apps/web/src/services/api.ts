@@ -39,13 +39,35 @@ async function request<T> (method: string, path: string, { body, signal }: Reque
     body: body === undefined ? undefined : JSON.stringify(body)
   })
 
-  if (!response.ok) {
-    const data: Partial<ApiErrorBody> = await response.json().catch(() => ({}))
-    throw new ApiError(data.error ?? response.statusText, response.status, data.details)
-  }
+  if (!response.ok) throw await apiError(response)
 
   // A 204 has no body: those routes are called with `T` = `null`
   return (response.status === 204 ? null : await response.json()) as T
+}
+
+// The API answers errors with `{ error, details? }`
+async function apiError (response: Response) {
+  const data: Partial<ApiErrorBody> = await response.json().catch(() => ({}))
+  return new ApiError(data.error ?? response.statusText, response.status, data.details)
+}
+
+// GETs a plain-text answer and hands it to `onText` piece by piece, as it arrives. Resolves once
+// the whole text is in; an API error throws an ApiError, and a connection cut halfway a TypeError.
+export async function streamText (path: string, onText: (text: string) => void, { signal }: Signal = {}) {
+  const response = await fetch(`${API_URL}${path}`, { signal, credentials: 'include' })
+  if (!response.ok) throw await apiError(response)
+
+  if (!response.body) return onText(await response.text())
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  for (;;) {
+    const { done, value } = await reader.read()
+    // `stream: true` keeps a character split between two pieces for the next one
+    const text = decoder.decode(value, { stream: !done })
+    if (text) onText(text)
+    if (done) return
+  }
 }
 
 interface Signal {
@@ -81,6 +103,7 @@ export function jobsPath (filters: JobsQuery) {
 }
 
 export const jobPath = (id: string) => `/jobs/${encodeURIComponent(id)}`
+export const aiSummaryPath = (jobId: string) => `/ai/summary/${encodeURIComponent(jobId)}`
 
 export const companiesPath = ({ limit, offset = 0 }: { limit: number, offset?: number }) =>
   `/companies?${new URLSearchParams({ limit: String(limit), offset: String(offset) })}`

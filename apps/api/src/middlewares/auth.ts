@@ -1,9 +1,9 @@
 import type { NextFunction, Request, Response } from 'express'
-import { rateLimit } from 'express-rate-limit'
 import { CONFIG } from '../config.js'
 import { UserModel } from '../models/user.js'
 import type { User } from '../types.js'
 import { readSessionCookie, verifySession } from '../utils/session.js'
+import { ipRateLimit, type RateLimitOptions } from './rate-limit.js'
 
 declare global {
   namespace Express {
@@ -30,22 +30,9 @@ export async function requireAuth (req: Request, res: Response, next: NextFuncti
   next()
 }
 
-export interface RateLimitOptions {
-  limit: number
-  windowMs: number
-}
+export type { RateLimitOptions }
 
-// Requests per IP and window. Counts live in memory, so each server instance counts on its own:
-// enough to slow down password guessing on a free tier without another service.
-export function authRateLimit ({ limit, windowMs }: RateLimitOptions = CONFIG.AUTH_RATE_LIMIT, { skipSuccessfulRequests = false } = {}) {
-  return rateLimit({
-    limit,
-    windowMs,
-    skipSuccessfulRequests,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    handler: (_req, res, _next, options) => {
-      res.status(options.statusCode).json({ error: 'Too many attempts, try again later' })
-    }
-  })
+// Slows down password guessing
+export function authRateLimit (options: RateLimitOptions = CONFIG.AUTH_RATE_LIMIT, { skipSuccessfulRequests = false } = {}) {
+  return ipRateLimit(options, { message: 'Too many attempts, try again later', skipSuccessfulRequests })
 }

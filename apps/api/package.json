@@ -16,10 +16,12 @@
     "test": "node --import tsx --import ./test/setup.ts --test \"test/**/*.test.ts\""
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.96",
     "@codehired/shared": "workspace:*",
     "@libsql/client": "^0.18.0",
     "@node-rs/argon2": "^2.2.2",
     "@sentry/node": "^11.23.0",
+    "ai": "7.0.183",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.4",
     "jose": "^6.2.18",

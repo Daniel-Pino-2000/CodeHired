@@ -31,6 +31,9 @@ Why: the budget is $0. Gemini Flash is free and good at tool calling, and Google
 calling through its OpenAI compatibility layer. One OpenAI-format implementation covers all three
 options, so changing the model is a settings change, and #56 can compare models with the same code.
 
+The API's AI job summaries (#19) read the same three settings, so one key serves both; their
+daily cap leaves part of the free quota to the agent (see "AI summaries" in the README).
+
 Claude is not called through the paid API. It reaches the same tools through the MCP server
 (`uv run codehired-mcp`) in Claude Desktop or Claude Code.
 
