@@ -14,6 +14,7 @@ import {
   timeAgo,
   workplaceLabel
 } from '../utils/format.ts'
+import { AISummary } from '../components/AISummary.tsx'
 import { ApplicationPrompt } from '../components/ApplicationPrompt.tsx'
 import { CompanyAvatar } from '../components/CompanyAvatar.tsx'
 import { SaveJobButton } from '../components/SaveJobButton.tsx'
@@ -110,6 +111,8 @@ function JobDetail ({ job }: { job: JobDetailData }) {
       </header>
 
       <ApplicationPrompt job={job} asking={applying.asking} onDismiss={applying.dismiss} />
+
+      <AISummary jobId={job.id} />
 
       <div className={styles.layout}>
         <section className={styles.description}>

@@ -35,6 +35,18 @@ export const CONFIG = {
   SESSION_DAYS: 7,
   // Login attempts per IP and window; registrations get the same budget
   AUTH_RATE_LIMIT: { limit: 10, windowMs: 15 * 60 * 1000 },
+  // AI job summaries (#19) use the agent's model settings (docs/agent.md): any OpenAI-compatible
+  // endpoint. With neither a key nor a base URL, GET /ai/summary/:jobId answers 503.
+  AI: {
+    BASE_URL: process.env.AGENT_BASE_URL || undefined,
+    MODEL: process.env.AGENT_MODEL || undefined,
+    API_KEY: process.env.AGENT_API_KEY || undefined
+  },
+  // Model calls per UTC day for summaries. Gemini's free tier allowed 20 requests a day per model
+  // when measured (#94), shared with the agent, so summaries stop at 15 by default.
+  AI_SUMMARY_DAILY_LIMIT: Number(process.env.AI_SUMMARY_DAILY_LIMIT || 15),
+  // Summary requests per IP and window, cached ones included
+  AI_SUMMARY_RATE_LIMIT: { limit: 5, windowMs: 60 * 1000 },
   DEFAULT_PAGE_SIZE: 10,
   MAX_PAGE_SIZE: 50,
   DEFAULT_COMPANIES_PAGE_SIZE: 24,

@@ -107,6 +107,7 @@ Add them on the import screen, or later in the project: **Settings > Environment
 | `DATABASE_AUTH_TOKEN` | Yes | Production, Preview | The Turso token from step 1 |
 | `JWT_SECRET` | Yes | Production, Preview | 32 random bytes, generated as below. The API refuses to answer without it (or with fewer than 32 characters) |
 | `SENTRY_DSN` | No | Production (and Preview if you want preview errors too) | Your Sentry project's DSN (step 5). Without it no error is sent anywhere |
+| `AGENT_API_KEY` | No | Production | A Google AI Studio key for the AI job summaries (Gemini Flash, free tier). Without it the job page says summaries are not set up. `AGENT_BASE_URL`, `AGENT_MODEL` and `AI_SUMMARY_DAILY_LIMIT` are optional: see "AI summaries" in the README |
 
 Generate `JWT_SECRET` in PowerShell (it prints the value once; paste it straight into Vercel and don't save it anywhere else):
 
@@ -114,7 +115,7 @@ Generate `JWT_SECRET` in PowerShell (it prints the value once; paste it straight
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-Mark `DATABASE_AUTH_TOKEN`, `JWT_SECRET` and `SENTRY_DSN` as secret if the form offers it (secret values are write-only after saving). Changing `JWT_SECRET` later signs everyone out; nothing else breaks.
+Mark `DATABASE_AUTH_TOKEN`, `JWT_SECRET`, `SENTRY_DSN` and `AGENT_API_KEY` as secret if the form offers it (secret values are write-only after saving). Changing `JWT_SECRET` later signs everyone out; nothing else breaks.
 
 Do **not** set these; the defaults are right on Vercel:
 

@@ -1,0 +1,44 @@
+.panel {
+  margin-bottom: 28px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-brand-soft);
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title {
+  font-size: 18px;
+}
+
+.hint {
+  margin-top: 8px;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.text:not(:empty) {
+  margin-top: 12px;
+}
+
+.text p {
+  margin-bottom: 6px;
+  max-width: 68ch;
+  overflow-wrap: anywhere;
+}
+
+.warning {
+  color: var(--color-danger);
+}
+
+.error {
+  margin-top: 10px;
+  color: var(--color-danger);
+}
