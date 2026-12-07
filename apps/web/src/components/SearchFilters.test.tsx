@@ -48,6 +48,59 @@ describe('SearchFilters', () => {
     expect(onChange).toHaveBeenCalledWith({ level: 'senior' })
   })
 
+  describe('technology', () => {
+    const technologyBox = () => screen.getByRole('combobox', { name: 'Technology' })
+
+    test('sums up the technologies picked by the URL', () => {
+      render(<SearchFilters filters={filters({ technology: 'react,typescript,node' })} sources={[]} onChange={() => {}} />)
+      expect(technologyBox()).toHaveAttribute('placeholder', 'React, TypeScript +1')
+      expect(technologyBox()).toHaveAccessibleDescription('Picked: React, TypeScript, Node.js')
+    })
+
+    test('adds a typed technology to the ones already picked', () => {
+      const onChange = vi.fn()
+      render(<SearchFilters filters={filters({ technology: 'react,typescript,node' })} sources={[]} onChange={onChange} />)
+
+      fireEvent.change(technologyBox(), { target: { value: 'Rust' } })
+      fireEvent.keyDown(technologyBox(), { key: 'Enter' })
+      expect(onChange).toHaveBeenCalledExactlyOnceWith({ technology: 'react,typescript,node,rust' })
+      expect(technologyBox()).toHaveValue('')
+    })
+
+    test('offers the whole dictionary, without the ones picked', () => {
+      const { container } = render(<SearchFilters filters={filters({ technology: 'react' })} sources={[]} onChange={() => {}} />)
+      const suggestions = [...container.querySelectorAll('datalist option')].map((option) => option.getAttribute('value'))
+      expect(suggestions).toContain('Rust')
+      expect(suggestions).toContain('TypeScript')
+      expect(suggestions).not.toContain('React')
+    })
+
+    test('says so when the name is not in the dictionary', () => {
+      const onChange = vi.fn()
+      render(<SearchFilters filters={filters()} sources={[]} onChange={onChange} />)
+
+      fireEvent.change(technologyBox(), { target: { value: 'Cobolt' } })
+      fireEvent.keyDown(technologyBox(), { key: 'Enter' })
+      expect(onChange).not.toHaveBeenCalled()
+      expect(technologyBox()).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByText(/"Cobolt" isn't in the list/)).toBeInTheDocument()
+    })
+
+    test('Backspace in the empty box removes the last technology and keeps the others', () => {
+      const onChange = vi.fn()
+      render(<SearchFilters filters={filters({ technology: 'react,typescript' })} sources={[]} onChange={onChange} />)
+
+      fireEvent.keyDown(technologyBox(), { key: 'Backspace' })
+      expect(onChange).toHaveBeenCalledExactlyOnceWith({ technology: 'react' })
+    })
+
+    test('stops at the most the API takes', () => {
+      const twenty = Array.from({ length: 20 }, (_, index) => `tech-${index}`).join(',')
+      render(<SearchFilters filters={filters({ technology: twenty })} sources={[]} onChange={() => {}} />)
+      expect(technologyBox()).toBeDisabled()
+    })
+  })
+
   test('follows the text filter when it changes from outside', () => {
     const { rerender } = render(<SearchFilters filters={filters({ text: 'react' })} sources={[]} onChange={() => {}} />)
     expect(screen.getByRole('searchbox')).toHaveValue('react')

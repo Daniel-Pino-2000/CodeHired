@@ -4,27 +4,70 @@ import type { SourceSummary } from '@codehired/shared/api'
 import {
   EMPLOYMENT_TYPES,
   LEVELS,
+  MAX_TECHNOLOGY_FILTER,
   MIN_SALARIES,
   MORE_FILTER_KEYS,
   POSTED_WITHIN,
-  TECHNOLOGIES,
   US_STATES,
   WORKPLACES
 } from '../config.ts'
 import type { FilterKey, Option, SearchFilterValues } from '../config.ts'
+import { useTechnologyEntry } from '../hooks/useTechnologyEntry.ts'
+import { joinList, splitList } from '../utils/filterList.ts'
 import { technologyLabel } from '../utils/format.ts'
 import styles from './SearchFilters.module.css'
 
 const TEXT_DEBOUNCE_MS = 300
 
-// "React, TypeScript +3" for a list of technologies, so the menu stays narrow
-function shortTechnologyLabel (value: string) {
-  const slugs = value.split(',')
-  if (slugs.length <= 2) return technologyLabel(value)
+// "React, TypeScript +3" for a list of technologies, so the box stays narrow
+function shortTechnologyLabel (slugs: string[]) {
+  if (slugs.length <= 2) return technologyLabel(slugs.join(','))
   return `${technologyLabel(slugs.slice(0, 2).join(','))} +${slugs.length - 2}`
 }
 
 type FiltersChange = (changes: Partial<SearchFilterValues>) => void
+
+interface TechnologyFilterProps {
+  id: string
+  filters: SearchFilterValues
+  onChange: FiltersChange
+}
+
+// Adds technologies to the filter from the whole dictionary. The picked ones are chips under the
+// filters (ActiveFilters); the box's placeholder sums them up.
+function TechnologyFilter ({ id, filters, onChange }: TechnologyFilterProps) {
+  const picked = splitList(filters.technology)
+  const entry = useTechnologyEntry({
+    value: picked,
+    onChange: (slugs) => onChange({ technology: joinList(slugs) }),
+    max: MAX_TECHNOLOGY_FILTER
+  })
+
+  const placeholder = entry.full
+    ? `${MAX_TECHNOLOGY_FILTER} technologies, the most`
+    : picked.length > 0 ? shortTechnologyLabel(picked) : 'Any technology'
+
+  return (
+    <div className={styles.technology}>
+      <label htmlFor={`${id}-technology`} className='visually-hidden'>Technology</label>
+      <input
+        {...entry.inputProps}
+        id={`${id}-technology`}
+        className='input'
+        list={`${id}-technology-options`}
+        placeholder={placeholder}
+        aria-invalid={entry.error ? 'true' : undefined}
+        aria-describedby={`${id}-technology-status`}
+      />
+      <datalist id={`${id}-technology-options`}>
+        {entry.suggestions.map(({ slug, label }) => <option key={slug} value={label} />)}
+      </datalist>
+      <p id={`${id}-technology-status`} className={entry.error ? styles.error : 'visually-hidden'} aria-live='polite'>
+        {entry.error ?? (picked.length > 0 ? `Picked: ${technologyLabel(picked.join(','))}` : '')}
+      </p>
+    </div>
+  )
+}
 
 interface SelectProps {
   id: string
@@ -100,11 +143,6 @@ export function SearchFilters ({ filters, sources, onChange }: SearchFiltersProp
 
   const moreCount = MORE_FILTER_KEYS.filter((key) => filters[key]).length
   const sourceOptions = sources.map(({ id: value, name: label }) => ({ value, label }))
-  // A technology the menu doesn't offer (from a link, or a profile's skills from "Jobs for you")
-  // is shown as an extra option, so the menu says what the results are filtered by
-  const technologyOptions = !filters.technology || TECHNOLOGIES.some(({ value }) => value === filters.technology)
-    ? TECHNOLOGIES
-    : [{ value: filters.technology, label: shortTechnologyLabel(filters.technology) }, ...TECHNOLOGIES]
   const selectProps = { id, filters, onChange }
 
   return (
@@ -125,7 +163,7 @@ export function SearchFilters ({ filters, sources, onChange }: SearchFiltersProp
           />
         </div>
 
-        <Select {...selectProps} name='technology' label='Technology' anyLabel='Any technology' options={technologyOptions} />
+        <TechnologyFilter {...selectProps} />
         <Select {...selectProps} name='level' label='Experience level' anyLabel='Any level' options={LEVELS} />
         <Select {...selectProps} name='workplace' label='Workplace' anyLabel='Any workplace' options={WORKPLACES} />
 
