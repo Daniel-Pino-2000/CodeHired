@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
 import { useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
+import { lastSearchPath } from '../utils/lastSearch.ts'
 import { UserMenu } from './UserMenu.tsx'
 import styles from './Header.module.css'
 
@@ -78,7 +79,8 @@ export function Header () {
             aria-label='Main'
           >
             <NavLink to='/' end className={navClass} onClick={() => setOpenOn(null)}>Home</NavLink>
-            <NavLink to='/search' className={navClass} onClick={() => setOpenOn(null)}>Jobs</NavLink>
+            {/* Brings back the last search of this tab, read on each render (the header re-renders on every navigation) */}
+            <NavLink to={lastSearchPath()} className={navClass} onClick={() => setOpenOn(null)}>Jobs</NavLink>
           </nav>
 
           {/* Nothing until GET /auth/me answers, so a signed-in user never sees "Sign in" flash */}

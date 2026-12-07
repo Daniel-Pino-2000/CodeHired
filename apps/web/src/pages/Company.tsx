@@ -1,10 +1,11 @@
-import { Link, useParams, useSearchParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
 import { CompanyAvatar } from '../components/CompanyAvatar.tsx'
 import { JobList } from '../components/JobList.tsx'
 import { Pagination } from '../components/Pagination.tsx'
 import { PAGE_SIZE } from '../config.ts'
 import { useCompany, useJobs } from '../hooks/useJobs.ts'
 import { errorStatus } from '../services/api.ts'
+import { BackToJobs } from '../components/BackToJobs.tsx'
 import NotFoundPage from './NotFound.tsx'
 import styles from './Company.module.css'
 import { scrollToTop } from '../utils/scroll.ts'
@@ -38,7 +39,7 @@ export default function CompanyPage () {
 
   return (
     <section className={`container ${styles.page}`}>
-      <Link to='/search' className={styles.back}>← Back to jobs</Link>
+      <BackToJobs className={styles.back} />
 
       {error && <p role='alert' className={styles.error}>Couldn't load this company: {error.message}</p>}
       {loading && !company && <div className={styles.skeleton} role='status' aria-busy='true' aria-label='Loading company' />}

@@ -75,13 +75,27 @@ export function SearchFilters ({ filters, sources, onChange }: SearchFiltersProp
     setText(filters.text)
   }
 
+  // Text typed but not yet sent to the parent, if any
+  const pendingRef = useRef<string | null>(null)
+
+  // On unmount the URL already belongs to the next page, so pending text is dropped there; leaving
+  // the box (blur, which comes before a click on a job) or pressing Enter sends it right away
   useEffect(() => () => clearTimeout(debounceRef.current), [])
+
+  const flushText = () => {
+    clearTimeout(debounceRef.current)
+    if (pendingRef.current === null) return
+    const value = pendingRef.current
+    pendingRef.current = null
+    onChange({ text: value })
+  }
 
   const handleTextChange = (event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value
     setText(value)
+    pendingRef.current = value
     clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(() => onChange({ text: value }), TEXT_DEBOUNCE_MS)
+    debounceRef.current = setTimeout(flushText, TEXT_DEBOUNCE_MS)
   }
 
   const moreCount = MORE_FILTER_KEYS.filter((key) => filters[key]).length
@@ -94,7 +108,7 @@ export function SearchFilters ({ filters, sources, onChange }: SearchFiltersProp
   const selectProps = { id, filters, onChange }
 
   return (
-    <form className={styles.filters} role='search' onSubmit={(event) => event.preventDefault()}>
+    <form className={styles.filters} role='search' onSubmit={(event) => { event.preventDefault(); flushText() }}>
       <div className={styles.main}>
         <div className={styles.textField}>
           <label htmlFor={`${id}-text`} className='visually-hidden'>Search jobs</label>
@@ -107,6 +121,7 @@ export function SearchFilters ({ filters, sources, onChange }: SearchFiltersProp
             autoComplete='off'
             value={text}
             onChange={handleTextChange}
+            onBlur={flushText}
           />
         </div>
 

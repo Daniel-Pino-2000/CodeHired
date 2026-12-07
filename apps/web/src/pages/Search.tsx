@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useEffect, useId } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ActiveFilters } from '../components/ActiveFilters.tsx'
 import { JobList } from '../components/JobList.tsx'
@@ -8,6 +8,7 @@ import { MAIN_FILTER_KEYS, MORE_FILTER_KEYS, PAGE_SIZE, RELEVANCE_SORT, SORTS } 
 import type { FilterKey, SearchFilterValues } from '../config.ts'
 import { useJobs, useSources } from '../hooks/useJobs.ts'
 import { updatedAgo } from '../utils/format.ts'
+import { saveLastSearch } from '../utils/lastSearch.ts'
 import styles from './Search.module.css'
 import { scrollToTop } from '../utils/scroll.ts'
 
@@ -37,6 +38,13 @@ export default function SearchPage () {
   })
 
   const { sources, updatedAt } = useSources()
+
+  // Remembered for "Jobs" in the header and "Back to jobs" (see utils/lastSearch.ts). "Clear all"
+  // lands here too, so it clears the remembered search as well.
+  const search = searchParams.toString()
+  useEffect(() => {
+    saveLastSearch(search ? `?${search}` : '')
+  }, [search])
 
   const totalPages = Math.ceil(total / PAGE_SIZE)
 

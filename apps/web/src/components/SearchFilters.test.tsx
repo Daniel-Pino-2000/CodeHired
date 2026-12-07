@@ -26,6 +26,20 @@ describe('SearchFilters', () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith({ text: 'react' })
   })
 
+  test('sends pending text at once when the box loses focus, and only once', () => {
+    const onChange = vi.fn()
+    render(<SearchFilters filters={filters()} sources={[]} onChange={onChange} />)
+    const box = screen.getByRole('searchbox', { name: 'Search jobs' })
+
+    fireEvent.change(box, { target: { value: 'react' } })
+    fireEvent.blur(box)
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ text: 'react' })
+
+    act(() => { vi.advanceTimersByTime(300) })
+    fireEvent.blur(box)
+    expect(onChange).toHaveBeenCalledOnce()
+  })
+
   test('reports a select change at once', () => {
     const onChange = vi.fn()
     render(<SearchFilters filters={filters()} sources={[]} onChange={onChange} />)

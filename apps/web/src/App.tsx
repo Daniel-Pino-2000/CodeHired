@@ -2,6 +2,7 @@ import { lazy, useEffect } from 'react'
 import { Route, Routes } from 'react-router'
 import { Layout } from './components/Layout.tsx'
 import { ProtectedRoute } from './components/ProtectedRoute.tsx'
+import { useScrollRestoration } from './hooks/useScrollRestoration.ts'
 import { useApplicationsStore } from './store/applicationsStore.ts'
 import { useAuthStore } from './store/authStore.ts'
 import { useFavoritesStore } from './store/favoritesStore.ts'
@@ -31,6 +32,9 @@ export default function App () {
   const resetApplications = useApplicationsStore((state) => state.reset)
   const loadProfile = useProfileStore((state) => state.load)
   const resetProfile = useProfileStore((state) => state.reset)
+
+  // Back and Forward return to where you were on the page; a new page starts at the top
+  useScrollRestoration()
 
   // Restores the session on page load: the cookie survives a refresh, the store doesn't
   useEffect(() => {

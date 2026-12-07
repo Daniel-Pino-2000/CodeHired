@@ -19,6 +19,7 @@ import { ApplicationPrompt } from '../components/ApplicationPrompt.tsx'
 import { CompanyAvatar } from '../components/CompanyAvatar.tsx'
 import { SaveJobButton } from '../components/SaveJobButton.tsx'
 import { SourceCredit } from '../components/SourceCredit.tsx'
+import { BackToJobs } from '../components/BackToJobs.tsx'
 import NotFoundPage from './NotFound.tsx'
 import styles from './JobDetail.module.css'
 
@@ -48,7 +49,7 @@ export default function JobDetailPage () {
 
   return (
     <article className={`container ${styles.page}`}>
-      <Link to='/search' className={styles.back}>← Back to jobs</Link>
+      <BackToJobs className={styles.back} />
 
       {error && <p role='alert' className={styles.error}>Couldn't load this job: {error.message}</p>}
       {loading && <div className={styles.skeleton} role='status' aria-busy='true' aria-label='Loading job' />}
