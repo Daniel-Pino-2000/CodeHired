@@ -24,7 +24,10 @@ export const TECHNOLOGY_LABELS: Record<string, string> = Object.fromEntries(
   Object.entries(technologies).map(([slug, { label }]) => [slug, label])
 )
 
-// Technologies offered in the search filter
+// GET /jobs takes at most this many technologies (MAX_TECHNOLOGY_FILTER in the API)
+export const MAX_TECHNOLOGY_FILTER = 20
+
+// Popular technologies, linked from the home page
 export const TECHNOLOGIES: Option[] = [
   'javascript', 'typescript', 'react', 'next.js', 'vue', 'node', 'python', 'java',
   'go', 'php', 'react-native', 'sql', 'postgresql', 'docker', 'kubernetes', 'aws'
@@ -59,6 +62,9 @@ export const MORE_FILTER_KEYS = ['postedWithin', 'state', 'employmentType', 'min
 export type FilterKey = (typeof MAIN_FILTER_KEYS)[number] | (typeof MORE_FILTER_KEYS)[number]
 // The search page's filters, as the URL holds them: '' when not set
 export type SearchFilterValues = Record<FilterKey, string>
+// Filters that hold several values, comma-separated in the URL (`?technology=react,node`):
+// each value gets its own chip (see utils/filterList.ts)
+export const LIST_FILTER_KEYS: readonly FilterKey[] = ['technology']
 
 // GET /jobs `postedWithin`
 export const POSTED_WITHIN = optionsOf<PostedWithin>({

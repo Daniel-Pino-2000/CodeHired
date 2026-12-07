@@ -7,6 +7,7 @@ import { SearchFilters } from '../components/SearchFilters.tsx'
 import { MAIN_FILTER_KEYS, MORE_FILTER_KEYS, PAGE_SIZE, RELEVANCE_SORT, SORTS } from '../config.ts'
 import type { FilterKey, SearchFilterValues } from '../config.ts'
 import { useJobs, useSources } from '../hooks/useJobs.ts'
+import { withoutValue } from '../utils/filterList.ts'
 import { updatedAgo } from '../utils/format.ts'
 import { saveLastSearch } from '../utils/lastSearch.ts'
 import styles from './Search.module.css'
@@ -61,7 +62,9 @@ export default function SearchPage () {
 
   // Any change of filters or order starts again from the first page
   const handleFiltersChange = (changes: Partial<Record<FilterKey | 'sort', string | null>>) => updateParams({ ...changes, page: null })
-  const handleRemove = (key: FilterKey) => handleFiltersChange({ [key]: null })
+  // With a value, removes just that one from a filter with several (the others stay)
+  const handleRemove = (key: FilterKey, value?: string) =>
+    handleFiltersChange({ [key]: value === undefined ? null : withoutValue(filters[key], value) })
   // Clears the filters, keeps the order
   const handleClear = () => setSearchParams(sort ? { sort } : {}, { replace: true })
 
