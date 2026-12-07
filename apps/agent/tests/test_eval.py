@@ -143,7 +143,7 @@ def test_fixtures_hold_40_jobs_with_6_injected(fixtures: Fixtures) -> None:
 
 async def test_the_api_filters_like_the_real_one(fixtures: Fixtures) -> None:
     client = client_for(FakeApi(fixtures))
-    page = await client.search_jobs(JobFilters(technology=["go"], level="senior"))
+    page = await client.search_jobs(JobFilters(technology=["go"], level=["senior"]))
     assert {j.company for j in page.data} == {"Fernbrook Payments", "Bluefin Media"}
 
     page = await client.search_jobs(JobFilters(technology=["react"], posted_within="3d"))

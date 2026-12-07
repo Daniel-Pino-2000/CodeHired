@@ -12,11 +12,11 @@ async def test_search_sends_the_api_query_names(api: respx.MockRouter, client: A
     page = await client.search_jobs(
         JobFilters(
             technology=["python", "django"],
-            workplace="remote",
+            workplace=["remote", "hybrid"],
             posted_within="7d",
             min_salary=120000,
             has_salary=True,
-            employment_type="contract",
+            employment_type=["contract"],
             limit=5,
         )
     )
@@ -24,7 +24,7 @@ async def test_search_sends_the_api_query_names(api: respx.MockRouter, client: A
     params = route.calls.last.request.url.params
     assert dict(params) == {
         "technology": "python,django",
-        "workplace": "remote",
+        "workplace": "remote,hybrid",
         "postedWithin": "7d",
         "minSalary": "120000",
         "hasSalary": "true",

@@ -15,6 +15,7 @@ import type { FilterKey, Option, SearchFilterValues } from '../config.ts'
 import { useTechnologyEntry } from '../hooks/useTechnologyEntry.ts'
 import { joinList, splitList } from '../utils/filterList.ts'
 import { technologyLabel } from '../utils/format.ts'
+import { MultiSelect } from './MultiSelect.tsx'
 import styles from './SearchFilters.module.css'
 
 const TEXT_DEBOUNCE_MS = 300
@@ -98,6 +99,20 @@ function Select ({ id, name, label, anyLabel, options, filters, onChange }: Sele
   )
 }
 
+// A filter that takes several values (LIST_FILTER_KEYS): jobs with any of the picked ones
+function ListSelect ({ id, name, label, anyLabel, options, filters, onChange }: SelectProps) {
+  return (
+    <MultiSelect
+      id={`${id}-${name}`}
+      label={label}
+      anyLabel={anyLabel}
+      options={options}
+      value={filters[name]}
+      onChange={(value) => onChange({ [name]: value })}
+    />
+  )
+}
+
 interface SearchFiltersProps {
   filters: SearchFilterValues
   sources: SourceSummary[]
@@ -164,8 +179,8 @@ export function SearchFilters ({ filters, sources, onChange }: SearchFiltersProp
         </div>
 
         <TechnologyFilter {...selectProps} />
-        <Select {...selectProps} name='level' label='Experience level' anyLabel='Any level' options={LEVELS} />
-        <Select {...selectProps} name='workplace' label='Workplace' anyLabel='Any workplace' options={WORKPLACES} />
+        <ListSelect {...selectProps} name='level' label='Experience level' anyLabel='Any level' options={LEVELS} />
+        <ListSelect {...selectProps} name='workplace' label='Workplace' anyLabel='Any workplace' options={WORKPLACES} />
 
         {/* Only shown on small screens, where the other filters start collapsed */}
         <button
@@ -187,7 +202,7 @@ export function SearchFilters ({ filters, sources, onChange }: SearchFiltersProp
       <div id={`${id}-more`} className={`${styles.more} ${moreOpen ? styles.open : ''}`}>
         <Select {...selectProps} name='postedWithin' label='Date posted' anyLabel='Any date' options={POSTED_WITHIN} />
         <Select {...selectProps} name='state' label='US state' anyLabel='Any state' options={US_STATES} />
-        <Select {...selectProps} name='employmentType' label='Contract' anyLabel='Any contract' options={EMPLOYMENT_TYPES} />
+        <ListSelect {...selectProps} name='employmentType' label='Contract' anyLabel='Any contract' options={EMPLOYMENT_TYPES} />
         <Select {...selectProps} name='minSalary' label='Minimum salary' anyLabel='Any salary' options={MIN_SALARIES} />
         <Select {...selectProps} name='source' label='Source' anyLabel='Any source' options={sourceOptions} />
 

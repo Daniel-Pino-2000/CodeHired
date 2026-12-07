@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { SearchFilterValues } from '../config.ts'
 import { SearchFilters } from './SearchFilters.tsx'
@@ -44,8 +44,62 @@ describe('SearchFilters', () => {
     const onChange = vi.fn()
     render(<SearchFilters filters={filters()} sources={[]} onChange={onChange} />)
 
-    fireEvent.change(screen.getByLabelText('Experience level'), { target: { value: 'senior' } })
-    expect(onChange).toHaveBeenCalledWith({ level: 'senior' })
+    fireEvent.change(screen.getByLabelText('Date posted'), { target: { value: '7d' } })
+    expect(onChange).toHaveBeenCalledWith({ postedWithin: '7d' })
+  })
+
+  describe('several levels, workplaces or contract types', () => {
+    const levelButton = () => screen.getByRole('button', { name: /^Experience level:/ })
+
+    test('the button sums up what the URL picked', () => {
+      const { rerender } = render(<SearchFilters filters={filters()} sources={[]} onChange={() => {}} />)
+      expect(levelButton()).toHaveAccessibleName('Experience level: Any level')
+
+      rerender(<SearchFilters filters={filters({ level: 'junior' })} sources={[]} onChange={() => {}} />)
+      expect(levelButton()).toHaveAccessibleName('Experience level: Junior')
+
+      rerender(<SearchFilters filters={filters({ level: 'junior,intern' })} sources={[]} onChange={() => {}} />)
+      expect(levelButton()).toHaveTextContent('Intern +1')
+      expect(levelButton()).toHaveAccessibleName('Experience level: Intern +1, 2 picked')
+    })
+
+    test('opens a list of checkboxes with the picked ones checked', () => {
+      render(<SearchFilters filters={filters({ workplace: 'remote,hybrid' })} sources={[]} onChange={() => {}} />)
+      const button = screen.getByRole('button', { name: /^Workplace:/ })
+      expect(button).toHaveAttribute('aria-expanded', 'false')
+
+      fireEvent.click(button)
+      expect(button).toHaveAttribute('aria-expanded', 'true')
+      const group = screen.getByRole('group', { name: 'Workplace' })
+      expect(within(group).getByRole('checkbox', { name: 'Remote' })).toBeChecked()
+      expect(within(group).getByRole('checkbox', { name: 'Hybrid' })).toBeChecked()
+      expect(within(group).getByRole('checkbox', { name: 'On-site' })).not.toBeChecked()
+
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(screen.queryByRole('group', { name: 'Workplace' })).not.toBeInTheDocument()
+      expect(button).toHaveFocus()
+    })
+
+    test('checking adds a value in the list order, unchecking removes only that one', () => {
+      const onChange = vi.fn()
+      render(<SearchFilters filters={filters({ level: 'junior' })} sources={[]} onChange={onChange} />)
+      fireEvent.click(levelButton())
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Intern' }))
+      expect(onChange).toHaveBeenLastCalledWith({ level: 'intern,junior' })
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Junior' }))
+      expect(onChange).toHaveBeenLastCalledWith({ level: '' })
+    })
+
+    test('contract types live under "More filters" and work the same way', () => {
+      const onChange = vi.fn()
+      render(<SearchFilters filters={filters({ employmentType: 'contract' })} sources={[]} onChange={onChange} />)
+      fireEvent.click(screen.getByRole('button', { name: /^Contract:/ }))
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Part-time' }))
+      expect(onChange).toHaveBeenLastCalledWith({ employmentType: 'part-time,contract' })
+    })
   })
 
   describe('technology', () => {

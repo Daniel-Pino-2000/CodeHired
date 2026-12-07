@@ -174,18 +174,18 @@ export class JobModel {
       })
       where.push(`EXISTS (SELECT 1 FROM json_each(jobs.technologies) WHERE lower(value) IN (${names.join(', ')}))`)
     }
-    if (level) {
-      where.push('level = @level')
-      args.level = level
+    // Each list filter: the job's column is any of the values
+    const anyOf = (column: string, name: string, values: readonly string[] | undefined) => {
+      if (!values?.length) return
+      const names = values.map((value, index) => {
+        args[`${name}${index}`] = value
+        return `@${name}${index}`
+      })
+      where.push(`jobs.${column} IN (${names.join(', ')})`)
     }
-    if (workplace) {
-      where.push('workplace = @workplace')
-      args.workplace = workplace
-    }
-    if (employmentType) {
-      where.push('employment_type = @employmentType')
-      args.employmentType = employmentType
-    }
+    anyOf('level', 'level', level)
+    anyOf('workplace', 'workplace', workplace)
+    anyOf('employment_type', 'employmentType', employmentType)
     if (postedWithin) {
       // `created_at` is the posting date, or when CodeHired first saw the job
       where.push('created_at >= @postedSince')

@@ -44,9 +44,10 @@ export interface JobFilters {
   text?: string
   // Lowercase slugs: jobs that use any of them
   technology?: string[]
-  level?: Level
-  workplace?: Workplace
-  employmentType?: EmploymentType
+  // Jobs with any of the values
+  level?: Level[]
+  workplace?: Workplace[]
+  employmentType?: EmploymentType[]
   postedWithin?: PostedWithin
   state?: string
   minSalary?: number

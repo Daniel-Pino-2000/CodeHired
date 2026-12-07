@@ -83,9 +83,10 @@ class JobFilters(BaseModel):
     text: str | None = None
     # Technology slugs; the API matches jobs that use any of them
     technology: list[str] | None = None
-    level: Level | None = None
-    workplace: Workplace | None = None
-    employment_type: EmploymentType | None = None
+    # Jobs with any of the values (the API takes them comma-separated)
+    level: list[Level] | None = None
+    workplace: list[Workplace] | None = None
+    employment_type: list[EmploymentType] | None = None
     posted_within: PostedWithin | None = None
     # Two-letter US state code
     state: str | None = None
@@ -101,9 +102,9 @@ class JobFilters(BaseModel):
         values = {
             "text": self.text,
             "technology": ",".join(self.technology) if self.technology else None,
-            "level": self.level,
-            "workplace": self.workplace,
-            "employmentType": self.employment_type,
+            "level": ",".join(self.level) if self.level else None,
+            "workplace": ",".join(self.workplace) if self.workplace else None,
+            "employmentType": ",".join(self.employment_type) if self.employment_type else None,
             "postedWithin": self.posted_within,
             "state": self.state,
             "minSalary": self.min_salary,

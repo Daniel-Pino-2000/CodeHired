@@ -20,6 +20,19 @@ export const companyFiltersSchema = z.object({
   offset: z.coerce.number().int().min(0).default(0)
 })
 
+// One value, or several separated by commas (`intern,junior`): jobs with any of them. Each value
+// must be one of `values`; duplicates count once. Undefined when nothing is left.
+function enumList<const T extends readonly [string, ...string[]]> (values: T) {
+  return z.preprocess(
+    emptyToUndefined,
+    z.string().max(values.join(',').length * 2)
+      .transform((value) => [...new Set(value.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean))])
+      .pipe(z.array(z.enum(values)).max(values.length))
+      .transform((list) => (list.length > 0 ? list : undefined))
+      .optional()
+  )
+}
+
 export const jobFiltersSchema = z.object({
   text: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),
   // One technology, or several separated by commas (`react,typescript`): jobs that use any of them.
@@ -32,9 +45,11 @@ export const jobFiltersSchema = z.object({
       .transform((slugs) => (slugs.length > 0 ? slugs : undefined))
       .optional()
   ),
-  level: z.preprocess(emptyToUndefined, z.enum(LEVELS).optional()),
-  workplace: z.preprocess(emptyToUndefined, z.enum(WORKPLACES).optional()),
-  employmentType: z.preprocess(emptyToUndefined, z.enum(EMPLOYMENT_TYPES).optional()),
+  // Lists like `technology` (`level=intern,junior`). Values inside one filter combine with OR,
+  // different filters with AND.
+  level: enumList(LEVELS),
+  workplace: enumList(WORKPLACES),
+  employmentType: enumList(EMPLOYMENT_TYPES),
   // Posted (or first seen) within this window
   postedWithin: z.preprocess(emptyToUndefined, z.enum(POSTED_WITHIN).optional()),
   // Two-letter US state code, any case: `tx`, `TX`
