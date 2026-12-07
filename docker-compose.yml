@@ -1,0 +1,38 @@
+# One-command local setup: `docker compose up --build`, then open http://localhost:8080
+# Optional settings come from a `.env` file next to this one (see README, "Run with Docker").
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      # `development` seeds the empty database with demo jobs and allows the built-in
+      # session secret and plain-HTTP cookies. Use `production` plus a JWT_SECRET of 32+
+      # characters behind HTTPS.
+      NODE_ENV: ${NODE_ENV:-development}
+      JWT_SECRET: ${JWT_SECRET:-}
+      DATABASE_URL: file:/data/codehired.db
+      # nginx in the web container is one proxy hop
+      TRUST_PROXY: 1
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      AGENT_BASE_URL: ${AGENT_BASE_URL:-}
+      AGENT_MODEL: ${AGENT_MODEL:-}
+      AGENT_API_KEY: ${AGENT_API_KEY:-}
+    volumes:
+      - db-data:/data
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db-data:

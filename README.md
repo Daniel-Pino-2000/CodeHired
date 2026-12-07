@@ -272,6 +272,18 @@ claude mcp add codehired --env CODEHIRED_API_URL=http://localhost:3000 -- uv run
 
 If the app can't find `uv`, put its full path in `command` (`where uv` on Windows, `which uv` elsewhere). Then ask "find remote Python jobs": the client calls `search_jobs` with `technology=python` and `workplace=remote`.
 
+## Run with Docker
+
+Needs [Docker](https://docs.docker.com/get-docker/) with Compose. From a clean clone:
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8080. The `web` container (nginx) serves the built app and forwards `/api/*` to the `api` container, so the session cookie stays first-party. The database is a libSQL file on the `db-data` volume, so data survives `docker compose down` and restarts; `docker compose down -v` wipes it.
+
+By default the API runs with `NODE_ENV=development`: an empty database is filled with the fictional demo jobs and plain-HTTP cookies work. Settings are read from a `.env` file next to `docker-compose.yml`: `WEB_PORT`, `NODE_ENV`, `JWT_SECRET` (32+ characters, required when `NODE_ENV=production`, which also needs HTTPS), `CORS_ORIGINS`, `SENTRY_DSN` and the `AGENT_*` model settings. Both containers have a healthcheck (`GET /health` on the API). This setup is for local use; the deployment on Vercel is unchanged (`docs/deploy.md`).
+
 ## API
 
 | Method | Endpoint | Description |
