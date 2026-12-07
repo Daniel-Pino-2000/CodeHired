@@ -1,8 +1,10 @@
 import { Link } from 'react-router'
 import type { Job, SavedJob } from '@codehired/shared/api'
-import { formatSalary, levelLabel, sourceLabel, technologyLabel, timeAgo, workplaceLabel } from '../utils/format.ts'
+import { formatCalendarDate, formatSalary, levelLabel, sourceLabel, technologyLabel, timeAgo, workplaceLabel } from '../utils/format.ts'
 import { CompanyAvatar } from './CompanyAvatar.tsx'
 import { useFromState } from '../hooks/useFromState.ts'
+import { useApplicationsStore } from '../store/applicationsStore.ts'
+import { statusLabel } from '../utils/applications.ts'
 import { SaveJobButton } from './SaveJobButton.tsx'
 import { SourceCredit } from './SourceCredit.tsx'
 import styles from './JobCard.module.css'
@@ -16,6 +18,9 @@ export function JobCard ({ job, headingLevel = 3 }: { job: Job | SavedJob, headi
   const from = useFromState()
   const Title = headingLevel === 2 ? 'h2' : 'h3'
   const salary = formatSalary(job)
+  // Matched by job id only: a manual application (no jobId) for the same opening won't mark this card.
+  // Empty while signed out or still loading, so the tag just appears with no layout shift (the tag row exists anyway).
+  const application = useApplicationsStore((state) => state.byJob.get(job.id))
   const extraTechnologies = job.technologies.length - MAX_TECHNOLOGIES
 
   return (
@@ -42,6 +47,14 @@ export function JobCard ({ job, headingLevel = 3 }: { job: Job | SavedJob, headi
         <ul className={styles.tags} aria-label='Job details'>
           {/* Only saved jobs (GET /me/saved-jobs) can be closed */}
           {'open' in job && !job.open && <li className={`tag ${styles.closed}`}>No longer open</li>}
+          {application && application.status !== 'saved' && (
+            <li className={`tag ${styles.status} ${styles[application.status]}`}>
+              {application.status === 'applied' ? '✓ ' : ''}{statusLabel(application.status)}
+              {application.status === 'applied' && application.appliedAt && (
+                <span className='visually-hidden'> on {formatCalendarDate(application.appliedAt)}</span>
+              )}
+            </li>
+          )}
           <li className='tag tag-brand'>{workplaceLabel(job.workplace)}</li>
           <li className='tag'>{levelLabel(job.level)}</li>
           {job.technologies.slice(0, MAX_TECHNOLOGIES).map((technology) => (
