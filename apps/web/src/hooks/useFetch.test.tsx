@@ -1,11 +1,14 @@
 import { renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { useFetch } from './useFetch.ts'
+import { clearFetchCache, useFetch } from './useFetch.ts'
 
 const respond = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
 describe('useFetch', () => {
-  afterEach(() => { vi.unstubAllGlobals() })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearFetchCache()
+  })
 
   test('loads, then gives the data', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => respond({ n: 1 })))
@@ -27,6 +30,20 @@ describe('useFetch', () => {
     expect(result.current.data?.url).toContain('/a')
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.data?.url).toContain('/b')
+  })
+
+  test('shows a cached answer at once when going back to a path, and fetches it again', async () => {
+    const fetchMock = vi.fn(async (url: string) => respond({ url }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { result, rerender } = renderHook(({ path }) => useFetch<{ url: string }>(path), { initialProps: { path: '/a' } })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    rerender({ path: '/b' })
+    await waitFor(() => expect(result.current.data?.url).toContain('/b'))
+
+    rerender({ path: '/a' })
+    expect(result.current.loading).toBe(false)
+    expect(result.current.data?.url).toContain('/a')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
   })
 
   test('reports an API error', async () => {

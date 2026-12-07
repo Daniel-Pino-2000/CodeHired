@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import type { Job, SavedJob } from '@codehired/shared/api'
 import { formatSalary, levelLabel, sourceLabel, technologyLabel, timeAgo, workplaceLabel } from '../utils/format.ts'
 import { CompanyAvatar } from './CompanyAvatar.tsx'
+import { useFromState } from '../hooks/useFromState.ts'
 import { SaveJobButton } from './SaveJobButton.tsx'
 import { SourceCredit } from './SourceCredit.tsx'
 import styles from './JobCard.module.css'
@@ -11,6 +12,8 @@ const MAX_TECHNOLOGIES = 4
 // A job from a list, or a saved one (which can be closed)
 // `headingLevel` keeps the page's outline in order: h2 right under a page's h1, h3 under a section's h2
 export function JobCard ({ job, headingLevel = 3 }: { job: Job | SavedJob, headingLevel?: 2 | 3 }) {
+  // The list this card sits on, so "Back to jobs" on the job's page returns to it
+  const from = useFromState()
   const Title = headingLevel === 2 ? 'h2' : 'h3'
   const salary = formatSalary(job)
   const extraTechnologies = job.technologies.length - MAX_TECHNOLOGIES
@@ -23,12 +26,12 @@ export function JobCard ({ job, headingLevel = 3 }: { job: Job | SavedJob, headi
         <header className={styles.header}>
           <Title className={styles.title}>
             {/* The link covers the whole card (see ::after in the CSS) */}
-            <Link to={`/jobs/${job.id}`} className={styles.link}>{job.title}</Link>
+            <Link to={`/jobs/${job.id}`} state={from} className={styles.link}>{job.title}</Link>
           </Title>
           <p className={styles.meta}>
             {/* Above the card-wide link, so it opens the company page instead */}
             {job.companyProfile
-              ? <Link to={`/companies/${job.companyProfile.slug}`} className={styles.company}>{job.company}</Link>
+              ? <Link to={`/companies/${job.companyProfile.slug}`} state={from} className={styles.company}>{job.company}</Link>
               : job.company}
             {' · '}{job.location}
             {/* Credit the source, as its terms require; the detail page links to the posting */}
