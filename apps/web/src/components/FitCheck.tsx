@@ -1,0 +1,164 @@
+import { useId, type ReactNode } from 'react'
+import { Link, useLocation } from 'react-router'
+import type { FitCheckResult, FitFinding, FitTopic } from '../services/agent.ts'
+import { useFitCheck } from '../hooks/useFitCheck.ts'
+import { useAuthStore } from '../store/authStore.ts'
+import { loginPath } from '../utils/auth.ts'
+import { levelLabel, technologyLabel, workplaceLabel } from '../utils/format.ts'
+import styles from './FitCheck.module.css'
+
+const TOPIC_LABELS: Record<FitTopic, string> = {
+  salary: 'salary',
+  work_authorization: 'visa or work authorization',
+  location: 'where you must live',
+  office_days: 'office days',
+  experience: 'years of experience'
+}
+
+// "salary, office days and years of experience"
+const listOf = (items: string[]) =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+
+// A requirement with its sentence from the posting. Text only: React escapes it.
+function FindingItem ({ finding }: { finding: FitFinding }) {
+  return (
+    <li className={styles.finding}>
+      <p>
+        <strong>{finding.requirement}</strong>
+        {finding.deal_breaker && <span className={styles.dealBreaker}>Deal-breaker</span>}
+        {!finding.required && <span className={styles.optional}>Nice to have</span>}
+      </p>
+      <blockquote className={styles.quote}>“{finding.quote}”</blockquote>
+    </li>
+  )
+}
+
+function Section ({ title, children }: { title: string, children: ReactNode }) {
+  return (
+    <section className={styles.section}>
+      <h3 className={styles.sectionTitle}>{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+function Result ({ result }: { result: FitCheckResult }) {
+  const toCheck = result.findings.filter((f) => f.candidate === 'unknown')
+  const gaps = result.findings.filter((f) => f.candidate === 'gap')
+  const helps = result.findings.filter((f) => f.candidate === 'meets')
+  const levelGap = result.wanted_level && result.level_match !== 'match' && result.level_match !== 'unknown'
+  const workplaceGap = result.wanted_workplace && result.workplace_match === 'mismatch'
+  const hasGaps = gaps.length > 0 || result.missing_skills.length > 0 || levelGap || workplaceGap
+
+  return (
+    <div className={styles.result}>
+      <p className={styles.verdict}>
+        <span className={`${styles.badge} ${styles[result.verdict]}`}>{result.verdict_label}</span>
+        <span className={styles.score}>
+          {result.score === null ? 'No fit score' : `Fit score ${result.score}/100`}
+        </span>
+      </p>
+      <ul className={styles.reasons}>
+        {result.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+      </ul>
+
+      {toCheck.length > 0 && (
+        <Section title='Requirements to check'>
+          <ul className={styles.findings}>
+            {toCheck.map((finding, index) => <FindingItem key={index} finding={finding} />)}
+          </ul>
+        </Section>
+      )}
+
+      {hasGaps && (
+        <Section title='Your gaps'>
+          {result.missing_skills.length > 0 && (
+            <p>Skills the job uses that your profile doesn't list: {listOf(result.missing_skills.map(technologyLabel))}.</p>
+          )}
+          {levelGap && result.wanted_level && (
+            <p>The job is {levelLabel(result.job_level)}; you're looking for {levelLabel(result.wanted_level)}.</p>
+          )}
+          {workplaceGap && result.wanted_workplace && (
+            <p>The job is {workplaceLabel(result.job_workplace)}; you want {workplaceLabel(result.wanted_workplace)}.</p>
+          )}
+          {gaps.length > 0 && (
+            <ul className={styles.findings}>
+              {gaps.map((finding, index) => <FindingItem key={index} finding={finding} />)}
+            </ul>
+          )}
+        </Section>
+      )}
+
+      {(helps.length > 0 || result.matched_skills.length > 0) && (
+        <Section title='What helps you'>
+          {result.matched_skills.length > 0 && (
+            <p>Your skills the job uses: {listOf(result.matched_skills.map(technologyLabel))}.</p>
+          )}
+          {helps.length > 0 && (
+            <ul className={styles.findings}>
+              {helps.map((finding, index) => <FindingItem key={index} finding={finding} />)}
+            </ul>
+          )}
+        </Section>
+      )}
+
+      {result.not_stated.length > 0 && (
+        <p className={styles.notStated}>
+          The posting doesn't mention {listOf(result.not_stated.map((topic) => TOPIC_LABELS[topic]))}.
+        </p>
+      )}
+
+      <p className={styles.hint}>
+        Checked by AI against the skills, level and workplace in your <Link to='/profile'>profile</Link>.
+        Every requirement is quoted from the description; still, read the posting before you apply.
+      </p>
+    </div>
+  )
+}
+
+// "Am I a good fit?" on a job page: the agent reads the posting against the user's profile and
+// answers with a verdict, the fixed-rule fit score and the requirements it found, each quoted.
+export function FitCheck ({ jobId }: { jobId: string }) {
+  const user = useAuthStore((state) => state.user)
+  const authStatus = useAuthStore((state) => state.status)
+  const location = useLocation()
+  const { status, result, error, check } = useFitCheck(jobId)
+  const titleId = useId()
+  const loading = status === 'loading'
+
+  // Nothing until GET /auth/me answers, so a signed-in user never sees the sign-in link flash
+  if (authStatus === 'loading') return null
+
+  return (
+    <section className={styles.panel} aria-labelledby={titleId}>
+      <div className={styles.heading}>
+        <h2 id={titleId} className={styles.title}>Fit check</h2>
+        {user && status !== 'done' && (
+          <button type='button' className='button button-secondary' onClick={check} disabled={loading}>
+            {loading ? 'Checking…' : status === 'error' ? 'Try again' : 'Am I a good fit?'}
+          </button>
+        )}
+      </div>
+
+      {!user && (
+        <p className={styles.hint}>
+          <Link to={loginPath(location)}>Sign in</Link> to compare this posting with your profile: deal-breakers such as
+          citizenship, clearance or office days, quoted from the description, and the skills you're missing.
+        </p>
+      )}
+      {user && status === 'idle' && (
+        <p className={styles.hint}>
+          Deal-breakers such as citizenship, clearance or office days, quoted from the description, and how the job
+          matches the skills in your profile. Takes a few seconds.
+        </p>
+      )}
+
+      {/* Always rendered, so screen readers announce the result once it is in */}
+      <div aria-live='polite' aria-busy={loading}>
+        {result && <Result result={result} />}
+      </div>
+
+      {error && <p role='alert' className={styles.error}>{error}</p>}
+    </section>
+  )
+}

@@ -37,6 +37,7 @@ from codehired_agent.prompts import SYSTEM_PROMPT_VERSION
 from codehired_agent.providers.base import (
     ChatProvider,
     ChatResponse,
+    JsonSchema,
     Message,
     ProviderRateLimited,
     ProviderUnavailable,
@@ -81,11 +82,17 @@ class RetryingProvider:
     def model(self) -> str:
         return self._inner.model
 
-    async def complete(self, messages: list[Message], tools: list[ToolSpec]) -> ChatResponse:
+    async def complete(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        *,
+        response_schema: JsonSchema | None = None,
+    ) -> ChatResponse:
         for attempt in range(self._retries + 1):
             await self._throttle()
             try:
-                return await self._inner.complete(messages, tools)
+                return await self._inner.complete(messages, tools, response_schema=response_schema)
             except ProviderUnavailable as exc:
                 if isinstance(exc, ProviderRateLimited):
                     self.rate_limited += 1
@@ -233,7 +240,7 @@ async def evaluate(args: argparse.Namespace, settings: Settings, provider: ChatP
     guards = Guards(max_steps=settings.agent_max_steps, token_budget=settings.agent_token_budget)
     info = RunInfo(
         model=provider.model,
-        endpoint=_endpoint(args.base_url or settings.agent_base_url),
+        endpoint=public_endpoint(args.base_url or settings.agent_base_url),
         tools_version=TOOLS_VERSION,
         prompt_version=SYSTEM_PROMPT_VERSION,
         started_at=datetime.now(UTC).isoformat(timespec="seconds"),
@@ -341,7 +348,7 @@ def _incomparable(previous: RunInfo, current: RunInfo) -> str | None:
     return None
 
 
-def _endpoint(base_url: str) -> str:
+def public_endpoint(base_url: str) -> str:
     """Scheme, host and path only: nothing that could carry a secret."""
     parts = urlsplit(base_url)
     port = f":{parts.port}" if parts.port else ""

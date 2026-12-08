@@ -5,6 +5,12 @@ import usStates from '@codehired/shared/us-states.json'
 // Same origin by default (Vite's proxy in development), so the session cookie just works
 export const API_URL = import.meta.env.VITE_API_URL ?? '/api'
 
+// The agent service (apps/agent), for the "Am I a good fit?" check. In development Vite forwards
+// `/agent/*` to it on port 8000 (`pnpm dev:agent`). Elsewhere the check is hidden until the agent
+// is hosted (#127): VITE_AGENT_URL is then its origin, or '' when it is served on this one (the
+// session cookie only reaches it on the same origin).
+export const AGENT_URL: string | null = import.meta.env.VITE_AGENT_URL ?? (import.meta.env.DEV ? '' : null)
+
 export const PAGE_SIZE = 10
 
 // One choice of a <select>: the value the API takes and how it reads

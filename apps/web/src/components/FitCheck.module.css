@@ -1,0 +1,145 @@
+.panel {
+  margin-bottom: 28px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title {
+  font-size: 18px;
+}
+
+.hint {
+  margin-top: 8px;
+  max-width: 72ch;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.error {
+  margin-top: 10px;
+  color: var(--color-danger);
+}
+
+.result {
+  margin-top: 14px;
+}
+
+.verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+}
+
+.strong {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.possible {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.stretch {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.not_a_fit {
+  background: var(--color-surface-muted);
+  color: var(--color-danger);
+}
+
+.score {
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.reasons {
+  margin-top: 8px;
+  padding-left: 18px;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.section {
+  margin-top: 16px;
+}
+
+.section p {
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+}
+
+.sectionTitle {
+  margin-bottom: 6px;
+  font-size: 15px;
+}
+
+.findings {
+  display: grid;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.finding p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dealBreaker,
+.optional {
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dealBreaker {
+  background: var(--color-surface-muted);
+  color: var(--color-danger);
+}
+
+.optional {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.quote {
+  margin: 4px 0 0;
+  padding-left: 10px;
+  max-width: 72ch;
+  border-left: 3px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.notStated {
+  margin-top: 14px;
+  font-size: 14px;
+}

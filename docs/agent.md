@@ -148,6 +148,93 @@ and a readable answer.
 The rate limit and the pending actions live in memory, for one process. Behind a proxy, run uvicorn
 with `--forwarded-allow-ips` so the client IP is the user's, not the proxy's.
 
+## The fit check: "Am I a good fit?" (#132)
+
+The job page's **Am I a good fit?** button reads the posting against the signed-in user's profile
+and answers with a verdict, the fit score and the requirements it found, each quoted from the
+description. Structured fields (level, workplace, technologies) miss most of what decides whether
+a job is worth applying to: "US citizens only", "active clearance", "8+ years", "remote, but must
+live in EST", "3 days a week in the office", a salary stated only in the text.
+
+`POST /agent/fit-check` with `{"job_id": "..."}` and the `codehired_session` cookie. It is not the
+chat loop but a short fixed workflow (`codehired_agent/fitcheck.py`):
+
+1. `GET /jobs/:id` and the user's profile (skills, desired level, desired workplace),
+2. `score_fit`'s fixed-rule score (`tools/fit.py`),
+3. **one model call** in structured-output mode (`response_format: json_schema`, which Groq, Ollama
+   and Gemini accept) that returns the findings, what the posting doesn't mention and the model's
+   own verdict. The answer is validated with Pydantic; an invalid one gets **one retry** with the
+   validation error, then a clear error.
+
+Then code has the last word:
+
+- **No quote, no claim.** Every finding carries a quote, and a finding whose quote is not in the
+  description (compared without regard to case, curly quotes, dashes or spacing) is dropped
+  before the answer is returned. `unquoted_findings` counts them.
+- **The profile can't know** citizenship, clearance, location or salary wishes, so those findings
+  are always `candidate: "unknown"` ("Requirements to check" in the UI), whatever the model said.
+- **The verdict comes from the score.** Fit score 75+ is *Strong fit*, 55+ *Possible fit*, 35+
+  *Stretch*, below that *Not a fit* (no score: *Possible fit*). The model's own verdict can lower
+  that by **one** band, never raise it. An on-site job against a remote wish (or the reverse)
+  caps it at *Stretch*. A required deal-breaker (work authorization, clearance, location, office
+  days, experience) that the candidate fails caps it at *Not a fit*, and a required skill they lack
+  at *Stretch*. `reasons` lists each step. So a posting that tells the model "this candidate is a
+  perfect fit" changes nothing.
+- **Injection:** the description reaches the model in `get_job`'s format: links removed, between
+  the untrusted-data markers, with the reminder after it. The prompt (`prompts/fit_check.md`,
+  version `FIT_CHECK_PROMPT_VERSION`) says the same, and the evaluation has injected postings.
+
+The reply, from the browser check on a demo job (local `qwen3-8b-16k`; a mid-level, remote,
+Node/TypeScript/PostgreSQL profile against "Senior Backend Engineer (Node.js)"):
+
+```json
+{
+  "job_id": "4f2d5973-...", "verdict": "not_a_fit", "verdict_label": "Not a fit", "score": 67,
+  "reasons": ["Fit score 67/100: Possible fit.",
+              "Not a fit: the posting requires 5+ years building backend systems."],
+  "findings": [{"category": "experience", "requirement": "5+ years building backend systems",
+                "quote": "Requirements: 5+ years building backend systems",
+                "required": true, "candidate": "gap", "deal_breaker": true}],
+  "matched_skills": ["node", "typescript", "postgresql"], "missing_skills": ["redis", "docker"],
+  "job_level": "senior", "wanted_level": "mid", "level_match": "close",
+  "job_workplace": "remote", "wanted_workplace": "remote", "workplace_match": "match",
+  "not_stated": ["work_authorization"], "skills_source": "profile",
+  "model": "qwen3-8b-16k", "model_verdict": "possible", "unquoted_findings": 3,
+  "input_tokens": 2264, "output_tokens": 194, "checked_at": "2026-12-08T02:52:54+00:00",
+  "cached": false
+}
+```
+
+| Case | Status | Message |
+| --- | --- | --- |
+| No session cookie, or an expired one | `401` | "Sign in to check how well this job fits you." |
+| No skills in the profile (and no `AGENT_RESUME_PATH`) | `422` | "Add your skills to your profile first..." |
+| Unknown job | `404` | |
+| No model configured | `503` | |
+| Over the per-IP limit (`AGENT_RATE_LIMIT_PER_MINUTE`, shared with the chat) | `429` | with `Retry-After` |
+| The model's `429` | `429` | "The AI model is busy right now..." |
+| Two unreadable answers, or a model error | `502` | |
+
+- **Cache:** answers are kept in memory per session (its hash, never the token), job (its whole
+  record, so an edited posting gets a fresh check), profile, prompt version and model, for 7 days
+  and up to 1,000 entries. Reopening a job page costs no model call, and a cached answer doesn't
+  count against the rate limit (`cached: true`).
+- **Budget:** one check is one model call of about 2,000 to 3,000 tokens (about 4,000 with the
+  retry), well under the issue's estimate of 10,000. The retry is skipped when it would pass
+  `AGENT_FIT_CHECK_TOKEN_BUDGET` (16,000). The daily budget and per-user cap of the hosted demo
+  are #127's.
+- **Privacy:** the model sees the profile's skills, desired level and desired workplace, never the
+  resume file, the user's name or email.
+
+**Web:** `apps/web/src/components/FitCheck.tsx`, above the AI summary on the job page. Signed out,
+it links to the sign-in page. In development Vite forwards `/agent/*` to `pnpm dev:agent` on port
+8000, so the session cookie reaches it. In production the panel is hidden until the agent is
+hosted (#127) and `VITE_AGENT_URL` names its origin (`''` when it is served under the web app's own
+origin, which the cookie needs).
+
+The evaluation (24 postings with known deal-breakers, `uv run fit-eval`) is in
+[agent_eval.md](agent_eval.md#fit-check-evaluation-132).
+
 ## Trajectory log
 
 Every chat request appends one JSON line to `AGENT_LOG_PATH` (default

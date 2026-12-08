@@ -309,7 +309,9 @@ async def test_retries_a_rate_limited_call_and_spaces_calls_out() -> None:
     class Flaky:
         model = "flaky"
 
-        async def complete(self, messages: list[Message], tools: list[ToolSpec]) -> ChatResponse:
+        async def complete(
+            self, messages: list[Message], tools: list[ToolSpec], **_: object
+        ) -> ChatResponse:
             if next(attempts) == 0:
                 raise ProviderRateLimited("slow down", retry_after=7)
             return ChatResponse(text="ok")
@@ -327,7 +329,9 @@ async def test_retries_an_outage_and_gives_up_after_the_retries() -> None:
     class Down:
         model = "down"
 
-        async def complete(self, messages: list[Message], tools: list[ToolSpec]) -> ChatResponse:
+        async def complete(
+            self, messages: list[Message], tools: list[ToolSpec], **_: object
+        ) -> ChatResponse:
             raise ProviderUnavailable("The model's API answered 503.")
 
     clock = _Clock()
@@ -343,7 +347,9 @@ async def test_a_daily_limit_gives_up_without_waiting() -> None:
     class Spent:
         model = "spent"
 
-        async def complete(self, messages: list[Message], tools: list[ToolSpec]) -> ChatResponse:
+        async def complete(
+            self, messages: list[Message], tools: list[ToolSpec], **_: object
+        ) -> ChatResponse:
             raise ProviderRateLimited("daily limit", retry_after=3600)
 
     clock = _Clock()

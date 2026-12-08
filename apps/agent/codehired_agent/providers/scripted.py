@@ -12,6 +12,7 @@ from typing import Any
 
 from codehired_agent.providers.base import (
     ChatResponse,
+    JsonSchema,
     Message,
     ProviderError,
     ToolCall,
@@ -42,6 +43,7 @@ def answer(text: str, tokens: int = 100) -> ChatResponse:
 class Request:
     messages: list[Message]
     tools: list[ToolSpec]
+    response_schema: JsonSchema | None = None
 
 
 class ScriptedProvider:
@@ -59,8 +61,14 @@ class ScriptedProvider:
     def model(self) -> str:
         return self._model
 
-    async def complete(self, messages: list[Message], tools: list[ToolSpec]) -> ChatResponse:
-        self.requests.append(Request(list(messages), list(tools)))
+    async def complete(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        *,
+        response_schema: JsonSchema | None = None,
+    ) -> ChatResponse:
+        self.requests.append(Request(list(messages), list(tools), response_schema))
         step = next(self._script, None)
         if step is None:
             raise ProviderError("The scripted model has no more responses.")

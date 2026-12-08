@@ -19,8 +19,11 @@ class Settings(BaseSettings):
     agent_token_budget: int = 60_000
     # One JSON line per chat request; empty: no file
     agent_log_path: str = "logs/trajectories.jsonl"
-    # POST /agent/chat requests per client IP per minute
+    # POST /agent/chat requests per client IP per minute; fit checks the cache answers are free
     agent_rate_limit_per_minute: int = 10
+    # Tokens one fit check may use (fitcheck.py): one model call is about 4,000 to 6,000, and the
+    # retry after an invalid answer is skipped when it would go past this
+    agent_fit_check_token_budget: int = 16_000
 
 
 def get_settings() -> Settings:

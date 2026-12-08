@@ -14,9 +14,11 @@ import {
   timeAgo,
   workplaceLabel
 } from '../utils/format.ts'
+import { AGENT_URL } from '../config.ts'
 import { AISummary } from '../components/AISummary.tsx'
 import { ApplicationPrompt } from '../components/ApplicationPrompt.tsx'
 import { CompanyAvatar } from '../components/CompanyAvatar.tsx'
+import { FitCheck } from '../components/FitCheck.tsx'
 import { SaveJobButton } from '../components/SaveJobButton.tsx'
 import { SourceCredit } from '../components/SourceCredit.tsx'
 import { BackToJobs } from '../components/BackToJobs.tsx'
@@ -112,6 +114,9 @@ function JobDetail ({ job }: { job: JobDetailData }) {
       </header>
 
       <ApplicationPrompt job={job} asking={applying.asking} onDismiss={applying.dismiss} />
+
+      {/* Only where the agent service runs: in development, and once it is hosted (#127) */}
+      {AGENT_URL !== null && <FitCheck jobId={job.id} />}
 
       <AISummary jobId={job.id} />
 

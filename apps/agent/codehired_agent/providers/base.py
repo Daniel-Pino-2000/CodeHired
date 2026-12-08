@@ -19,6 +19,14 @@ class ToolSpec:
 
 
 @dataclass(frozen=True)
+class JsonSchema:
+    """The shape a structured answer must have: a name and a JSON schema."""
+
+    name: str
+    schema: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class ToolCall:
     id: str
     name: str
@@ -91,8 +99,16 @@ class ChatProvider(Protocol):
         ...
 
     async def complete(
-        self, messages: list[Message], tools: list[ToolSpec]
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        *,
+        response_schema: JsonSchema | None = None,
     ) -> ChatResponse:  # pragma: no cover - protocol
         """Send the conversation and the tools; get back text, tool calls or both. Raises
-        `ProviderError`."""
+        `ProviderError`.
+
+        With `response_schema` (a named JSON schema), the model is asked to answer with one JSON
+        object of that shape: the provider's structured-output mode. The caller still validates
+        the answer, since not every model keeps to the schema."""
         ...

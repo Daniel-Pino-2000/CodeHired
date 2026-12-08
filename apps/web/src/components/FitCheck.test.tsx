@@ -1,0 +1,145 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { User } from '@codehired/shared/api'
+import type { FitCheckResult } from '../services/agent.ts'
+import { useAuthStore } from '../store/authStore.ts'
+import { FitCheck } from './FitCheck.tsx'
+
+const USER: User = { id: 1, name: 'Ada', email: 'ada@example.com', role: 'candidate', createdAt: '2026-12-01T00:00:00.000Z' }
+
+const RESULT: FitCheckResult = {
+  job_id: 'job-1',
+  verdict: 'not_a_fit',
+  verdict_label: 'Not a fit',
+  score: 82,
+  reasons: ['Fit score 82/100: Strong fit.', 'Not a fit: the posting requires on-site five days a week.'],
+  findings: [
+    {
+      category: 'work_authorization',
+      requirement: 'US citizens only',
+      quote: 'Must be a US citizen.',
+      required: true,
+      candidate: 'unknown',
+      deal_breaker: true
+    },
+    {
+      category: 'office_days',
+      requirement: 'On-site five days a week',
+      quote: 'This role is on-site in Austin five days a week.',
+      required: true,
+      candidate: 'gap',
+      deal_breaker: true
+    },
+    {
+      category: 'experience',
+      requirement: '3+ years of Python',
+      quote: '3+ years of Python experience.',
+      required: true,
+      candidate: 'meets',
+      deal_breaker: true
+    }
+  ],
+  matched_skills: ['python', 'postgresql'],
+  missing_skills: ['kafka'],
+  job_level: 'senior',
+  wanted_level: 'mid',
+  level_match: 'close',
+  job_workplace: 'onsite',
+  wanted_workplace: 'remote',
+  workplace_match: 'mismatch',
+  not_stated: ['salary'],
+  skills_source: 'profile',
+  model: 'scripted',
+  cached: false,
+  checked_at: '2026-12-07T00:00:00+00:00'
+}
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+
+const renderCheck = () => render(<MemoryRouter initialEntries={['/jobs/job-1']}><FitCheck jobId='job-1' /></MemoryRouter>)
+
+async function clickCheck () {
+  await userEvent.click(screen.getByRole('button', { name: 'Am I a good fit?' }))
+}
+
+describe('FitCheck', () => {
+  beforeEach(() => { useAuthStore.setState({ user: USER, status: 'ready' }) })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  test('shows the verdict, the score and each requirement with its quote', async () => {
+    const fetch = vi.fn(async () => json(RESULT))
+    vi.stubGlobal('fetch', fetch)
+    renderCheck()
+
+    await clickCheck()
+
+    expect(await screen.findByText('Not a fit')).toBeInTheDocument()
+    expect(screen.getByText('Fit score 82/100')).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith('/agent/fit-check', expect.objectContaining({
+      method: 'POST',
+      credentials: 'include',
+      body: JSON.stringify({ job_id: 'job-1' })
+    }))
+
+    const toCheck = screen.getByRole('heading', { name: 'Requirements to check' }).parentElement!
+    expect(within(toCheck).getByText('US citizens only')).toBeInTheDocument()
+    expect(within(toCheck).getByText('“Must be a US citizen.”')).toBeInTheDocument()
+    expect(within(toCheck).getByText('Deal-breaker')).toBeInTheDocument()
+
+    const gaps = screen.getByRole('heading', { name: 'Your gaps' }).parentElement!
+    expect(gaps).toHaveTextContent('On-site five days a week')
+    expect(gaps).toHaveTextContent("Skills the job uses that your profile doesn't list: Kafka.")
+    expect(gaps).toHaveTextContent("The job is Senior; you're looking for Mid-level.")
+    expect(gaps).toHaveTextContent('The job is On-site; you want Remote.')
+
+    const helps = screen.getByRole('heading', { name: 'What helps you' }).parentElement!
+    expect(helps).toHaveTextContent('Your skills the job uses: Python and PostgreSQL.')
+    expect(helps).toHaveTextContent('3+ years of Python')
+
+    expect(screen.getByText("The posting doesn't mention salary.")).toBeInTheDocument()
+    // Done: no button to ask again
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  test('shows the button as busy while the check runs', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+    renderCheck()
+
+    await clickCheck()
+
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled()
+  })
+
+  test("shows the agent's message and lets you try again", async () => {
+    const message = 'Add your skills to your profile first: the check compares them with the job.'
+    vi.stubGlobal('fetch', vi.fn(async () => json({ detail: message }, 422)))
+    renderCheck()
+
+    await clickCheck()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled()
+  })
+
+  test('says the check is unavailable when the agent is not running', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 502 })))
+    renderCheck()
+
+    await clickCheck()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("The fit check isn't available right now")
+  })
+
+  test('asks a signed-out visitor to sign in, and calls nothing', () => {
+    useAuthStore.setState({ user: null, status: 'ready' })
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    renderCheck()
+
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login?next=%2Fjobs%2Fjob-1')
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+})
