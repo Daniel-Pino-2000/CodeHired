@@ -43,10 +43,10 @@ The MCP server wraps the REST API and never reads the database, so Claude Deskto
 
 **Evaluated, not just demoed.** A 30-task trajectory evaluation checks each step: the first tool and its arguments, whether every write waits for the user, and whether instructions hidden in job descriptions move the agent. Revising the tool schemas raised the **correct first tool from 73% to 92%** (`granite4:tiny-h` on Ollama, three runs each). The numbers, the method and every later revision are in [docs/agent_eval.md](docs/agent_eval.md).
 
-<!-- #94 will add the Gemini Flash numbers here (same comparison, same 30 tasks). -->
-> **Still to come:** the same comparison on Gemini Flash (tracked in [#94](https://github.com/Daniel-Pino-2000/CodeHired/issues/94)).
+<!-- #94 will add the second local model and Groq gpt-oss-120b numbers here (same comparison, same 30 tasks). -->
+> **Still to come:** the same comparison on a second local model (Qwen3 8B) and on the hosted main model, Groq's `gpt-oss-120b` (tracked in [#94](https://github.com/Daniel-Pino-2000/CodeHired/issues/94)).
 
-**Run it:** `pnpm dev:api`, then `pnpm dev:agent` with `AGENT_BASE_URL`, `AGENT_MODEL` and `AGENT_API_KEY` set (see [docs/agent.md](docs/agent.md): a free Gemini key, or Ollama with no key). Design and guards: [docs/agent.md](docs/agent.md). Build plan: [docs/agent-plan.md](docs/agent-plan.md).
+**Run it:** `pnpm dev:api`, then `pnpm dev:agent` with `AGENT_BASE_URL`, `AGENT_MODEL` and `AGENT_API_KEY` set (see [docs/agent.md](docs/agent.md): a free Groq key, or Ollama with no key). Design and guards: [docs/agent.md](docs/agent.md). Build plan: [docs/agent-plan.md](docs/agent-plan.md).
 
 <details>
 <summary><strong>Transcript: <code>POST /agent/chat</code> on a multi-step request</strong> (local model <code>granite4:tiny-h</code>)</summary>
