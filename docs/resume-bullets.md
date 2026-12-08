@@ -43,8 +43,10 @@ a number can be checked before it goes on a resume. Keep the numbers in step wit
 
 ## What not to claim
 
-- **Gemini numbers.** The evaluation ran on a small local model. The Gemini Flash re-run is #94;
-  until it is done, don't write "Gemini" next to a percentage.
+- **Hosted-model numbers.** The 73% to 92% gain was measured on a small local model. The runs on
+  a second local model and on Groq's `gpt-oss-120b` are #94; until they are in
+  [agent_eval.md](agent_eval.md), name the model next to every percentage, and don't name Groq or
+  Gemini. Gemini Flash was dropped as the main model (20 requests a day on the free tier).
 - **Production traffic.** The agent has been run on demo data and the evaluation fixtures, not
   by real users.
 - **A fixed job count.** Use "as of <date>" with the number, or leave it out.

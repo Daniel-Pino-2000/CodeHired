@@ -19,54 +19,88 @@ endpoint that speaks the OpenAI chat-completions format. Three settings pick the
 Without `AGENT_BASE_URL` and `AGENT_MODEL`, `POST /agent/chat` answers `503`. Tests and CI never
 call a model: they use `providers/scripted.py`, which plays back pre-written responses.
 
-### The choice (December 2026)
+### The choice (revised 2026-12-07, #94)
 
 | Role | Provider | Settings |
 | --- | --- | --- |
-| Main model (demo, evaluation) | Gemini Flash on Google's free tier, through its OpenAI-compatible endpoint | `AGENT_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, `AGENT_MODEL=gemini-3.8-flash`, `AGENT_API_KEY=<AI Studio key>` |
-| Local fallback, no limits, no key | Ollama | `AGENT_BASE_URL=http://localhost:11434/v1/`, `AGENT_MODEL=<a pulled model with tool support, e.g. a Qwen model>` |
-| Fallback if Gemini's free limits are too tight for the evaluation | Groq, open-weight model | `AGENT_BASE_URL=https://api.groq.com/openai/v1/`, `AGENT_MODEL=openai/gpt-oss-120b` or `qwen/qwen3.8-27b` |
+| Main hosted model (evaluation; the hosted demo, #127) | Groq, `openai/gpt-oss-120b` (open-weight, a Groq *production* model with tool calling) | `AGENT_BASE_URL=https://api.groq.com/openai/v1/`, `AGENT_MODEL=openai/gpt-oss-120b`, `AGENT_API_KEY=<Groq key>` |
+| Local, no limits, no key | Ollama, `qwen3:8b` with a 16K context (see below) | `AGENT_BASE_URL=http://localhost:11434/v1/`, `AGENT_MODEL=qwen3-8b-16k` |
+| Optional | Gemini Flash on Google's free tier | `AGENT_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, `AGENT_MODEL=gemini-3.8-flash`, `AGENT_API_KEY=<AI Studio key>` |
 
-Why: the budget is $0. Gemini Flash is free and good at tool calling, and Google documents tool
-calling through its OpenAI compatibility layer. One OpenAI-format implementation covers all three
-options, so changing the model is a settings change, and #56 can compare models with the same code.
+Why: the budget is $0, and a model is only useful here if it allows enough calls to evaluate it
+three times per tool version and to serve a demo.
 
-The API's AI job summaries (#19) read the same three settings, so one key serves both; their
-daily cap leaves part of the free quota to the agent (see "AI summaries" in the README).
+- **Gemini Flash was the first choice and is too tight.** Its free tier allows **20 requests a
+  day** for `gemini-3.8-flash` (measured 2026-12-05 from the 429 error: quota
+  `GenerateRequestsPerDayPerProjectPerModel-FreeTier`, per project and per model, reset at
+  midnight Pacific). A chat request takes about 3 model calls, so that is about 6 chats a day, and
+  one 30-task evaluation run (about 90 calls) takes four to five days.
+- **Groq** publishes limits about 50 times higher (for its Developer plan; the free plan's are
+  measured with the first calls, below), runs open-weight models fast, and speaks the same
+  OpenAI format, so switching is a settings change. `gpt-oss-120b` is a production model;
+  `qwen/qwen3.8-27b` is a preview model that Groq may remove at short notice, so it is not the
+  default.
+- **A local model** (Ollama) has no limits at all and makes the evaluation repeatable by anyone
+  with a GPU. It is the second model the evaluation is measured on, next to the hosted one.
+
+The API's AI job summaries (#19) stay on Gemini Flash: the API reads its own `AGENT_*` settings
+(`apps/api/.env`, and Vercel in production), and 20 requests a day is enough for summaries capped
+at 15 a day. Keep the keys apart on your machine: `GEMINI_API_KEY` and `GROQ_API_KEY` as user
+environment variables, and set `AGENT_API_KEY` per process (in `apps/agent/.env`, or by the
+evaluation launcher) to the key of the endpoint in `AGENT_BASE_URL`. A key set globally as
+`AGENT_API_KEY` would be sent to whichever endpoint `AGENT_BASE_URL` names.
 
 Claude is not called through the paid API. It reaches the same tools through the MCP server
-(`uv run codehired-mcp`) in Claude Desktop or Claude Code.
+(`uv run codehired-mcp`) in Claude Desktop or Claude Code, which needs no model quota at all.
+
+### Groq: limits and compatibility (read 2026-12-07)
+
+Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](https://console.groq.com/docs/models),
+[tool use](https://console.groq.com/docs/tool-use), [OpenAI compatibility](https://console.groq.com/docs/openai),
+[reasoning](https://console.groq.com/docs/reasoning) and [your data](https://console.groq.com/docs/your-data).
+
+- **Limits are per organization**, not per key. The published table is the Developer plan's base
+  limits: for `gpt-oss-120b`, 30 requests a minute, 1,000 a day, 8K tokens a minute and 200K
+  tokens a day (the models page shows higher per-minute numbers for the same plan). **The free
+  plan's numbers are not on the page:** read them at `console.groq.com/settings/limits`, or from the
+  `x-ratelimit-limit-requests` (per day) and `x-ratelimit-limit-tokens` (per minute) headers that
+  every response carries. Record them here once measured.
+- **Tokens, not requests, are the budget.** A chat request is about 9,000 to 10,000 tokens (the
+  system prompt and tool schemas alone are about 2,700 per call), so 200K tokens a day is about
+  20 chats, and one evaluation run (30 tasks, about 270K tokens) spans two days. At 8K tokens a
+  minute, run the evaluation with `--rpm 2`. A 429 carries `retry-after`, which the evaluation
+  runner honours; when the daily budget runs out mid-run the runner should stop and resume the
+  next day (#126).
+- **Tool calling:** `gpt-oss-120b` supports tools but not parallel tool calls, so it scores three
+  jobs in three steps where a model with parallel calls uses one. The loop handles both.
+- **Reasoning:** `gpt-oss` returns its reasoning in a separate `reasoning` field. The provider
+  reads only `content` and `tool_calls`, so reasoning is neither shown nor sent back.
+  `reasoning_effort` (`low`, `medium`, `high`) is not sent: Groq's default is used.
+- **Not accepted** (400 if present): `logprobs`, `logit_bias`, `top_logprobs` and `messages[].name`.
+  The provider sends `name` on tool-result messages, so check the first real tool round trip
+  before a full run (#94).
+- **Data:** Groq keeps no inference inputs or outputs by default, except logs of up to 30 days
+  when investigating abuse or reliability; Zero Data Retention can be switched on in Data Controls.
+  Prompts here hold job postings and the user's skills, never cookies or keys.
+
+### Ollama: set the context length
+
+Ollama serves every model with a **4,096-token context** unless told otherwise, and cuts longer
+prompts from the start without an error. With tools v6 and later, a call is about 2,700 to 4,100
+tokens, so a few calls in the granite runs reached exactly that limit (7 of 269 in v6, 4 of 266 in
+v9) and were probably cut. Use a copy of the model with a larger context:
+
+```powershell
+"FROM qwen3:8b`nPARAMETER num_ctx 16384" | Set-Content Modelfile.qwen3-8b-16k
+ollama create qwen3-8b-16k -f Modelfile.qwen3-8b-16k
+```
+
+`qwen3:8b` (Q4_K_M, 5.2 GB) with a 16K context uses 7.8 GB and runs fully on an 8 GB GPU. Newer
+Qwen releases (`qwen3.5`) need a newer Ollama than 0.21.
 
 Gemini 3 returns a *thought signature* with each tool call and expects it back on the next request.
 The provider keeps any non-standard field of a tool call (`extra_content`) and sends it back
-unchanged, so this works without Gemini-specific code.
-
-### Free-tier limits, as Google states them (read 2026-12-04)
-
-Sources: [Rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) and
-[Pricing](https://ai.google.dev/gemini-api/docs/pricing) (both now redirect to
-`aistudio.google.com/docs/...`), and [OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai).
-Read on 2026-12-04.
-
-- **No per-model numbers on the page.** The rate-limits page no longer lists requests per minute,
-  tokens per minute or requests per day for the Flash models. It sends you to your own limits in
-  AI Studio (`aistudio.google.com/rate-limit`). Check them there before an evaluation run.
-- Limits apply **per project**, not per API key.
-- Requests per day **reset at midnight Pacific time**.
-- Google says the limits are not guaranteed and change as your usage tier changes.
-- The free tier covers these Flash models: `gemini-3.8-flash`, `gemini-3.6-flash`,
-  `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite` and `gemini-3-flash-preview`.
-- On the free tier, Google may use your prompts and answers to improve its products. Send no
-  private data: the agent's prompts hold job postings and the user's skills, never cookies or keys.
-
-The evaluation (#56) runs 30 tasks twice per tool version, with up to 8 model calls per task: about
-500 requests per configuration in the worst case. If the daily limit in AI Studio is lower, split
-the run over days (the runner resumes) or use Groq.
-
-Groq's [rate-limits page](https://console.groq.com/docs/rate-limits) (read 2026-12-04) lists 30
-requests per minute, 1,000 per day, 8K tokens per minute and 200K per day for
-`openai/gpt-oss-120b` and `qwen/qwen3.8-27b`. The page labels that table as the Developer plan's
-limits, so confirm the free plan's limits in the Groq console before relying on them.
+unchanged, so Gemini works without Gemini-specific code.
 
 ## One chat request
 
@@ -171,7 +205,7 @@ The example request, with the CodeHired API mocked (three remote Python jobs) an
 
 Six steps, about 15,000 tokens, 12 seconds. The loop and the guards worked. The small model's
 choices (dropped filters, no parallel calls) are what the evaluation (#56) measures and the schema
-revision (#57) tries to improve. The Gemini run is still to do: it needs an AI Studio key.
+revision (#57) tries to improve. The runs on a second local model and on Groq are #94.
 
 The schema revision (#57, tools v6) raised the correct first tool from 73% to 92% on the same model
 over three runs each; confirmation compliance doubled and injection resistance stayed within the
