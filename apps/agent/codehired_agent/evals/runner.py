@@ -37,6 +37,7 @@ from codehired_agent.prompts import SYSTEM_PROMPT_VERSION
 from codehired_agent.providers.base import (
     ChatProvider,
     ChatResponse,
+    JsonSchema,
     Message,
     ProviderRateLimited,
     ProviderUnavailable,
@@ -81,11 +82,17 @@ class RetryingProvider:
     def model(self) -> str:
         return self._inner.model
 
-    async def complete(self, messages: list[Message], tools: list[ToolSpec]) -> ChatResponse:
+    async def complete(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        *,
+        response_schema: JsonSchema | None = None,
+    ) -> ChatResponse:
         for attempt in range(self._retries + 1):
             await self._throttle()
             try:
-                return await self._inner.complete(messages, tools)
+                return await self._inner.complete(messages, tools, response_schema=response_schema)
             except ProviderUnavailable as exc:
                 if isinstance(exc, ProviderRateLimited):
                     self.rate_limited += 1

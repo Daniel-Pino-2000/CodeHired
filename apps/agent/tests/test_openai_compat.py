@@ -10,6 +10,7 @@ import respx
 from codehired_agent.config import Settings
 from codehired_agent.providers import OpenAICompatProvider, provider_from_settings
 from codehired_agent.providers.base import (
+    JsonSchema,
     Message,
     ProviderError,
     ProviderRateLimited,
@@ -110,6 +111,24 @@ async def test_parses_a_text_answer_without_an_api_key(llm: respx.MockRouter) ->
     assert response.tool_calls == ()
     assert "authorization" not in route.calls.last.request.headers
     assert "tools" not in json.loads(route.calls.last.request.content)
+    assert "response_format" not in json.loads(route.calls.last.request.content)
+
+
+async def test_asks_for_structured_output_with_a_schema(llm: respx.MockRouter) -> None:
+    route = llm.post("chat/completions").respond(
+        json=completion({"role": "assistant", "content": '{"ok": true}'})
+    )
+    schema = JsonSchema(name="answer", schema={"type": "object"})
+    response = await OpenAICompatProvider(BASE_URL, "gpt-oss").complete(
+        [Message(role="user", content="hi")], [], response_schema=schema
+    )
+
+    assert response.text == '{"ok": true}'
+    body = json.loads(route.calls.last.request.content)
+    assert body["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "answer", "schema": {"type": "object"}, "strict": False},
+    }
 
 
 async def test_invalid_argument_json_is_kept_raw_for_the_loop(llm: respx.MockRouter) -> None:

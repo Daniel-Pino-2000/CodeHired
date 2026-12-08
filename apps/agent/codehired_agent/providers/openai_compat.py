@@ -12,6 +12,7 @@ import httpx
 
 from codehired_agent.providers.base import (
     ChatResponse,
+    JsonSchema,
     Message,
     ProviderError,
     ProviderRateLimited,
@@ -50,7 +51,13 @@ class OpenAICompatProvider:
     def model(self) -> str:
         return self._model
 
-    async def complete(self, messages: list[Message], tools: list[ToolSpec]) -> ChatResponse:
+    async def complete(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        *,
+        response_schema: JsonSchema | None = None,
+    ) -> ChatResponse:
         body: dict[str, Any] = {
             "model": self._model,
             "messages": [_message_json(m) for m in messages],
@@ -58,6 +65,18 @@ class OpenAICompatProvider:
         if tools:
             body["tools"] = [_tool_json(t) for t in tools]
             body["tool_choice"] = "auto"
+        if response_schema:
+            # OpenAI's structured outputs, which Groq, Ollama and Gemini's compatibility layer
+            # accept. Not strict: strict mode needs every field required and refuses some schema
+            # keywords on some models, and the caller validates the answer anyway.
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": response_schema.name,
+                    "schema": response_schema.schema,
+                    "strict": False,
+                },
+            }
         headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
         try:
             async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as http:
