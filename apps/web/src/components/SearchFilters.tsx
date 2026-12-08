@@ -3,6 +3,7 @@ import type { ChangeEvent } from 'react'
 import type { SourceSummary } from '@codehired/shared/api'
 import {
   EMPLOYMENT_TYPES,
+  LEVEL_GROUPS,
   LEVELS,
   MAX_TECHNOLOGY_FILTER,
   MIN_SALARIES,
@@ -11,7 +12,7 @@ import {
   US_STATES,
   WORKPLACES
 } from '../config.ts'
-import type { FilterKey, Option, SearchFilterValues } from '../config.ts'
+import type { FilterKey, Option, OptionGroup, SearchFilterValues } from '../config.ts'
 import { useTechnologyEntry } from '../hooks/useTechnologyEntry.ts'
 import { joinList, splitList } from '../utils/filterList.ts'
 import { technologyLabel } from '../utils/format.ts'
@@ -100,13 +101,14 @@ function Select ({ id, name, label, anyLabel, options, filters, onChange }: Sele
 }
 
 // A filter that takes several values (LIST_FILTER_KEYS): jobs with any of the picked ones
-function ListSelect ({ id, name, label, anyLabel, options, filters, onChange }: SelectProps) {
+function ListSelect ({ id, name, label, anyLabel, options, groups, filters, onChange }: SelectProps & { groups?: OptionGroup[] }) {
   return (
     <MultiSelect
       id={`${id}-${name}`}
       label={label}
       anyLabel={anyLabel}
       options={options}
+      groups={groups}
       value={filters[name]}
       onChange={(value) => onChange({ [name]: value })}
     />
@@ -179,7 +181,7 @@ export function SearchFilters ({ filters, sources, onChange }: SearchFiltersProp
         </div>
 
         <TechnologyFilter {...selectProps} />
-        <ListSelect {...selectProps} name='level' label='Experience level' anyLabel='Any level' options={LEVELS} />
+        <ListSelect {...selectProps} name='level' label='Experience level' anyLabel='Any level' options={LEVELS} groups={LEVEL_GROUPS} />
         <ListSelect {...selectProps} name='workplace' label='Workplace' anyLabel='Any workplace' options={WORKPLACES} />
 
         {/* Only shown on small screens, where the other filters start collapsed */}

@@ -94,7 +94,7 @@ export const SEED_JOBS: Array<JobInput & { postedDaysAgo: number, state?: string
     company: 'Studio Kanso',
     location: 'Barcelona, ES',
     workplace: 'onsite',
-    level: 'junior',
+    level: 'intern',
     employmentType: 'internship',
     salaryMin: null,
     salaryMax: null,

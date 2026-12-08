@@ -74,11 +74,15 @@ function normalizeJob<RawJob> (source: Source<RawJob>, raw: RawJob, position: nu
 }
 
 // What CodeHired adds to every job, whatever the source: technologies mentioned in the title and
-// description (after the ones the source tagged), and a hybrid schedule the description states
+// description (after the ones the source tagged), a hybrid schedule the description states, and
+// internships that agree on level and contract: an internship is intern level and an intern-level
+// job is an internship, so filtering by either finds the same jobs (#108)
 export function enrichJob (job: NormalizedJob): NormalizedJob {
   const mentioned = tagTechnologies(`${job.title}\n${job.description}`)
+  const internship = job.level === 'intern' || job.employmentType === 'internship'
   return {
     ...job,
+    ...(internship && { level: 'intern', employmentType: 'internship' }),
     technologies: [...new Set([...job.technologies, ...mentioned])].slice(0, MAX_TECHNOLOGIES),
     workplace: refineWorkplace(job.workplace, job.description)
   }

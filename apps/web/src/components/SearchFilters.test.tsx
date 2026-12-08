@@ -58,9 +58,29 @@ describe('SearchFilters', () => {
       rerender(<SearchFilters filters={filters({ level: 'junior' })} sources={[]} onChange={() => {}} />)
       expect(levelButton()).toHaveAccessibleName('Experience level: Junior')
 
+      rerender(<SearchFilters filters={filters({ level: 'junior,mid' })} sources={[]} onChange={() => {}} />)
+      expect(levelButton()).toHaveTextContent('Junior +1')
+      expect(levelButton()).toHaveAccessibleName('Experience level: Junior +1, 2 picked')
+
       rerender(<SearchFilters filters={filters({ level: 'junior,intern' })} sources={[]} onChange={() => {}} />)
-      expect(levelButton()).toHaveTextContent('Intern +1')
-      expect(levelButton()).toHaveAccessibleName('Experience level: Intern +1, 2 picked')
+      expect(levelButton()).toHaveAccessibleName('Experience level: Entry level, 2 picked')
+    })
+
+    test('"Entry level" picks Intern and Junior together, and unpicks both (#108)', () => {
+      const onChange = vi.fn()
+      const { rerender } = render(<SearchFilters filters={filters({ level: 'senior' })} sources={[]} onChange={onChange} />)
+      fireEvent.click(levelButton())
+      const entryLevel = () => screen.getByRole('checkbox', { name: /^Entry level/ })
+      expect(entryLevel()).toHaveAccessibleName('Entry level Intern + Junior')
+      expect(entryLevel()).not.toBeChecked()
+
+      fireEvent.click(entryLevel())
+      expect(onChange).toHaveBeenLastCalledWith({ level: 'intern,junior,senior' })
+
+      rerender(<SearchFilters filters={filters({ level: 'intern,junior,senior' })} sources={[]} onChange={onChange} />)
+      expect(entryLevel()).toBeChecked()
+      fireEvent.click(entryLevel())
+      expect(onChange).toHaveBeenLastCalledWith({ level: 'senior' })
     })
 
     test('opens a list of checkboxes with the picked ones checked', () => {

@@ -68,6 +68,15 @@ describe('enrichJob', () => {
     assert.equal(base.workplace, 'onsite')
     assert.equal(enrichJob(base).workplace, 'hybrid')
   })
+
+  test('makes every internship intern level, and every intern-level job an internship (#108)', () => {
+    const internship = enrichJob({ ...base, level: 'junior', employmentType: 'internship' })
+    assert.deepEqual([internship.level, internship.employmentType], ['intern', 'internship'])
+    const intern = enrichJob({ ...base, level: 'intern', employmentType: 'full-time' })
+    assert.deepEqual([intern.level, intern.employmentType], ['intern', 'internship'])
+    const other = enrichJob({ ...base, level: 'junior', employmentType: 'full-time' })
+    assert.deepEqual([other.level, other.employmentType], ['junior', 'full-time'])
+  })
 })
 
 test('refineWorkplace needs a statement about the role, and never makes a job remote', () => {
