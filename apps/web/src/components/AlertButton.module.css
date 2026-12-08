@@ -1,0 +1,38 @@
+.wrapper {
+  display: inline-grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+.button {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.icon {
+  flex: none;
+}
+
+.saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-success);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.saved a {
+  color: var(--color-brand);
+}
+
+.error {
+  color: var(--color-danger);
+  font-size: 13px;
+}

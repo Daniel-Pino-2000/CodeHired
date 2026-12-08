@@ -189,6 +189,20 @@ export interface RecommendationsResponse extends Paginated<RecommendedJob> {
   needsSkills: boolean
 }
 
+// How often a saved search's alert email may arrive
+export type AlertFrequency = 'daily' | 'weekly'
+
+// /me/saved-searches: a search the user gets emailed about when new jobs match it (#22)
+export interface SavedSearch {
+  id: number
+  // GET /jobs filters as the search page's URL holds them: `{ technology: 'react,node' }`
+  filters: Record<string, string>
+  frequency: AlertFrequency
+  createdAt: string
+  // Jobs first seen after this are the ones the next email lists
+  lastCheckedAt: string
+}
+
 // GET /me/saved-jobs and GET /me/applications: the whole list
 export interface ListResponse<T> {
   data: T[]

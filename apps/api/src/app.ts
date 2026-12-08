@@ -4,6 +4,7 @@ import type { RateLimitOptions } from './middlewares/auth.js'
 import { cors } from './middlewares/cors.js'
 import { errorHandler, notFound } from './middlewares/errors.js'
 import { type AiRouterOptions, createAiRouter } from './routes/ai.js'
+import { alertsRouter } from './routes/alerts.js'
 import { createAuthRouter } from './routes/auth.js'
 import { companiesRouter } from './routes/companies.js'
 import { jobsRouter } from './routes/jobs.js'
@@ -29,6 +30,7 @@ export function createApp ({ authRateLimit, ai }: { authRateLimit?: RateLimitOpt
   app.use('/auth', createAuthRouter({ rateLimit: authRateLimit }))
   app.use('/me', meRouter)
   app.use('/ai', createAiRouter(ai))
+  app.use('/alerts', alertsRouter)
 
   app.use(notFound)
   app.use(errorHandler)

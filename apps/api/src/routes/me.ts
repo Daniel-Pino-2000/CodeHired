@@ -3,6 +3,7 @@ import { ApplicationController } from '../controllers/application.js'
 import { ProfileController } from '../controllers/profile.js'
 import { RecommendationController } from '../controllers/recommendation.js'
 import { SavedJobController } from '../controllers/saved-job.js'
+import { SavedSearchController } from '../controllers/saved-search.js'
 import { requireAuth } from '../middlewares/auth.js'
 
 // The signed-in user's own data. Every route added here (favorites #13, applications #14,
@@ -25,3 +26,8 @@ meRouter.put('/profile', ProfileController.save)
 
 // Listed jobs ranked by fit against the profile (#133)
 meRouter.get('/recommendations', RecommendationController.getAll)
+
+// Job alerts: saved searches emailed as a digest (#22)
+meRouter.get('/saved-searches', SavedSearchController.getAll)
+meRouter.post('/saved-searches', SavedSearchController.create)
+meRouter.delete('/saved-searches/:id', SavedSearchController.remove)

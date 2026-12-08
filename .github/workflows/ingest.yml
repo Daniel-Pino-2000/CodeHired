@@ -107,3 +107,17 @@ jobs:
             args+=(--dry-run)
           fi
           pnpm ingest "${args[@]}"
+
+      # Job alerts (#22): one email per saved search that is due, listing the jobs first seen since
+      # its last email. Runs after a failed source too (the others were still ingested). Skipped
+      # until the three secrets are set.
+      - name: Send job alerts
+        if: ${{ !cancelled() && inputs.dry_run != true }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERTS_FROM: ${{ secrets.ALERTS_FROM }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          NODE_ENV: production
+        run: pnpm alerts
