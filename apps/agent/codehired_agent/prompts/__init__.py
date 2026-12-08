@@ -12,7 +12,7 @@ def system_prompt() -> str:
 
 # The fit check's prompt (fit_check.md), versioned the same way: it is part of the cache key, so a
 # new prompt never serves answers the old one gave
-FIT_CHECK_PROMPT_VERSION = "1"
+FIT_CHECK_PROMPT_VERSION = "2"
 
 
 def fit_check_prompt() -> str:
