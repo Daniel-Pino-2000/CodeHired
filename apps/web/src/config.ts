@@ -48,6 +48,18 @@ export const LEVELS = optionsOf<Level>({
   lead: 'Lead'
 })
 
+// Several values picked together with one checkbox in a MultiSelect, which also reads as its label
+export interface OptionGroup<T extends string = string> {
+  label: string
+  values: T[]
+}
+
+// Internships are intern level (the API keeps level and contract in step), so "Entry level" lists
+// internships and junior roles together (#108)
+export const LEVEL_GROUPS: OptionGroup<Level>[] = [
+  { label: 'Entry level', values: ['intern', 'junior'] }
+]
+
 export const WORKPLACES = optionsOf<Workplace>({
   remote: 'Remote',
   hybrid: 'Hybrid',

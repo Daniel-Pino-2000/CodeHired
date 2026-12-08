@@ -79,7 +79,7 @@ export function inferLevel (title: string): Level {
 
 // `text` is whatever the source says about the contract: "Full-time", "Contract", a title...
 export function inferEmploymentType (text: string): EmploymentType {
-  if (/\bintern(ship)?\b/i.test(text)) return 'internship'
+  if (/\b(intern(ship)?|co-?op)\b/i.test(text)) return 'internship'
   if (/\bpart[- ]?time\b/i.test(text)) return 'part-time'
   if (/\b(contract(or)?|freelance|temporary)\b/i.test(text)) return 'contract'
   return 'full-time'

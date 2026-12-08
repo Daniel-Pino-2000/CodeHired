@@ -112,6 +112,14 @@ describe('GET /jobs', () => {
     assert.equal(junior + intern, expected)
   })
 
+  test('the intern level and the internship contract find the same jobs (#108)', async () => {
+    const byLevel = (await getJobs({ level: 'intern', limit: CONFIG.MAX_PAGE_SIZE })).body
+    const byContract = (await getJobs({ employmentType: 'internship', limit: CONFIG.MAX_PAGE_SIZE })).body
+
+    assert.ok(byLevel.total > 0)
+    assert.deepEqual(byLevel.data.map((job) => job.id).sort(), byContract.data.map((job) => job.id).sort())
+  })
+
   test('list filters ignore duplicates, spaces and case', async () => {
     const { body: once } = await getJobs({ employmentType: 'contract,full-time' })
     const { body: twice } = await getJobs({ employmentType: ' Contract , full-time,contract,' })

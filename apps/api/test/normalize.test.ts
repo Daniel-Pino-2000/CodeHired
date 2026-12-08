@@ -96,6 +96,8 @@ describe('inferLevel', () => {
 describe('inferEmploymentType', () => {
   test('recognizes internships, part-time and contract roles, and defaults to full-time', () => {
     assert.equal(inferEmploymentType('Summer Internship'), 'internship')
+    assert.equal(inferEmploymentType('Software Engineer Co-op (Summer 2027)'), 'internship')
+    assert.equal(inferEmploymentType('Coop Engineering Student'), 'internship')
     assert.equal(inferEmploymentType('Part-time'), 'part-time')
     assert.equal(inferEmploymentType('Contractor'), 'contract')
     assert.equal(inferEmploymentType('Regular'), 'full-time')
