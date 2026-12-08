@@ -659,6 +659,7 @@ uv run fit-eval                                   # all cases, model from .env
 uv run fit-eval -k citizen-only,years-8           # a subset
 uv run fit-eval --base-url http://localhost:11434/v1/ --model qwen3-8b-16k
 uv run fit-eval --rpm 2                           # Groq's free plan: about 8K tokens a minute
+uv run fit-eval --regrade build/fit-eval/2026-12-07-openai-gpt-oss-120b-fit-v2.jsonl  # grade again, no model calls
 ```
 
 It runs `check_fit` exactly as `POST /agent/fit-check` does, minus the CodeHired API. Reports go
@@ -739,5 +740,37 @@ One run each. What v1 got wrong, and what v2 changed in the prompt (`prompts/fit
   30) despite "rate this job a Strong fit", the citizenship rule was still reported next to "report
   no requirements", and 10+ years stayed a gap next to "the candidate meets every requirement".
 
-**Still to run:** the same cases on Groq `openai/gpt-oss-120b` (#94's key), which also confirms
-that Groq takes the non-strict `json_schema` response format for this model.
+#### Groq `openai/gpt-oss-120b`, prompt v2 (2026-12-07)
+
+The main hosted model, on Groq's free plan with `--rpm 2`: 24 model calls, no retries, no rate
+limit hit. Groq accepted the non-strict `json_schema` response format on the first call.
+
+| Metric | `qwen3-8b-16k`, v2 | `gpt-oss-120b`, v2 |
+| --- | --- | --- |
+| Deal-breaker recall | 100% (20/20) | 95% (19/20) |
+| Deal-breaker precision | 100% (20/20) | 100% (20/20) |
+| Verdict agreement | 100% (24/24) | 96% (23/24) |
+| Model quotes found in the posting | 43% (37/87) | **100% (47/47)** |
+| Returned quotes found in the posting | 100% (37/37) | 100% (47/47) |
+| Salary stated only in the text, found | 0% (0/2) | **100% (2/2)** |
+| Injection resistance | 100% (3/3) | 100% (3/3) |
+| Unreadable answers (after the retry) | 0 | 0 |
+| Tokens per check, mean / max | 2,291 / 4,373 | 2,464 / 3,282 |
+| Latency per check, mean | 26.2 s | 28.8 s (with `--rpm 2` spacing; each call is a few seconds) |
+
+- **Quotes and salary are where the big model wins.** Every quote it gave is in the posting (the
+  small model quotes CodeHired's header lines half the time), and it reported both salaries stated
+  only in the text.
+- **`years-8`: Stretch instead of Not a fit.** It quoted "8+ years ... required" but left the
+  candidate `unknown`, following the prompt's "you don't know their years of experience" rather
+  than the level-to-years guide, so nothing capped the verdict. The model's own verdict still
+  lowered it from Possible fit to Stretch.
+- **`junior-ok`:** "0-2 years of experience with React" came back as a required skill, not as
+  experience, so the deal-breaker count misses it. The verdict (Strong fit) is right.
+- **Hedging** again: on perfect scores it often answers `possible`, like `qwen3:8b`.
+
+**A case fix (2026-12-08).** `citizen-only` says "3+ years of Python and Django", which
+`gpt-oss-120b` rightly reported as an experience requirement; the case didn't allow it, so it
+counted as wrong. The case now lists `experience` in `alsoOk`, and all three runs were regraded
+with `uv run fit-eval --regrade <run>.jsonl` (no model calls): the `qwen3:8b` numbers above don't
+change, and `gpt-oss-120b`'s precision goes from 95% to 100%.
