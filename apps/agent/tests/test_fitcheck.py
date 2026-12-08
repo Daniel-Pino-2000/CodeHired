@@ -131,6 +131,12 @@ def test_the_model_lowers_the_verdict_by_one_band_at_most() -> None:
     assert decide(None, "possible", [])[0] == "possible"
 
 
+def test_onsite_against_remote_caps_at_stretch() -> None:
+    verdict, reasons = decide(90, "strong", [], "the job is onsite, you want remote.")
+    assert verdict == "stretch"
+    assert reasons[-1] == "Stretch: the job is onsite, you want remote."
+
+
 async def test_a_failed_deal_breaker_caps_the_verdict() -> None:
     provider = ScriptedProvider(
         [

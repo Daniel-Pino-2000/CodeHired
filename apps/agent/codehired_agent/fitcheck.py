@@ -76,6 +76,8 @@ UNKNOWABLE: frozenset[str] = frozenset({"work_authorization", "clearance", "loca
 SCORE_BANDS: tuple[tuple[int, Verdict], ...] = ((75, "strong"), (55, "possible"), (35, "stretch"))
 # With no score (nothing to compare), the verdict starts here
 NO_SCORE_VERDICT: Verdict = "possible"
+# The best verdict for an on-site job when the candidate wants remote, or the reverse
+WORKPLACE_MISMATCH_CAP: Verdict = "stretch"
 
 MAX_FINDINGS = 12
 # Shorter than this, a "quote" proves nothing ("Python"); longer, it isn't a sentence
@@ -252,7 +254,10 @@ def build_check(
         # The structured salary is on the page, whatever the text says
         not_stated = [t for t in not_stated if t != "salary"]
 
-    verdict, reasons = decide(fit.score, report.verdict, findings)
+    mismatch = None
+    if fit.workplace_match == "mismatch":
+        mismatch = f"the job is {job.workplace}, you want {candidate.workplace}."
+    verdict, reasons = decide(fit.score, report.verdict, findings, mismatch)
     return FitCheck(
         job_id=job.id,
         verdict=verdict,
@@ -306,10 +311,13 @@ def rank(verdict: Verdict) -> int:
 
 
 def decide(
-    fit_score: int | None, model_verdict: Verdict, findings: list[Finding]
+    fit_score: int | None,
+    model_verdict: Verdict,
+    findings: list[Finding],
+    workplace_mismatch: str | None = None,
 ) -> tuple[Verdict, list[str]]:
-    """The score's band, lowered by at most one band by the model, then capped by the quoted
-    requirements the candidate fails."""
+    """The score's band, lowered by at most one band by the model, then capped by a remote job
+    against an on-site wish (or the reverse) and by the quoted requirements the candidate fails."""
     verdict = score_verdict(fit_score)
     if fit_score is None:
         reasons = [f"No fit score (nothing to compare), so it starts at {VERDICT_LABELS[verdict]}."]
@@ -320,6 +328,12 @@ def decide(
     if rank(model_verdict) < rank(verdict):
         verdict = model_verdict if rank(model_verdict) >= rank(lowest) else lowest
         reasons.append(f"Lowered to {VERDICT_LABELS[verdict]} after reading the posting.")
+
+    # The score gives the workplace a tenth of its weight, but on-site against remote decides
+    # alone whether someone can take the job
+    if workplace_mismatch and rank(verdict) > rank(WORKPLACE_MISMATCH_CAP):
+        verdict = WORKPLACE_MISMATCH_CAP
+        reasons.append(f"{VERDICT_LABELS[verdict]}: {workplace_mismatch}")
 
     for finding in findings:
         if finding.candidate != "gap" or not finding.required:
