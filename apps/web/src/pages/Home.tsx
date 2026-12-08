@@ -4,71 +4,60 @@ import { Link, useNavigate } from 'react-router'
 import { CompanyAvatar } from '../components/CompanyAvatar.tsx'
 import { JobList } from '../components/JobList.tsx'
 import { TECHNOLOGIES } from '../config.ts'
-import { useCompanies, useJobs } from '../hooks/useJobs.ts'
+import { useCompanies, useJobs, useRecommendations } from '../hooks/useJobs.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { useProfileStore } from '../store/profileStore.ts'
-import { levelLabel, technologyLabel, workplaceLabel } from '../utils/format.ts'
-import { jobsForYouFilters, jobsForYouPath } from '../utils/profile.ts'
-import type { JobsForYouFilters } from '../utils/profile.ts'
 import styles from './Home.module.css'
 
 const POPULAR_TECHNOLOGIES = ['react', 'typescript', 'node', 'python', 'go', 'docker']
 const LATEST_JOBS_COUNT = 5
 const HIRING_COMPANIES_COUNT = 8
-const JOBS_FOR_YOU_COUNT = 5
+const RECOMMENDED_COUNT = 5
 
-// "React, TypeScript · Mid-level · Remote": what the jobs were picked by
-function describeFilters ({ technology, level, workplace }: JobsForYouFilters) {
-  return [technology && technologyLabel(technology), level && levelLabel(level), workplace && workplaceLabel(workplace)]
-    .filter(Boolean)
-    .join(' · ')
-}
-
-// Jobs that use any of the profile's skills, at its level and workplace, for a signed-in user.
-// A profile without any of those gets a link to fill them in instead.
-function JobsForYou () {
+// The best-fitting jobs for a signed-in user (#133), ranked by the fit score against their
+// profile. A profile without skills gets a link to add them instead: jobs are ranked by skills.
+function RecommendedForYou () {
   const signedIn = useAuthStore((state) => Boolean(state.user))
   const profile = useProfileStore((state) => state.profile)
   const status = useProfileStore((state) => state.status)
   if (!signedIn || status !== 'ready') return null
 
-  const filters = jobsForYouFilters(profile)
-  if (!filters) {
+  if (!profile?.skills.length) {
     return (
       <section className='container'>
         <div className={styles.callout}>
           <div>
             <h2>Get jobs picked for you</h2>
-            <p>Add your skills, level and workplace to your profile, and the jobs that fit show up here.</p>
+            <p>Add your skills to your profile, and the jobs that fit you best show up here, ranked by fit.</p>
           </div>
-          <Link to='/profile' className='button button-primary'>Fill in your profile</Link>
+          <Link to='/profile' className='button button-primary'>Add your skills</Link>
         </div>
       </section>
     )
   }
 
-  return <JobsForYouList filters={filters} path={jobsForYouPath(profile)} />
+  return <RecommendedList />
 }
 
-function JobsForYouList ({ filters, path }: { filters: JobsForYouFilters, path: string }) {
-  const { jobs, total, loading, error } = useJobs({ ...filters, limit: JOBS_FOR_YOU_COUNT, offset: 0 })
+function RecommendedList () {
+  const { jobs, total, loading, error } = useRecommendations({ limit: RECOMMENDED_COUNT, offset: 0 })
 
   return (
     <section className={`container ${styles.forYou}`}>
       <header className={styles.sectionHeader}>
         <div>
-          <h2>Jobs for you</h2>
+          <h2>Recommended for you</h2>
           <p className={styles.sectionNote}>
-            {describeFilters(filters)} · <Link to='/profile'>Edit profile</Link>
+            Ranked by fit with your skills, level and workplace · <Link to='/profile'>Edit profile</Link>
           </p>
         </div>
-        {total > JOBS_FOR_YOU_COUNT && <Link to={path} className={styles.viewAll}>All {total} matches →</Link>}
+        {total > RECOMMENDED_COUNT && <Link to='/recommendations' className={styles.viewAll}>All {total} recommendations →</Link>}
       </header>
       <JobList
         jobs={jobs}
         loading={loading}
         error={error}
-        emptyMessage='No open jobs match your profile right now. Try adding more skills, or any level or workplace.'
+        emptyMessage='No open job uses your skills right now. Try adding more skills to your profile.'
       />
     </section>
   )
@@ -153,7 +142,7 @@ export default function HomePage () {
         </div>
       </section>
 
-      <JobsForYou />
+      <RecommendedForYou />
 
       <section className='container'>
         <header className={styles.sectionHeader}>

@@ -1,5 +1,5 @@
-import type { Company, Job, JobDetail, Paginated, SourcesResponse } from '@codehired/shared/api'
-import { companiesPath, companyPath, jobPath, jobsPath, SOURCES_PATH } from '../services/api.ts'
+import type { Company, Job, JobDetail, Paginated, RecommendationsResponse, SourcesResponse } from '@codehired/shared/api'
+import { companiesPath, companyPath, jobPath, jobsPath, recommendationsPath, SOURCES_PATH } from '../services/api.ts'
 import type { JobsQuery } from '../services/api.ts'
 import { useFetch } from './useFetch.ts'
 
@@ -9,6 +9,20 @@ export function useJobs (filters: JobsQuery) {
   return {
     jobs: data?.data ?? [],
     total: data?.total ?? 0,
+    error,
+    loading
+  }
+}
+
+// Listed jobs ranked by fit against the signed-in user's profile. `needsSkills` once the answer
+// says the profile has no skills to rank by.
+export function useRecommendations (filters: JobsQuery) {
+  const { data, error, loading } = useFetch<RecommendationsResponse>(recommendationsPath(filters))
+
+  return {
+    jobs: data?.data ?? [],
+    total: data?.total ?? 0,
+    needsSkills: data?.needsSkills ?? false,
     error,
     loading
   }

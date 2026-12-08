@@ -1,19 +1,32 @@
 import { Link } from 'react-router'
-import type { Job, SavedJob } from '@codehired/shared/api'
+import type { Job, JobFit, RecommendedJob, SavedJob } from '@codehired/shared/api'
 import { formatCalendarDate, formatSalary, levelLabel, sourceLabel, technologyLabel, timeAgo, workplaceLabel } from '../utils/format.ts'
 import { CompanyAvatar } from './CompanyAvatar.tsx'
 import { useFromState } from '../hooks/useFromState.ts'
 import { useApplicationsStore } from '../store/applicationsStore.ts'
 import { statusLabel } from '../utils/applications.ts'
+import { fitBand, fitReasons, listOf } from '../utils/fit.ts'
 import { SaveJobButton } from './SaveJobButton.tsx'
 import { SourceCredit } from './SourceCredit.tsx'
 import styles from './JobCard.module.css'
 
 const MAX_TECHNOLOGIES = 4
 
-// A job from a list, or a saved one (which can be closed)
+// A recommended job's fit: why it scored what it did, and the skills it asks for that the profile lacks
+function FitWhy ({ fit }: { fit: JobFit }) {
+  return (
+    <div className={styles.fit}>
+      <p><span className={styles.fitLabel}>Why this score:</span> {fitReasons(fit, technologyLabel)}</p>
+      {fit.missingSkills.length > 0 && (
+        <p><span className={styles.fitLabel}>Missing:</span> {listOf(fit.missingSkills.map(technologyLabel))}</p>
+      )}
+    </div>
+  )
+}
+
+// A job from a list, a saved one (which can be closed), or a recommended one (with its fit score)
 // `headingLevel` keeps the page's outline in order: h2 right under a page's h1, h3 under a section's h2
-export function JobCard ({ job, headingLevel = 3 }: { job: Job | SavedJob, headingLevel?: 2 | 3 }) {
+export function JobCard ({ job, headingLevel = 3 }: { job: Job | SavedJob | RecommendedJob, headingLevel?: 2 | 3 }) {
   // The list this card sits on, so "Back to jobs" on the job's page returns to it
   const from = useFromState()
   const Title = headingLevel === 2 ? 'h2' : 'h3'
@@ -22,6 +35,7 @@ export function JobCard ({ job, headingLevel = 3 }: { job: Job | SavedJob, headi
   // Empty while signed out or still loading, so the tag just appears with no layout shift (the tag row exists anyway).
   const application = useApplicationsStore((state) => state.byJob.get(job.id))
   const extraTechnologies = job.technologies.length - MAX_TECHNOLOGIES
+  const fit = 'fit' in job ? job.fit : null
 
   return (
     <article className={styles.card}>
@@ -62,10 +76,17 @@ export function JobCard ({ job, headingLevel = 3 }: { job: Job | SavedJob, headi
           ))}
           {extraTechnologies > 0 && <li className='tag'>+{extraTechnologies}</li>}
         </ul>
+
+        {fit && <FitWhy fit={fit} />}
       </div>
 
       <div className={styles.aside}>
         <SaveJobButton job={job} compact />
+        {fit && fit.score !== null && (
+          <p className={`${styles.score} ${styles[fitBand(fit.score)]}`}>
+            {fit.score}<span className={styles.scoreOutOf}>/100 fit</span>
+          </p>
+        )}
         {salary && <p className={styles.salary}>{salary}</p>}
         <SourceCredit credit={job.source?.credit} />
         <time className={styles.date} dateTime={job.createdAt}>{timeAgo(job.createdAt)}</time>

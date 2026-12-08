@@ -23,6 +23,7 @@ const AccountPage = lazy(() => import('./pages/Account.tsx'))
 const SavedPage = lazy(() => import('./pages/Saved.tsx'))
 const ApplicationsPage = lazy(() => import('./pages/Applications.tsx'))
 const ProfilePage = lazy(() => import('./pages/Profile.tsx'))
+const RecommendationsPage = lazy(() => import('./pages/Recommendations.tsx'))
 const NotFoundPage = lazy(() => import('./pages/NotFound.tsx'))
 
 export default function App () {
@@ -89,6 +90,7 @@ export default function App () {
           <Route path='saved' element={<SavedPage />} />
           <Route path='applications' element={<ApplicationsPage />} />
           <Route path='profile' element={<ProfilePage />} />
+          <Route path='recommendations' element={<RecommendationsPage />} />
         </Route>
 
         <Route path='*' element={<NotFoundPage />} />

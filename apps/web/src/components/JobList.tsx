@@ -1,9 +1,9 @@
-import type { Job, SavedJob } from '@codehired/shared/api'
+import type { Job, RecommendedJob, SavedJob } from '@codehired/shared/api'
 import { JobCard } from './JobCard.tsx'
 import styles from './JobList.module.css'
 
 interface JobListProps {
-  jobs: (Job | SavedJob)[]
+  jobs: (Job | SavedJob | RecommendedJob)[]
   loading: boolean
   error: Error | null
   emptyMessage?: string

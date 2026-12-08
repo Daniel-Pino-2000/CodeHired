@@ -137,83 +137,91 @@ export function toJob (row: Row): Job {
   }
 }
 
+// The WHERE conditions (and their named arguments) of GET /jobs filters: every filter narrows the
+// list, combined with AND. `match` is the FTS5 query when there is text to search: the query must
+// then read from MATCHING_JOBS_WITH_COMPANY.
+export function jobFilterClauses ({
+  text,
+  technology,
+  level,
+  workplace,
+  employmentType,
+  postedWithin,
+  state,
+  minSalary,
+  hasSalary,
+  source,
+  company
+}: Omit<JobFilters, 'sort' | 'limit' | 'offset'>, now: Date = new Date()) {
+  // Jobs that disappeared from their source stay in the table but are no longer listed, and
+  // an opening listed by several sources is shown once
+  const where: string[] = [...LISTED]
+  const args: Record<string, InValue> = {}
+
+  // Every word in the title, company, description or technologies (FTS5). Text with nothing
+  // searchable in it ("!!") filters nothing.
+  const match = text ? toFtsQuery(text) : null
+  if (match) {
+    where.push('jobs_fts MATCH @match')
+    args.match = match
+  }
+  if (technology?.length) {
+    const names = technology.map((slug, index) => {
+      args[`technology${index}`] = slug
+      return `@technology${index}`
+    })
+    where.push(`EXISTS (SELECT 1 FROM json_each(jobs.technologies) WHERE lower(value) IN (${names.join(', ')}))`)
+  }
+  // Each list filter: the job's column is any of the values
+  const anyOf = (column: string, name: string, values: readonly string[] | undefined) => {
+    if (!values?.length) return
+    const names = values.map((value, index) => {
+      args[`${name}${index}`] = value
+      return `@${name}${index}`
+    })
+    where.push(`jobs.${column} IN (${names.join(', ')})`)
+  }
+  anyOf('level', 'level', level)
+  anyOf('workplace', 'workplace', workplace)
+  anyOf('employment_type', 'employmentType', employmentType)
+  if (postedWithin) {
+    // `created_at` is the posting date, or when CodeHired first saw the job
+    where.push('created_at >= @postedSince')
+    args.postedSince = toIsoSeconds(new Date(now.getTime() - POSTED_WITHIN_HOURS[postedWithin] * HOUR_MS))
+  }
+  if (state) {
+    where.push('state = @state')
+    args.state = state
+  }
+  // The top of the range is what a candidate can reach; a job with only one number uses it
+  if (minSalary !== undefined) {
+    where.push(`${TOP_SALARY} >= @minSalary`)
+    args.minSalary = minSalary
+  }
+  if (hasSalary) {
+    where.push(`${TOP_SALARY} IS NOT NULL`)
+  }
+  if (source) {
+    where.push('source = @source')
+    args.source = source
+  }
+  if (company) {
+    where.push('companies.slug = @company')
+    args.company = company
+  }
+
+  return { where, args, match }
+}
+
+// FROM clause for jobFilterClauses' conditions
+export const jobsFrom = (match: string | null) => (match ? MATCHING_JOBS_WITH_COMPANY : JOBS_WITH_COMPANY)
+
 export class JobModel {
   // Every filter narrows the list (they combine with AND)
-  static async getAll ({
-    text,
-    technology,
-    level,
-    workplace,
-    employmentType,
-    postedWithin,
-    state,
-    minSalary,
-    hasSalary,
-    source,
-    company,
-    sort = 'newest',
-    limit,
-    offset
-  }: JobFilters, now: Date = new Date()): Promise<Paginated<Job>> {
-    // Jobs that disappeared from their source stay in the table but are no longer listed, and
-    // an opening listed by several sources is shown once
-    const where: string[] = [...LISTED]
-    const args: Record<string, InValue> = {}
-
-    // Every word in the title, company, description or technologies (FTS5). Text with nothing
-    // searchable in it ("!!") filters nothing.
-    const match = text ? toFtsQuery(text) : null
-    if (match) {
-      where.push('jobs_fts MATCH @match')
-      args.match = match
-    }
-    if (technology?.length) {
-      const names = technology.map((slug, index) => {
-        args[`technology${index}`] = slug
-        return `@technology${index}`
-      })
-      where.push(`EXISTS (SELECT 1 FROM json_each(jobs.technologies) WHERE lower(value) IN (${names.join(', ')}))`)
-    }
-    // Each list filter: the job's column is any of the values
-    const anyOf = (column: string, name: string, values: readonly string[] | undefined) => {
-      if (!values?.length) return
-      const names = values.map((value, index) => {
-        args[`${name}${index}`] = value
-        return `@${name}${index}`
-      })
-      where.push(`jobs.${column} IN (${names.join(', ')})`)
-    }
-    anyOf('level', 'level', level)
-    anyOf('workplace', 'workplace', workplace)
-    anyOf('employment_type', 'employmentType', employmentType)
-    if (postedWithin) {
-      // `created_at` is the posting date, or when CodeHired first saw the job
-      where.push('created_at >= @postedSince')
-      args.postedSince = toIsoSeconds(new Date(now.getTime() - POSTED_WITHIN_HOURS[postedWithin] * HOUR_MS))
-    }
-    if (state) {
-      where.push('state = @state')
-      args.state = state
-    }
-    // The top of the range is what a candidate can reach; a job with only one number uses it
-    if (minSalary !== undefined) {
-      where.push(`${TOP_SALARY} >= @minSalary`)
-      args.minSalary = minSalary
-    }
-    if (hasSalary) {
-      where.push(`${TOP_SALARY} IS NOT NULL`)
-    }
-    if (source) {
-      where.push('source = @source')
-      args.source = source
-    }
-    if (company) {
-      where.push('companies.slug = @company')
-      args.company = company
-    }
-
+  static async getAll ({ sort = 'newest', limit, offset, ...filters }: JobFilters, now: Date = new Date()): Promise<Paginated<Job>> {
+    const { where, args, match } = jobFilterClauses(filters, now)
     const whereClause = `WHERE ${where.join(' AND ')}`
-    const from = match ? MATCHING_JOBS_WITH_COMPANY : JOBS_WITH_COMPANY
+    const from = jobsFrom(match)
 
     // Both queries in one round trip (matters with a hosted database)
     const [countResult, pageResult] = await db.batch([

@@ -1,0 +1,451 @@
+[
+  {
+    "name": "every technology, level and workplace match",
+    "candidate": {
+      "skills": [
+        "python",
+        "django",
+        "postgresql",
+        "docker"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "remote"
+      ]
+    },
+    "job": {
+      "title": "Backend Engineer",
+      "technologies": [
+        "python",
+        "django",
+        "postgresql"
+      ],
+      "level": "senior",
+      "workplace": "remote"
+    },
+    "expected": {
+      "score": 100,
+      "matchedSkills": [
+        "python",
+        "django",
+        "postgresql"
+      ],
+      "missingSkills": [],
+      "levelMatch": "match",
+      "workplaceMatch": "match",
+      "reason": "100/100: 3 of 3 technologies match."
+    }
+  },
+  {
+    "name": "a technology in the title counts double",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "job": {
+      "title": "Python Engineer",
+      "technologies": [
+        "python",
+        "aws"
+      ],
+      "level": "mid",
+      "workplace": "onsite"
+    },
+    "expected": {
+      "score": 67,
+      "matchedSkills": [
+        "python"
+      ],
+      "missingSkills": [
+        "aws"
+      ],
+      "levelMatch": "unknown",
+      "workplaceMatch": "unknown",
+      "reason": "67/100: 1 of 2 technologies match."
+    }
+  },
+  {
+    "name": "the same job without the core technology",
+    "candidate": {
+      "skills": [
+        "aws"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "job": {
+      "title": "Python Engineer",
+      "technologies": [
+        "python",
+        "aws"
+      ],
+      "level": "mid",
+      "workplace": "onsite"
+    },
+    "expected": {
+      "score": 33,
+      "matchedSkills": [
+        "aws"
+      ],
+      "missingSkills": [
+        "python"
+      ],
+      "levelMatch": "unknown",
+      "workplaceMatch": "unknown",
+      "reason": "33/100: 1 of 2 technologies match."
+    }
+  },
+  {
+    "name": "one level away and hybrid are close",
+    "candidate": {
+      "skills": [
+        "react",
+        "typescript"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "remote"
+      ]
+    },
+    "job": {
+      "title": "Software Engineer",
+      "technologies": [
+        "react",
+        "typescript",
+        "node"
+      ],
+      "level": "mid",
+      "workplace": "hybrid"
+    },
+    "expected": {
+      "score": 62,
+      "matchedSkills": [
+        "react",
+        "typescript"
+      ],
+      "missingSkills": [
+        "node"
+      ],
+      "levelMatch": "close",
+      "workplaceMatch": "close",
+      "reason": "62/100: 2 of 3 technologies match; the job is mid, they want senior; the job is hybrid, they want remote."
+    }
+  },
+  {
+    "name": "two levels away caps the score",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "mid"
+      ],
+      "workplaces": [
+        "remote"
+      ]
+    },
+    "job": {
+      "title": "Software Engineer Intern",
+      "technologies": [
+        "python"
+      ],
+      "level": "intern",
+      "workplace": "remote"
+    },
+    "expected": {
+      "score": 50,
+      "matchedSkills": [
+        "python"
+      ],
+      "missingSkills": [],
+      "levelMatch": "mismatch",
+      "workplaceMatch": "match",
+      "reason": "50/100: 1 of 1 technologies match; the job is intern, they want mid; the level gap caps the score."
+    }
+  },
+  {
+    "name": "the nearest of several wanted levels counts",
+    "candidate": {
+      "skills": [
+        "python",
+        "sql"
+      ],
+      "levels": [
+        "intern",
+        "junior"
+      ],
+      "workplaces": [
+        "remote",
+        "hybrid"
+      ]
+    },
+    "job": {
+      "title": "Data Engineer",
+      "technologies": [
+        "python",
+        "sql",
+        "aws"
+      ],
+      "level": "mid",
+      "workplace": "onsite"
+    },
+    "expected": {
+      "score": 62,
+      "matchedSkills": [
+        "python",
+        "sql"
+      ],
+      "missingSkills": [
+        "aws"
+      ],
+      "levelMatch": "close",
+      "workplaceMatch": "close",
+      "reason": "62/100: 2 of 3 technologies match; the job is mid, they want intern or junior; the job is onsite, they want remote or hybrid."
+    }
+  },
+  {
+    "name": "any of several wanted workplaces matches",
+    "candidate": {
+      "skills": [
+        "react",
+        "css"
+      ],
+      "levels": [
+        "intern",
+        "junior"
+      ],
+      "workplaces": [
+        "remote",
+        "hybrid"
+      ]
+    },
+    "job": {
+      "title": "Frontend Developer",
+      "technologies": [
+        "react",
+        "css"
+      ],
+      "level": "junior",
+      "workplace": "hybrid"
+    },
+    "expected": {
+      "score": 100,
+      "matchedSkills": [
+        "react",
+        "css"
+      ],
+      "missingSkills": [],
+      "levelMatch": "match",
+      "workplaceMatch": "match",
+      "reason": "100/100: 2 of 2 technologies match."
+    }
+  },
+  {
+    "name": "remote against onsite is a mismatch",
+    "candidate": {
+      "skills": [
+        "go"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "remote"
+      ]
+    },
+    "job": {
+      "title": "Go Developer",
+      "technologies": [
+        "go",
+        "kubernetes",
+        "docker"
+      ],
+      "level": "senior",
+      "workplace": "onsite"
+    },
+    "expected": {
+      "score": 43,
+      "matchedSkills": [
+        "go"
+      ],
+      "missingSkills": [
+        "kubernetes",
+        "docker"
+      ],
+      "levelMatch": "match",
+      "workplaceMatch": "mismatch",
+      "reason": "43/100: 1 of 3 technologies match; the job is onsite, they want remote."
+    }
+  },
+  {
+    "name": "a job without technologies scores on level and workplace",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "remote"
+      ]
+    },
+    "job": {
+      "title": "Software Engineer",
+      "technologies": [],
+      "level": "junior",
+      "workplace": "remote"
+    },
+    "expected": {
+      "score": 100,
+      "matchedSkills": [],
+      "missingSkills": [],
+      "levelMatch": "match",
+      "workplaceMatch": "match",
+      "reason": "100/100: the job lists no technologies."
+    }
+  },
+  {
+    "name": "nothing to compare gives no score",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "job": {
+      "title": "Software Engineer",
+      "technologies": [],
+      "level": "junior",
+      "workplace": "remote"
+    },
+    "expected": {
+      "score": null,
+      "matchedSkills": [],
+      "missingSkills": [],
+      "levelMatch": "unknown",
+      "workplaceMatch": "unknown",
+      "reason": "Score unavailable: the job lists no technologies; nothing to compare."
+    }
+  },
+  {
+    "name": "no skill in common",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "mid"
+      ],
+      "workplaces": [
+        "remote"
+      ]
+    },
+    "job": {
+      "title": "Java Developer",
+      "technologies": [
+        "java",
+        "spring"
+      ],
+      "level": "mid",
+      "workplace": "remote"
+    },
+    "expected": {
+      "score": 30,
+      "matchedSkills": [],
+      "missingSkills": [
+        "java",
+        "spring"
+      ],
+      "levelMatch": "match",
+      "workplaceMatch": "match",
+      "reason": "30/100: 0 of 2 technologies match."
+    }
+  },
+  {
+    "name": "a half rounds up",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "job": {
+      "title": "Engineer",
+      "technologies": [
+        "python",
+        "java",
+        "go",
+        "rust",
+        "ruby",
+        "php",
+        "kotlin",
+        "swift"
+      ],
+      "level": "lead",
+      "workplace": "remote"
+    },
+    "expected": {
+      "score": 13,
+      "matchedSkills": [
+        "python"
+      ],
+      "missingSkills": [
+        "java",
+        "go",
+        "rust",
+        "ruby",
+        "php",
+        "kotlin",
+        "swift"
+      ],
+      "levelMatch": "unknown",
+      "workplaceMatch": "unknown",
+      "reason": "13/100: 1 of 8 technologies match."
+    }
+  },
+  {
+    "name": "a level two steps away caps a perfect skill match",
+    "candidate": {
+      "skills": [
+        "python",
+        "java"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "remote"
+      ]
+    },
+    "job": {
+      "title": "Staff Engineer",
+      "technologies": [
+        "python",
+        "java"
+      ],
+      "level": "lead",
+      "workplace": "remote"
+    },
+    "expected": {
+      "score": 50,
+      "matchedSkills": [
+        "python",
+        "java"
+      ],
+      "missingSkills": [],
+      "levelMatch": "mismatch",
+      "workplaceMatch": "match",
+      "reason": "50/100: 2 of 2 technologies match; the job is lead, they want senior; the level gap caps the score."
+    }
+  }
+]

@@ -90,8 +90,8 @@ const JOBS_PARAMS = [
 // The API validates each one.
 export type JobsQuery = Partial<Record<(typeof JOBS_PARAMS)[number], string | number | null>>
 
-// Builds `/jobs?text=...&level=...`, skipping empty filters
-export function jobsPath (filters: JobsQuery) {
+// `text=...&level=...`, skipping empty filters
+function jobsQueryString (filters: JobsQuery) {
   const params = new URLSearchParams()
 
   for (const key of JOBS_PARAMS) {
@@ -99,8 +99,15 @@ export function jobsPath (filters: JobsQuery) {
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
   }
 
-  return `/jobs?${params}`
+  return params.toString()
 }
+
+// Builds `/jobs?text=...&level=...`
+export const jobsPath = (filters: JobsQuery) => `/jobs?${jobsQueryString(filters)}`
+
+// "Recommended for you": the same filters, always ranked by fit (`sort` is not sent)
+export const recommendationsPath = (filters: JobsQuery) =>
+  `/me/recommendations?${jobsQueryString({ ...filters, sort: null })}`
 
 export const jobPath = (id: string) => `/jobs/${encodeURIComponent(id)}`
 export const aiSummaryPath = (jobId: string) => `/ai/summary/${encodeURIComponent(jobId)}`
