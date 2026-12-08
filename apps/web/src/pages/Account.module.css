@@ -45,6 +45,20 @@
   gap: 10px;
 }
 
+.alerts {
+  margin-top: 40px;
+  scroll-margin-top: 80px;
+}
+
+.alerts h2 {
+  font-size: 22px;
+}
+
+.hint {
+  margin: 4px 0 16px;
+  color: var(--color-text-muted);
+}
+
 @media (max-width: 480px) {
   .details div {
     grid-template-columns: 1fr;

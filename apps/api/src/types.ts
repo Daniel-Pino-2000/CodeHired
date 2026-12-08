@@ -1,4 +1,5 @@
 import type {
+  AlertFrequency,
   ApplicationStatus,
   EmploymentType,
   JobSort,
@@ -29,6 +30,8 @@ export const POSTED_WITHIN_HOURS: Record<PostedWithin, number> = { '24h': 24, '3
 export const JOB_SORTS = allOf<JobSort>()(['newest', 'salary_desc', 'relevance'])
 
 export const USER_ROLES = allOf<UserRole>()(['candidate', 'employer'])
+
+export const ALERT_FREQUENCIES = allOf<AlertFrequency>()(['daily', 'weekly'])
 
 // /me/applications `status`, in the order an application moves through them
 export const APPLICATION_STATUSES = allOf<ApplicationStatus>()(['saved', 'applied', 'interviewing', 'offer', 'rejected', 'withdrawn'])

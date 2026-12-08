@@ -1,19 +1,19 @@
 import { useEffect, useId } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ActiveFilters } from '../components/ActiveFilters.tsx'
+import { AlertButton } from '../components/AlertButton.tsx'
 import { JobList } from '../components/JobList.tsx'
 import { Pagination } from '../components/Pagination.tsx'
 import { SearchFilters } from '../components/SearchFilters.tsx'
-import { MAIN_FILTER_KEYS, MORE_FILTER_KEYS, PAGE_SIZE, RELEVANCE_SORT, SORTS } from '../config.ts'
+import { PAGE_SIZE, RELEVANCE_SORT, SORTS } from '../config.ts'
 import type { FilterKey, SearchFilterValues } from '../config.ts'
 import { useJobs, useSources } from '../hooks/useJobs.ts'
 import { withoutValue } from '../utils/filterList.ts'
+import { FILTER_KEYS, usedFilters } from '../utils/filterLabels.ts'
 import { updatedAgo } from '../utils/format.ts'
 import { saveLastSearch } from '../utils/lastSearch.ts'
 import styles from './Search.module.css'
 import { scrollToTop } from '../utils/scroll.ts'
-
-const FILTER_KEYS = [...MAIN_FILTER_KEYS, ...MORE_FILTER_KEYS]
 
 // All search state lives in the URL, so results can be shared, bookmarked and survive a reload
 export default function SearchPage () {
@@ -48,6 +48,10 @@ export default function SearchPage () {
   }, [search])
 
   const totalPages = Math.ceil(total / PAGE_SIZE)
+
+  // What "Notify me" saves: the filters in use, not the order or the page
+  const alertFilters = usedFilters(filters)
+  const alertKey = JSON.stringify(alertFilters)
 
   // An empty value (or null) removes the parameter
   const updateParams = (changes: Record<string, string | number | null | undefined>) => {
@@ -104,9 +108,12 @@ export default function SearchPage () {
       <ActiveFilters filters={filters} sources={sources} onRemove={handleRemove} onClear={handleClear} />
 
       <div className={styles.results}>
-        <p className={styles.count} aria-live='polite'>
-          {!error && !loading && `${total} ${total === 1 ? 'job' : 'jobs'} found`}
-        </p>
+        <div className={styles.summary}>
+          <p className={styles.count} aria-live='polite'>
+            {!error && !loading && `${total} ${total === 1 ? 'job' : 'jobs'} found`}
+          </p>
+          <AlertButton key={alertKey} filters={alertFilters} />
+        </div>
 
         <div className={styles.sort}>
           <label htmlFor={sortId}>Sort by</label>

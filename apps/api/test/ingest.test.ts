@@ -90,6 +90,7 @@ describe('ingestSource', () => {
     assert.equal(job.workplace, 'hybrid')
     assert.equal(job.posted_at, '2026-10-20T14:30:00Z')
     assert.equal(job.created_at, job.posted_at, 'created_at is the posting date when there is one')
+    assert.ok(String(job.first_seen_at) > '2026-11-01', 'first_seen_at is when CodeHired first saw it')
     assert.match(String(job.description_html), /^<p>/)
     assert.match(String(job.description_text), /^Copperline builds/)
     assert.match(String(job.content_hash), /^[\da-f]{64}$/)
@@ -100,7 +101,7 @@ describe('ingestSource', () => {
     const id = 'fixture-changes'
     await ingestSource(createFixtureSource(JOBS_FILE, id), { logger: silent })
     // Pretend the first run happened a while ago, and that one job was closed since
-    await db.execute({ sql: "UPDATE jobs SET last_seen_at = '2020-01-01T00:00:00Z' WHERE source = ?", args: [id] })
+    await db.execute({ sql: "UPDATE jobs SET last_seen_at = '2020-01-01T00:00:00Z', first_seen_at = '2020-01-01T00:00:00Z' WHERE source = ?", args: [id] })
     await db.execute({ sql: "UPDATE jobs SET closed_at = '2020-01-02T00:00:00Z' WHERE source = ? AND source_id = '4005'", args: [id] })
     const before = await storedJobs(id)
 
@@ -115,6 +116,7 @@ describe('ingestSource', () => {
     assert.equal(job4002.level, 'senior')
     assert.notEqual(job4002.content_hash, before.find((job) => job.source_id === '4002')!.content_hash)
     assert.equal(job4002.id, before.find((job) => job.source_id === '4002')!.id, 'the id does not change on update')
+    assert.ok(after.every((job) => job.first_seen_at === '2020-01-01T00:00:00Z'), 'an update is not a new job for alerts')
     assert.ok(after.every((job) => String(job.last_seen_at) > '2020-01-01T00:00:00Z'))
     assert.ok(after.every((job) => job.closed_at === null), 'a job seen again is open again')
   })

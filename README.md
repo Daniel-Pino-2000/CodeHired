@@ -10,6 +10,7 @@ CodeHired is a web platform that helps developers find and apply for programming
 - 📄 **Job Listings** — detailed postings with role description, salary, tech stack and company info
 - ✨ **AI Summaries** — the role, stack, requirements, salary and red flags of a long posting in five lines, streamed in from a free-tier model and cached per job
 - 🔗 **Apply at the Source** — every job names where it was found and links to the original posting to apply. The [`/sources`](apps/web/src/pages/Sources.tsx) page credits every data source and shows when the jobs were last refreshed
+- 🔔 **Job Alerts** — **Notify me** on any search saves it as an alert: once a day (or once a week) an email lists the new jobs that match, with a one-click unsubscribe. Manage your alerts on your account page
 - 📊 **Application Tracking** — keep track of the jobs you apply to, on CodeHired or anywhere else, with their status, notes and follow-up dates
 - 👤 **Candidate Profile** — your headline, skills, experience, the level and workplace you want, your links and a link to your resume, with a live preview. Your skills, level and workplace rank every open job by fit in **Recommended for you** (its own page, and the top five on the home page), with the score, why, and the skills you're missing on each card
 - 📱 **Responsive Design** — works across desktop, tablet and mobile, in light and dark mode
@@ -165,6 +166,7 @@ This starts both apps:
 | `pnpm db:migrate` | Apply pending migrations (`apps/api/src/db/migrations/*.sql`) |
 | `pnpm db:seed` | Replace the sample jobs in a **local** database (refuses hosted databases, keeps ingested jobs) |
 | `pnpm ingest` | Fetch jobs from every source. `--source=<id>` runs only that source, `--due` skips sources that ran too recently for their terms, `--dry-run` writes nothing |
+| `pnpm alerts` | Email every job alert that is due ([Job alerts](#job-alerts)). `--dry-run` finds the new jobs but sends and changes nothing |
 | `pnpm dev:agent` | Run the job-search agent (FastAPI on <http://localhost:8000>, needs [uv](https://docs.astral.sh/uv/)) |
 | `pnpm test:agent` | Agent checks: pytest (no model calls) |
 | `uv run --project apps/agent codehired-mcp` | Serve the job tools over MCP (stdio) for Claude Desktop or Claude Code ([Job tools over MCP](#job-tools-over-mcp)) |
@@ -242,6 +244,7 @@ Sources that need a key run once their secrets are added too, and are skipped un
 - **Run it by hand:** Actions → Ingest jobs → Run workflow. Leave "Source ids" empty for the sources that are due, or name some (`remoteok,jobicy`) to run them now whatever their last run. Naming the company boards more than once a day breaks our own rule for them, so don't. "Dry run" fetches and validates without writing.
 - **Overlaps:** runs never overlap (a `concurrency` group queues them) and each one is stopped after 30 minutes.
 - **Failures:** a source that fails fails the run, and GitHub emails the repository owner; the other sources are still ingested.
+- **Job alerts:** after ingesting, the run sends the alert emails that are due (`pnpm alerts`, see [Job alerts](#job-alerts)), once the `RESEND_API_KEY`, `ALERTS_FROM` and `SITE_URL` secrets are set.
 - **After 60 days without activity** (no commit) in a public repository, GitHub disables scheduled workflows and emails the owner. Turn it back on under Actions → Ingest jobs → **Enable workflow**, or with `gh workflow enable ingest.yml`.
 
 ### Job tools over MCP
@@ -311,6 +314,10 @@ By default the API runs with `NODE_ENV=development`: an empty database is filled
 | `DELETE` | `/me/applications/:id` | Stop tracking an application. `204`, also when it wasn't there |
 | `GET` | `/me/profile` | The candidate profile: `{ headline, location, bio, skills, yearsOfExperience, desiredLevels, desiredWorkplaces, links: { github, linkedin, portfolio }, resumeUrl, updatedAt }`. Before the first save every field is empty and `updatedAt` is `null` |
 | `PUT` | `/me/profile` | Save the whole profile (fields left out or `""` are cleared). `skills`: up to 20 technology slugs from [`technologies.json`](packages/shared/technologies.json); `yearsOfExperience`: 0 to 60; `desiredLevels` and `desiredWorkplaces`: lists of `GET /jobs` levels and workplaces (empty for any), stored once each in that order; links must be `http(s)`, `github` on github.com and `linkedin` on linkedin.com. `200` with the profile; `400` with field errors keyed like `links.github` |
+| `GET` | `/me/saved-searches` | The user's job alerts, newest first: `{ data, total }`. Each is `{ id, filters, frequency, createdAt, lastCheckedAt }` |
+| `POST` | `/me/saved-searches` | Save a search as a job alert. Body: `{ filters, frequency? }`: `filters` are `GET /jobs` filters as the search page's URL holds them (`sort`, `limit` and `offset` are dropped, at least one is required), `frequency` is `daily` (default) or `weekly`. `201` with the alert; `200` when the same filters were already saved (the frequency is updated); `409` past 10 alerts |
+| `DELETE` | `/me/saved-searches/:id` | Delete a job alert. `204`; `404` if it isn't the user's |
+| `POST` | `/alerts/unsubscribe?token=` | Delete the alert an email's unsubscribe link belongs to, without signing in. `204`; `404` for an unknown token. Also answers mail clients' one-click unsubscribe (RFC 8058). Never on `GET`, which mail scanners open on their own |
 | `GET` | `/me/recommendations` | "Recommended for you": every listed job that uses one of the profile's skills, ranked by fit score (best first, then newest). Takes the `GET /jobs` filters except `sort`, and `limit`/`offset`. `{ data, total, limit, offset, needsSkills }`: each job is a `GET /jobs` job plus `fit: { score, matchedSkills, missingSkills, levelMatch, workplaceMatch, reason }`. `needsSkills` is `true` (and the list empty) while the profile has no skills. No model is called: the score is the agent's `score_fit` rule, ported to `apps/api/src/utils/fit.ts`; both copies are tested against `packages/shared/fit-vectors.json` |
 
 **Text search** uses an SQLite [FTS5](https://www.sqlite.org/fts5.html) index over the title, company, description and technologies (migration `005_jobs_fts.sql`, kept in sync by triggers on `jobs`). Every word must match. Words of 3+ characters also match longer words (`front` finds "Frontend"), and so does a word typed with `*` (`go*`); shorter words match only themselves, so `go` does not find "Google". Case and accents are ignored, and `C++` and `C#` are words of their own. FTS5 operators typed in the box are searched as plain words. `sort=relevance` ranks with `bm25()`, a title match weighing most.
@@ -341,6 +348,16 @@ The job page's **Summarize with AI** button streams a short summary from `GET /a
 - **Quotas:** the free tier allowed 20 requests a day per model when measured (#94), shared with the agent, so the API makes at most 15 summary calls per UTC day (`AI_SUMMARY_DAILY_LIMIT`, counted in `api_usage`) and never retries. A request past that, or a `429` from Google, gets a "quota used up" message; more than 5 requests a minute from one IP get a "wait a minute" message.
 - **Prompt hygiene:** the posting is untrusted input. It goes to the model inside `<job_posting>` tags (any such tags in the posting are removed), the instructions tell the model it is data and to list any instructions it contains as a red flag, and the answer has a fixed five-line, plain-text format under 120 words. Thinking runs at low effort and output is capped at 2,048 tokens; a summary cut short by the cap is never cached or shown as complete. The web app renders the answer as text, never as HTML.
 - **Timeouts:** the model gets 30 seconds to start writing and 60 in all, so a stalled provider never holds a request open.
+
+### Job alerts
+
+**Notify me** on the search page saves its filters as an alert (`saved_searches`, migration `015`, up to 10 per user). After each scheduled ingestion, `pnpm alerts` ([`apps/api/src/alerts`](apps/api/src/alerts)) emails every alert that is due: a day since its last check for daily alerts, a week for weekly ones (with an hour of slack, since runs don't start at the same minute).
+
+- **New jobs** are the listed jobs that match the filters and that CodeHired first saw since the alert's last check (`jobs.first_seen_at`, set once when a job is inserted; an update never makes a job new again). An alert with nothing new gets no email.
+- **One email per alert**, listing the 10 newest matches and linking to the search for the rest, in HTML with a text version. Everything a job or user wrote is escaped.
+- **Unsubscribe:** each alert has a random token. The email's link opens `/unsubscribe?token=…`, which asks before deleting the alert; the `List-Unsubscribe` and `List-Unsubscribe-Post` headers let mail clients unsubscribe in one click (`POST /api/alerts/unsubscribe`).
+- **Quota:** emails go through [Resend](https://resend.com) (free tier: 100 a day, 3,000 a month). Each send is counted in `api_usage`, and a run stops at 90 a day and 2,900 a month (`ALERTS_DAILY_LIMIT`, `ALERTS_MONTHLY_LIMIT`); the alerts left over are sent on the next run. An alert's check moves forward only once its email is sent, so a failed email is retried with the same jobs.
+- **Setup:** set `RESEND_API_KEY`, `ALERTS_FROM` (`CodeHired <alerts@your-domain>`, on a domain verified on Resend) and `SITE_URL` (the web app's address, e.g. `https://codehired.vercel.app`) as repository secrets for the [`Ingest jobs`](.github/workflows/ingest.yml) workflow. Until all three are set, the step logs "Job alerts skipped" and stays green.
 
 ### Accounts
 

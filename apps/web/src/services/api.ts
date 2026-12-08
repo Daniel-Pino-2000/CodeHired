@@ -117,3 +117,8 @@ export const companiesPath = ({ limit, offset = 0 }: { limit: number, offset?: n
 export const companyPath = (slug: string) => `/companies/${encodeURIComponent(slug)}`
 
 export const SOURCES_PATH = '/sources'
+
+// Job alerts (#22)
+export const SAVED_SEARCHES_PATH = '/me/saved-searches'
+export const savedSearchPath = (id: number) => `${SAVED_SEARCHES_PATH}/${id}`
+export const unsubscribePath = (token: string) => `/alerts/unsubscribe?${new URLSearchParams({ token })}`

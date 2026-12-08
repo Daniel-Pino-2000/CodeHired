@@ -280,10 +280,10 @@ export class JobModel {
       sql: `
         INSERT INTO jobs (id, source_id, title, company, location, state, workplace, remote, level,
                           employment_type, salary_min, salary_max, currency, technologies,
-                          description_text, posted_at, last_seen_at, created_at)
+                          description_text, posted_at, last_seen_at, created_at, first_seen_at)
         VALUES (@id, @id, @title, @company, @location, @state, @workplace, @workplace = 'remote', @level,
                 @employmentType, @salaryMin, @salaryMax, @currency, @technologies,
-                @description, @createdAt, @createdAt, @createdAt)
+                @description, @createdAt, @createdAt, @createdAt, @createdAt)
       `,
       args: {
         id: job.id ?? randomUUID(),
@@ -315,18 +315,20 @@ export class JobModel {
 
   // Inserts a job from an external source, or overwrites the stored copy when it already exists.
   // `created_at` is only set on insert: the posting date when the source has one, otherwise the
-  // first time CodeHired saw the job.
+  // first time CodeHired saw the job. `first_seen_at` is always that first time (job alerts, #22).
   static upsertStatement (source: string, job: NormalizedJob, contentHash: string, seenAt: string, fingerprint: string): InStatement {
     return {
       sql: `
         INSERT INTO jobs (id, source, source_id, source_url, publisher, title, company, location,
                           city, state, country, remote, workplace, level, employment_type,
                           salary_min, salary_max, currency, technologies, description_text,
-                          description_html, posted_at, closes_at, content_hash, fingerprint, last_seen_at, created_at)
+                          description_html, posted_at, closes_at, content_hash, fingerprint, last_seen_at, created_at,
+                          first_seen_at)
         VALUES (@id, @source, @sourceId, @sourceUrl, @publisher, @title, @company, @location,
                 @city, @state, @country, @remote, @workplace, @level, @employmentType,
                 @salaryMin, @salaryMax, @currency, @technologies, @description,
-                @descriptionHtml, @postedAt, @closesAt, @contentHash, @fingerprint, @seenAt, COALESCE(@postedAt, @seenAt))
+                @descriptionHtml, @postedAt, @closesAt, @contentHash, @fingerprint, @seenAt, COALESCE(@postedAt, @seenAt),
+                @seenAt)
         ON CONFLICT (source, source_id) DO UPDATE SET
           source_url       = excluded.source_url,
           publisher        = excluded.publisher,

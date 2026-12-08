@@ -47,6 +47,18 @@ export const CONFIG = {
   AI_SUMMARY_DAILY_LIMIT: Number(process.env.AI_SUMMARY_DAILY_LIMIT || 15),
   // Summary requests per IP and window, cached ones included
   AI_SUMMARY_RATE_LIMIT: { limit: 5, windowMs: 60 * 1000 },
+  // Job alert emails (#22), sent by `pnpm alerts` through Resend. Without the key, the sender and
+  // the site's address, the digest is skipped.
+  ALERTS: {
+    RESEND_API_KEY: process.env.RESEND_API_KEY || undefined,
+    // `CodeHired <alerts@your-domain>`, on a domain verified on Resend
+    FROM: process.env.ALERTS_FROM || undefined,
+    // The web app's public address, for the links in the emails
+    SITE_URL: process.env.SITE_URL?.replace(/\/+$/, '') || undefined,
+    // Resend's free tier: 100 emails a day and 3,000 a month, with room for other mail
+    DAILY_LIMIT: Number(process.env.ALERTS_DAILY_LIMIT || 90),
+    MONTHLY_LIMIT: Number(process.env.ALERTS_MONTHLY_LIMIT || 2900)
+  },
   DEFAULT_PAGE_SIZE: 10,
   MAX_PAGE_SIZE: 50,
   DEFAULT_COMPANIES_PAGE_SIZE: 24,
