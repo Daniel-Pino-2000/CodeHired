@@ -37,8 +37,8 @@ def make_job(**overrides: Any) -> JobDetail:
 def make_candidate(**overrides: Any) -> Candidate:
     values: dict[str, Any] = {
         "skills": SKILLS,
-        "level": "senior",
-        "workplace": "remote",
+        "levels": ["senior"],
+        "workplaces": ["remote"],
         "source": "profile",
     }
     return Candidate(**{**values, **overrides})
@@ -230,10 +230,10 @@ def test_the_cache_answers_the_same_user_job_and_profile_only() -> None:
             "matched_skills": [],
             "missing_skills": [],
             "job_level": "senior",
-            "wanted_level": "senior",
+            "wanted_levels": ["senior"],
             "level_match": "match",
             "job_workplace": "remote",
-            "wanted_workplace": "remote",
+            "wanted_workplaces": ["remote"],
             "workplace_match": "match",
             "not_stated": [],
             "skills_source": "profile",

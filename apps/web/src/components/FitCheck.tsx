@@ -16,8 +16,8 @@ const TOPIC_LABELS: Record<FitTopic, string> = {
 }
 
 // "salary, office days and years of experience"
-const listOf = (items: string[]) =>
-  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+const listOf = (items: string[], conjunction = 'and') =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${conjunction} ${items.at(-1)}`
 
 // A requirement with its sentence from the posting. Text only: React escapes it.
 function FindingItem ({ finding }: { finding: FitFinding }) {
@@ -46,8 +46,8 @@ function Result ({ result }: { result: FitCheckResult }) {
   const toCheck = result.findings.filter((f) => f.candidate === 'unknown')
   const gaps = result.findings.filter((f) => f.candidate === 'gap')
   const helps = result.findings.filter((f) => f.candidate === 'meets')
-  const levelGap = result.wanted_level && result.level_match !== 'match' && result.level_match !== 'unknown'
-  const workplaceGap = result.wanted_workplace && result.workplace_match === 'mismatch'
+  const levelGap = result.wanted_levels.length > 0 && result.level_match !== 'match' && result.level_match !== 'unknown'
+  const workplaceGap = result.wanted_workplaces.length > 0 && result.workplace_match === 'mismatch'
   const hasGaps = gaps.length > 0 || result.missing_skills.length > 0 || levelGap || workplaceGap
 
   return (
@@ -75,11 +75,11 @@ function Result ({ result }: { result: FitCheckResult }) {
           {result.missing_skills.length > 0 && (
             <p>Skills the job uses that your profile doesn't list: {listOf(result.missing_skills.map(technologyLabel))}.</p>
           )}
-          {levelGap && result.wanted_level && (
-            <p>The job is {levelLabel(result.job_level)}; you're looking for {levelLabel(result.wanted_level)}.</p>
+          {levelGap && (
+            <p>The job is {levelLabel(result.job_level)}; you're looking for {listOf(result.wanted_levels.map(levelLabel), 'or')}.</p>
           )}
-          {workplaceGap && result.wanted_workplace && (
-            <p>The job is {workplaceLabel(result.job_workplace)}; you want {workplaceLabel(result.wanted_workplace)}.</p>
+          {workplaceGap && (
+            <p>The job is {workplaceLabel(result.job_workplace)}; you want {listOf(result.wanted_workplaces.map(workplaceLabel), 'or')}.</p>
           )}
           {gaps.length > 0 && (
             <ul className={styles.findings}>

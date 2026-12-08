@@ -44,10 +44,11 @@ export interface FitCheckResult {
   matched_skills: string[]
   missing_skills: string[]
   job_level: Level
-  wanted_level: Level | null
+  // Every level and workplace the profile names; empty for any (or no profile)
+  wanted_levels: Level[]
   level_match: Match
   job_workplace: Workplace
-  wanted_workplace: Workplace | null
+  wanted_workplaces: Workplace[]
   workplace_match: Match
   not_stated: FitTopic[]
   skills_source: 'profile' | 'resume'

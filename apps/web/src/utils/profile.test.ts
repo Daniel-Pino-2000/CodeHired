@@ -18,8 +18,8 @@ const PROFILE: Profile = {
   bio: 'I build web apps.',
   skills: ['react', 'typescript'],
   yearsOfExperience: 4,
-  desiredLevel: 'mid',
-  desiredWorkplace: 'remote',
+  desiredLevels: ['mid'],
+  desiredWorkplaces: ['remote'],
   links: { github: 'https://github.com/ana', linkedin: null, portfolio: 'https://ana.dev' },
   resumeUrl: 'https://drive.google.com/file/d/abc/view',
   updatedAt: '2026-11-19T10:00:00Z'
@@ -31,8 +31,8 @@ const EMPTY: Profile = {
   bio: '',
   skills: [],
   yearsOfExperience: null,
-  desiredLevel: null,
-  desiredWorkplace: null,
+  desiredLevels: [],
+  desiredWorkplaces: [],
   links: { github: null, linkedin: null, portfolio: null },
   resumeUrl: null,
   updatedAt: null
@@ -52,19 +52,19 @@ describe('the profile form', () => {
       bio: 'I build web apps.',
       skills: ['react', 'typescript'],
       yearsOfExperience: 4,
-      desiredLevel: 'mid',
-      desiredWorkplace: 'remote',
+      desiredLevels: ['mid'],
+      desiredWorkplaces: ['remote'],
       links: { github: 'https://github.com/ana', linkedin: '', portfolio: 'https://ana.dev' },
       resumeUrl: 'https://drive.google.com/file/d/abc/view'
     })
   })
 
-  test('sends blank choices and years as null', () => {
+  test('sends blank years as null and no choices as empty lists', () => {
     const body = toRequestBody(toFormValues(EMPTY))
 
     assert.equal(body.yearsOfExperience, null)
-    assert.equal(body.desiredLevel, null)
-    assert.equal(body.desiredWorkplace, null)
+    assert.deepEqual(body.desiredLevels, [])
+    assert.deepEqual(body.desiredWorkplaces, [])
     assert.equal(body.headline, '')
   })
 
@@ -116,8 +116,14 @@ describe('findSkill', () => {
 describe('jobs for you', () => {
   test('searches by the skills, level and workplace the profile has', () => {
     assert.deepEqual(jobsForYouFilters(PROFILE), { technology: 'react,typescript', level: 'mid', workplace: 'remote' })
-    assert.deepEqual(jobsForYouFilters({ ...EMPTY, desiredWorkplace: 'hybrid' }), { workplace: 'hybrid' })
+    assert.deepEqual(jobsForYouFilters({ ...EMPTY, desiredWorkplaces: ['hybrid'] }), { workplace: 'hybrid' })
     assert.equal(jobsForYouPath(PROFILE), '/search?technology=react,typescript&level=mid&workplace=remote')
+  })
+
+  test('sends several levels and workplaces as comma-separated lists', () => {
+    const profile = { ...EMPTY, desiredLevels: ['intern', 'junior'], desiredWorkplaces: ['remote', 'hybrid'] } satisfies Profile
+    assert.deepEqual(jobsForYouFilters(profile), { level: 'intern,junior', workplace: 'remote,hybrid' })
+    assert.equal(jobsForYouPath(profile), '/search?level=intern,junior&workplace=remote,hybrid')
   })
 
   test('has nothing to go on without them', () => {

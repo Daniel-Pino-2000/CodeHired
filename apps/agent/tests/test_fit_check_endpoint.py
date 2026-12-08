@@ -20,7 +20,11 @@ from tests.conftest import API_URL, job_detail_json
 TOKEN = "user-session-token"
 JOB_ID = "5f0c6a9e-1b2c-4d3e-8f90-123456789abc"
 COOKIE = {"Cookie": f"{SESSION_COOKIE}={TOKEN}"}
-PROFILE = {"skills": ["python", "django"], "desiredLevel": "senior", "desiredWorkplace": "remote"}
+PROFILE = {
+    "skills": ["python", "django"],
+    "desiredLevels": ["senior"],
+    "desiredWorkplaces": ["remote"],
+}
 DESCRIPTION = "Build our APIs in Python. Must be authorized to work in the US without sponsorship."
 REPORT = json.dumps(
     {

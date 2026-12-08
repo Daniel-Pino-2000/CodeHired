@@ -30,8 +30,8 @@ const FULL = {
   bio: 'I build accessible web apps.',
   skills: ['React', 'typescript', 'react', 'node'],
   yearsOfExperience: 4,
-  desiredLevel: 'mid',
-  desiredWorkplace: 'remote',
+  desiredLevels: ['junior', 'intern', 'junior'],
+  desiredWorkplaces: ['remote', 'hybrid'],
   links: {
     github: 'https://github.com/ana',
     linkedin: 'https://www.linkedin.com/in/ana',
@@ -58,15 +58,15 @@ describe('/me/profile', () => {
       bio: '',
       skills: [],
       yearsOfExperience: null,
-      desiredLevel: null,
-      desiredWorkplace: null,
+      desiredLevels: [],
+      desiredWorkplaces: [],
       links: { github: null, linkedin: null, portfolio: null },
       resumeUrl: null,
       updatedAt: null
     })
   })
 
-  test('saves the whole profile, trimmed, with skills lowercased once each', async () => {
+  test('saves the whole profile, trimmed, with skills lowercased once each and levels in order', async () => {
     const cookie = await signUp()
 
     const res = await put(cookie, FULL)
@@ -78,6 +78,7 @@ describe('/me/profile', () => {
       ...FULL,
       headline: 'Frontend developer',
       skills: ['react', 'typescript', 'node'],
+      desiredLevels: ['intern', 'junior'],
       updatedAt: undefined
     })
     assert.deepEqual((await get(cookie)).body, profile)
@@ -96,7 +97,8 @@ describe('/me/profile', () => {
     assert.equal(profile.bio, '')
     assert.deepEqual(profile.skills, [])
     assert.equal(profile.yearsOfExperience, null)
-    assert.equal(profile.desiredLevel, null)
+    assert.deepEqual(profile.desiredLevels, [])
+    assert.deepEqual(profile.desiredWorkplaces, [])
     assert.deepEqual(profile.links, { github: null, linkedin: null, portfolio: null })
     assert.equal(profile.resumeUrl, null)
   })
@@ -112,8 +114,9 @@ describe('/me/profile', () => {
   for (const [name, body, field] of [
     ['a skill outside the technology list', { skills: ['react', 'cobol-on-rails'] }, 'skills'],
     ['more than 20 skills', { skills: Array.from({ length: 21 }, () => 'react') }, 'skills'],
-    ['an unknown level', { desiredLevel: 'principal' }, 'desiredLevel'],
-    ['an unknown workplace', { desiredWorkplace: 'moon' }, 'desiredWorkplace'],
+    ['an unknown level', { desiredLevels: ['junior', 'principal'] }, 'desiredLevels'],
+    ['an unknown workplace', { desiredWorkplaces: ['moon'] }, 'desiredWorkplaces'],
+    ['a single level instead of a list', { desiredLevels: 'junior' }, 'desiredLevels'],
     ['negative years of experience', { yearsOfExperience: -1 }, 'yearsOfExperience'],
     ['fractional years of experience', { yearsOfExperience: 2.5 }, 'yearsOfExperience'],
     ['a javascript: resume link', { resumeUrl: 'javascript:alert(1)' }, 'resumeUrl'],

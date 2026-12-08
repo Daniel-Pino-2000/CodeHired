@@ -177,8 +177,9 @@ export interface Profile {
   // Technology slugs (packages/shared/technologies.json), in the order the candidate listed them
   skills: string[]
   yearsOfExperience: number | null
-  desiredLevel: Level | null
-  desiredWorkplace: Workplace | null
+  // The levels and workplaces they'd take, in the order GET /jobs lists them; empty for any
+  desiredLevels: Level[]
+  desiredWorkplaces: Workplace[]
   links: ProfileLinks
   // A link to their resume (Google Drive, Dropbox, a personal site)
   resumeUrl: string | null

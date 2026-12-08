@@ -12,8 +12,8 @@ export const EMPTY_PROFILE: Profile = {
   bio: '',
   skills: [],
   yearsOfExperience: null,
-  desiredLevel: null,
-  desiredWorkplace: null,
+  desiredLevels: [],
+  desiredWorkplaces: [],
   links: { github: null, linkedin: null, portfolio: null },
   resumeUrl: null,
   updatedAt: null
@@ -26,8 +26,8 @@ function toProfile (row: Row): Profile {
     bio: String(row.bio),
     skills: JSON.parse(String(row.skills)) as string[],
     yearsOfExperience: row.years_experience === null ? null : Number(row.years_experience),
-    desiredLevel: nullableString(row.desired_level) as Level | null,
-    desiredWorkplace: nullableString(row.desired_workplace) as Workplace | null,
+    desiredLevels: JSON.parse(String(row.desired_levels)) as Level[],
+    desiredWorkplaces: JSON.parse(String(row.desired_workplaces)) as Workplace[],
     links: {
       github: nullableString(row.github_url),
       linkedin: nullableString(row.linkedin_url),
@@ -49,27 +49,27 @@ export class ProfileModel {
   static async save (userId: number, profile: ProfileInput): Promise<Profile> {
     const { rows } = await db.execute({
       sql: `
-        INSERT INTO profiles (user_id, headline, location, bio, skills, years_experience, desired_level,
-                              desired_workplace, github_url, linkedin_url, portfolio_url, resume_url)
+        INSERT INTO profiles (user_id, headline, location, bio, skills, years_experience, desired_levels,
+                              desired_workplaces, github_url, linkedin_url, portfolio_url, resume_url)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (user_id) DO UPDATE SET
-          headline          = excluded.headline,
-          location          = excluded.location,
-          bio               = excluded.bio,
-          skills            = excluded.skills,
-          years_experience  = excluded.years_experience,
-          desired_level     = excluded.desired_level,
-          desired_workplace = excluded.desired_workplace,
-          github_url        = excluded.github_url,
-          linkedin_url      = excluded.linkedin_url,
-          portfolio_url     = excluded.portfolio_url,
-          resume_url        = excluded.resume_url,
-          updated_at        = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+          headline           = excluded.headline,
+          location           = excluded.location,
+          bio                = excluded.bio,
+          skills             = excluded.skills,
+          years_experience   = excluded.years_experience,
+          desired_levels     = excluded.desired_levels,
+          desired_workplaces = excluded.desired_workplaces,
+          github_url         = excluded.github_url,
+          linkedin_url       = excluded.linkedin_url,
+          portfolio_url      = excluded.portfolio_url,
+          resume_url         = excluded.resume_url,
+          updated_at         = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
         RETURNING *
       `,
       args: [
         userId, profile.headline, profile.location, profile.bio, JSON.stringify(profile.skills),
-        profile.yearsOfExperience, profile.desiredLevel, profile.desiredWorkplace,
+        profile.yearsOfExperience, JSON.stringify(profile.desiredLevels), JSON.stringify(profile.desiredWorkplaces),
         profile.links.github, profile.links.linkedin, profile.links.portfolio, profile.resumeUrl
       ]
     })
