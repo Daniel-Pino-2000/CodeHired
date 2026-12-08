@@ -60,6 +60,18 @@ export default function SearchPage () {
     }, { replace: true })
   }
 
+  // A page past the end (an old link, or fewer jobs since) shows the last page instead of an empty
+  // list. Only once this page's results are in: `total` belongs to them then.
+  const pastLastPage = !loading && !error && currentPage > Math.max(totalPages, 1)
+  useEffect(() => {
+    if (!pastLastPage) return
+    setSearchParams((params) => {
+      if (totalPages > 1) params.set('page', String(totalPages))
+      else params.delete('page')
+      return params
+    }, { replace: true })
+  }, [pastLastPage, totalPages, setSearchParams])
+
   // Any change of filters or order starts again from the first page
   const handleFiltersChange = (changes: Partial<Record<FilterKey | 'sort', string | null>>) => updateParams({ ...changes, page: null })
   // With a value, removes just that one from a filter with several (the others stay)

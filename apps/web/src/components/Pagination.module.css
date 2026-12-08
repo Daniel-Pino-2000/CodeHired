@@ -15,6 +15,23 @@
   list-style: none;
 }
 
+.gap {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 24px;
+  padding-bottom: 8px;
+  color: var(--color-text-muted);
+}
+
+/* Only on small screens, in place of the page buttons */
+.status {
+  display: none;
+  margin: 0;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
 .button {
   min-width: 40px;
   height: 40px;
@@ -42,4 +59,18 @@
   background: var(--color-brand);
   border-color: var(--color-brand);
   color: var(--color-brand-contrast);
+}
+
+@media (max-width: 640px) {
+  .pagination {
+    flex-wrap: nowrap;
+  }
+
+  .pages {
+    display: none;
+  }
+
+  .status {
+    display: block;
+  }
 }
