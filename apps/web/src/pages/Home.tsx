@@ -8,6 +8,7 @@ import { useCompanies, useJobs, useRecommendations } from '../hooks/useJobs.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { useProfileStore } from '../store/profileStore.ts'
 import styles from './Home.module.css'
+import { PageMeta } from '../components/PageMeta.tsx'
 
 const POPULAR_TECHNOLOGIES = ['react', 'typescript', 'node', 'python', 'go', 'docker']
 const LATEST_JOBS_COUNT = 5
@@ -106,6 +107,10 @@ export default function HomePage () {
 
   return (
     <>
+      <PageMeta
+        title='CodeHired · Developer jobs'
+        description='Search programming jobs from company career pages and job boards, ranked by how well they fit your skills. Get alerts for new matches and track your applications.'
+      />
       <section className={styles.hero}>
         <div className='container'>
           <p className={styles.eyebrow}>Jobs for developers, by a developer</p>

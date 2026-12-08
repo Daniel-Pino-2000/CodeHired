@@ -14,6 +14,7 @@ import { updatedAgo } from '../utils/format.ts'
 import { saveLastSearch } from '../utils/lastSearch.ts'
 import styles from './Search.module.css'
 import { scrollToTop } from '../utils/scroll.ts'
+import { PageMeta } from '../components/PageMeta.tsx'
 
 // All search state lives in the URL, so results can be shared, bookmarked and survive a reload
 export default function SearchPage () {
@@ -91,7 +92,12 @@ export default function SearchPage () {
 
   return (
     <section className={`container ${styles.page}`}>
-      <title>{filters.text ? `"${filters.text}" jobs · CodeHired` : 'Search jobs · CodeHired'}</title>
+      <PageMeta
+        title={filters.text ? `"${filters.text}" jobs · CodeHired` : 'Search jobs · CodeHired'}
+        description={filters.text
+          ? `${filters.text} jobs from company career pages and job boards. Filter by technology, level, remote or US state, salary and posting date.`
+          : 'Search programming jobs by keyword, technology, level, remote or US state, salary and posting date, from company career pages and job boards.'}
+      />
 
       <header className={styles.header}>
         <h1>Find your next role</h1>

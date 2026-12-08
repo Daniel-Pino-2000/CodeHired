@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The public pages that don't change with the data. Job and company pages are reached through
+     the search and the links on these pages. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://codehired.vercel.app/</loc>
+    <changefreq>daily</changefreq>
+  </url>
+  <url>
+    <loc>https://codehired.vercel.app/search</loc>
+    <changefreq>hourly</changefreq>
+  </url>
+  <url>
+    <loc>https://codehired.vercel.app/sources</loc>
+    <changefreq>weekly</changefreq>
+  </url>
+</urlset>

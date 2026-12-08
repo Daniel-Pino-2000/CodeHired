@@ -9,6 +9,7 @@ import { BackToJobs } from '../components/BackToJobs.tsx'
 import NotFoundPage from './NotFound.tsx'
 import styles from './Company.module.css'
 import { scrollToTop } from '../utils/scroll.ts'
+import { PageMeta } from '../components/PageMeta.tsx'
 
 const ATS_NAMES: Record<string, string> = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', smartrecruiters: 'SmartRecruiters', workable: 'Workable' }
 
@@ -46,7 +47,12 @@ export default function CompanyPage () {
 
       {company && (
         <>
-          <title>{`Jobs at ${company.name} · CodeHired`}</title>
+          <PageMeta
+            title={`Jobs at ${company.name} · CodeHired`}
+            description={company.openJobs === 0
+              ? `${company.name} has no open programming jobs on CodeHired right now.`
+              : `${company.openJobs} open programming ${company.openJobs === 1 ? 'job' : 'jobs'} at ${company.name}, with salaries, tech stacks and a link to apply at the source.`}
+          />
           <header className={styles.header}>
             <CompanyAvatar name={company.name} logoUrl={company.logoUrl} size='lg' />
             <div className={styles.heading}>

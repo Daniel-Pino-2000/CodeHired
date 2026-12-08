@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "og-image": "node scripts/og-image.mjs"
   },
   "dependencies": {
     "@codehired/shared": "workspace:*",

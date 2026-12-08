@@ -4,6 +4,7 @@ import { useAuthForm } from '../hooks/useAuthForm.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { NAME_MAX, PASSWORD_MAX, PASSWORD_MIN, safeNext, validateRegister } from '../utils/auth.ts'
 import styles from './Auth.module.css'
+import { PageMeta } from '../components/PageMeta.tsx'
 
 export default function RegisterPage () {
   const user = useAuthStore((state) => state.user)
@@ -23,7 +24,7 @@ export default function RegisterPage () {
 
   return (
     <section className={`container ${styles.page}`}>
-      <title>Create an account · CodeHired</title>
+      <PageMeta title='Create an account · CodeHired' description='Create a free CodeHired account to save jobs, get job alerts, see jobs ranked by fit and track your applications.' />
 
       <div className={styles.card}>
         <h1>Create an account</h1>

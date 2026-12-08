@@ -130,6 +130,10 @@ Do **not** set these; the defaults are right on Vercel:
 
 Previews and production share the one Turso database (a second database would need its own migrations and ingestion). So a preview deployment shows real jobs and real accounts. A pull request that adds a migration can fail on its preview until it merges and the migration runs; that's expected.
 
+### The site's address in the web app
+
+Link previews (Open Graph and Twitter cards), `robots.txt` and `sitemap.xml` name the site as `https://codehired.vercel.app`: in [`apps/web/index.html`](../apps/web/index.html), [`apps/web/public/robots.txt`](../apps/web/public/robots.txt) and [`apps/web/public/sitemap.xml`](../apps/web/public/sitemap.xml). If Vercel gave the project another address, or you add a domain, change it in those three files. Check a preview at [opengraph.xyz](https://www.opengraph.xyz/) after deploying.
+
 ## 4. Check the deployment
 
 Open, with your address:

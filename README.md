@@ -170,6 +170,7 @@ This starts both apps:
 | `pnpm dev:agent` | Run the job-search agent (FastAPI on <http://localhost:8000>, needs [uv](https://docs.astral.sh/uv/)) |
 | `pnpm test:agent` | Agent checks: pytest (no model calls) |
 | `uv run --project apps/agent codehired-mcp` | Serve the job tools over MCP (stdio) for Claude Desktop or Claude Code ([Job tools over MCP](#job-tools-over-mcp)) |
+| `pnpm --filter @codehired/web og-image` | Redraw the link preview image (`apps/web/public/og-image.png`) from `apps/web/scripts/og-image.html` (needs `pnpm test:e2e:install`) |
 | `pnpm build` | Production build of both apps |
 | `pnpm lint` / `pnpm typecheck` | Static checks |
 | `pnpm test` | API tests (node:test + Supertest, in-memory database) |

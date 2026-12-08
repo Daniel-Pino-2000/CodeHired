@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- The social preview card (public/og-image.png, 1200×630). Edit, then run `pnpm --filter @codehired/web og-image`. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <style>
+      * { margin: 0; box-sizing: border-box; }
+      body {
+        width: 1200px;
+        height: 630px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 72px 80px;
+        background: radial-gradient(circle at 85% 15%, #1f1d45 0, #0b0e17 55%);
+        color: #e6e9f2;
+        font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+      }
+      .brand { display: flex; align-items: center; gap: 20px; font-size: 40px; font-weight: 700; }
+      .brand svg { width: 72px; height: 72px; }
+      h1 { max-width: 1000px; font-size: 76px; line-height: 1.08; font-weight: 800; letter-spacing: -0.02em; }
+      h1 span { color: #8b85ff; }
+      .tags { display: flex; gap: 14px; padding: 0; }
+      .tags li {
+        list-style: none;
+        padding: 10px 22px;
+        border: 2px solid #232b3e;
+        border-radius: 999px;
+        color: #9aa3b8;
+        font-size: 26px;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#4f46e5" />
+        <path d="M12.5 10 7 16l5.5 6M19.5 10 25 16l-5.5 6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      CodeHired
+    </div>
+    <h1>Programming jobs from <span>across the web</span>, in one search.</h1>
+    <ul class="tags">
+      <li>Remote &amp; US</li>
+      <li>Ranked by fit</li>
+      <li>Job alerts</li>
+      <li>Track applications</li>
+    </ul>
+  </body>
+</html>

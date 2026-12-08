@@ -1,6 +1,7 @@
 import { useSources } from '../hooks/useJobs.ts'
 import { updatedAgo } from '../utils/format.ts'
 import styles from './Sources.module.css'
+import { PageMeta } from '../components/PageMeta.tsx'
 
 // Credits every data source as its terms ask: by name, with a plain followed link to the source
 // and to the terms CodeHired follows. No third-party logos.
@@ -9,7 +10,10 @@ export default function SourcesPage () {
 
   return (
     <section className={`container ${styles.page}`}>
-      <title>Data sources · CodeHired</title>
+      <PageMeta
+        title='Data sources · CodeHired'
+        description='Where CodeHired finds its jobs: company career boards and job board APIs, with their terms and when each was last refreshed.'
+      />
 
       <header className={styles.header}>
         <h1>Where the jobs come from</h1>
