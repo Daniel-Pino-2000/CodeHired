@@ -13,6 +13,7 @@ from codehired_agent.providers.base import (
     Message,
     ProviderError,
     ProviderRateLimited,
+    ProviderUnavailable,
     ToolCall,
     ToolSpec,
 )
@@ -133,6 +134,30 @@ async def test_rate_limit_is_its_own_error(llm: respx.MockRouter) -> None:
     with pytest.raises(ProviderRateLimited) as error:
         await OpenAICompatProvider(BASE_URL, "m").complete([], [])
     assert error.value.retry_after == 7
+
+
+async def test_a_5xx_or_a_timeout_is_unavailable_and_keeps_the_rate_limit_headers(
+    llm: respx.MockRouter,
+) -> None:
+    headers = {
+        "Retry-After": "3",
+        "x-ratelimit-remaining-requests": "998",
+        "x-ratelimit-remaining-tokens": "0",
+        "x-request-id": "req_1",
+    }
+    llm.post("chat/completions").respond(503, headers=headers)
+    with pytest.raises(ProviderUnavailable) as error:
+        await OpenAICompatProvider(BASE_URL, "m").complete([], [])
+    assert not isinstance(error.value, ProviderRateLimited)
+    assert error.value.retry_after == 3
+    assert error.value.rate_limits == {
+        "x-ratelimit-remaining-requests": "998",
+        "x-ratelimit-remaining-tokens": "0",
+    }
+
+    llm.post("chat/completions").mock(side_effect=httpx.ReadTimeout("slow"))
+    with pytest.raises(ProviderUnavailable, match="too long"):
+        await OpenAICompatProvider(BASE_URL, "m").complete([], [])
 
 
 @pytest.mark.parametrize(

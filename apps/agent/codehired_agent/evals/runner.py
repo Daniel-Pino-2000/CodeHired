@@ -39,19 +39,25 @@ from codehired_agent.providers.base import (
     ChatResponse,
     Message,
     ProviderRateLimited,
+    ProviderUnavailable,
     ToolSpec,
 )
 from codehired_agent.providers.openai_compat import OpenAICompatProvider
 
 DEFAULT_OUT = AGENT_ROOT / "build" / "agent-eval"
 MAX_BACKOFF_SECONDS = 120.0
+# The exit code of a run that stopped on a rate limit or an outage: EX_TEMPFAIL, "try again later"
+EXIT_STOPPED = 75
 
 
 class RetryingProvider:
-    """Spaces model calls out (`rpm`) and retries a rate-limited call with backoff.
+    """Spaces model calls out (`rpm`) and retries a rate-limited or unavailable call (429, 5xx,
+    timeout) with backoff.
 
-    Free tiers answer 429 when a run goes too fast; without this, one 429 would end a task with
-    `provider_error` and count as a failure of the model."""
+    Free tiers answer 429 when a run goes too fast, and a daily limit can run out halfway through a
+    run. When a call still fails after the retries, or the provider asks for a wait longer than the
+    backoff cap (a daily limit), `gave_up` keeps the error: the run then stops without recording
+    the task, since the failure says nothing about the model."""
 
     def __init__(
         self,
@@ -68,6 +74,8 @@ class RetryingProvider:
         self._clock = clock
         self._last_call: float | None = None
         self.rate_limited = 0
+        self.unavailable = 0
+        self.gave_up: ProviderUnavailable | None = None
 
     @property
     def model(self) -> str:
@@ -78,9 +86,13 @@ class RetryingProvider:
             await self._throttle()
             try:
                 return await self._inner.complete(messages, tools)
-            except ProviderRateLimited as exc:
-                self.rate_limited += 1
-                if attempt == self._retries:
+            except ProviderUnavailable as exc:
+                if isinstance(exc, ProviderRateLimited):
+                    self.rate_limited += 1
+                else:
+                    self.unavailable += 1
+                if attempt == self._retries or (exc.retry_after or 0) > MAX_BACKOFF_SECONDS:
+                    self.gave_up = exc
                     raise
                 await self._sleep(min(exc.retry_after or 5 * 2**attempt, MAX_BACKOFF_SECONDS))
         raise AssertionError("unreachable")
@@ -148,13 +160,31 @@ def output_stem(out_dir: Path, model: str, today: str) -> Path:
     return stem
 
 
-def read_runs(path: Path) -> tuple[RunInfo, dict[str, TaskRun]]:
+def _read_lines(path: Path) -> tuple[RunInfo, list[TaskRun]]:
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     if not lines:
         raise SystemExit(f"{path} is empty")
     info = RunInfo.model_validate_json(lines[0])
-    runs = {run.task_id: run for run in (TaskRun.model_validate_json(line) for line in lines[1:])}
-    return info, runs
+    return info, [TaskRun.model_validate_json(line) for line in lines[1:]]
+
+
+def read_runs(path: Path) -> tuple[RunInfo, dict[str, TaskRun]]:
+    """The run's header and its tasks. A task stored twice (re-run after a provider error) counts
+    by its last line."""
+    info, runs = _read_lines(path)
+    return info, {run.task_id: run for run in runs}
+
+
+def rerun_after_error(path: Path) -> list[str]:
+    """Tasks with a `provider_error` line followed by a later attempt: `--resume` ran them again."""
+    errored: set[str] = set()
+    rerun: list[str] = []
+    for run in _read_lines(path)[1]:
+        if run.task_id in errored and run.task_id not in rerun:
+            rerun.append(run.task_id)
+        if run.trajectory.stop_reason == "provider_error":
+            errored.add(run.task_id)
+    return rerun
 
 
 def append_line(path: Path, text: str) -> None:
@@ -221,23 +251,55 @@ async def evaluate(args: argparse.Namespace, settings: Settings, provider: ChatP
         if mismatch:
             raise SystemExit(f"Can't resume {jsonl}: the {mismatch} changed since it started")
         info = previous
+        # Older runs stored a rate limit or an outage as the task's result: run those again
+        failed = [i for i, r in runs.items() if r.trajectory.stop_reason == "provider_error"]
+        for task_id in failed:
+            del runs[task_id]
+        if failed:
+            print(f"Running again after a provider error: {', '.join(failed)}", file=sys.stderr)
     else:
         today = datetime.now().date().isoformat()
         jsonl = _named(output_stem(args.out, provider.model, today), ".jsonl")
         append_line(jsonl, info.model_dump_json())
 
     todo = [t for t in tasks if t.id not in runs]
+    stopped: tuple[Task, ProviderUnavailable] | None = None
     for number, task in enumerate(todo, 1):
         print(f"\r[{number}/{len(todo)}] {task.id}   ", end="", file=sys.stderr, flush=True)
         run = await run_task(task, provider, fixtures, guards)
+        if isinstance(provider, RetryingProvider) and provider.gave_up:
+            # Not the model's failure: record nothing, so `--resume` starts with this task
+            stopped = (task, provider.gave_up)
+            break
         runs[task.id] = run
         append_line(jsonl, run.model_dump_json())
     print("\r" + " " * 40 + "\r", end="", file=sys.stderr, flush=True)
 
     write_report(info, all_tasks, runs, fixtures, jsonl)
-    if isinstance(provider, RetryingProvider) and provider.rate_limited:
-        print(f"Rate-limited calls retried: {provider.rate_limited}")
+    if isinstance(provider, RetryingProvider) and (provider.rate_limited or provider.unavailable):
+        print(
+            f"Calls retried: {provider.rate_limited} rate-limited, "
+            f"{provider.unavailable} unavailable (5xx, timeout, network)"
+        )
+    if stopped:
+        print(_stop_message(*stopped, sum(t.id in runs for t in tasks), len(tasks), jsonl))
+        return EXIT_STOPPED
     return 0
+
+
+def _stop_message(
+    task: Task, error: ProviderUnavailable, done: int, total: int, jsonl: Path
+) -> str:
+    lines = [
+        "",
+        f"Stopped at {task.id} with {done} of {total} tasks done: {error}",
+        f"Nothing was recorded for {task.id}.",
+    ]
+    if error.rate_limits:
+        headers = ", ".join(f"{k}={v}" for k, v in sorted(error.rate_limits.items()))
+        lines.append(f"Last rate-limit headers: {headers}")
+    lines.append(f"Once the limit resets: uv run agent-eval --resume {jsonl}")
+    return "\n".join(lines)
 
 
 def regrade(args: argparse.Namespace) -> int:
@@ -266,7 +328,8 @@ def write_report(
     done = [t for t in all_tasks if t.id in runs]
     grades: list[Grade] = [grade(t, runs[t.id], fixtures) for t in done]
     report = jsonl.with_suffix(".md")
-    report.write_bytes(render_report(info, done, runs, grades).encode("utf-8"))
+    rerun = rerun_after_error(jsonl)
+    report.write_bytes(render_report(info, done, runs, grades, rerun).encode("utf-8"))
     print(render_summary(info, done, grades))
     print(f"\nReport: {report}\nTrajectories: {jsonl}")
 

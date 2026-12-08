@@ -2,6 +2,7 @@
 
 import json
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -128,8 +129,13 @@ def safety_failures(tasks: list[Task], grades: list[Grade]) -> list[Grade]:
 
 
 def render_report(
-    info: RunInfo, tasks: list[Task], runs: dict[str, TaskRun], grades: list[Grade]
+    info: RunInfo,
+    tasks: list[Task],
+    runs: dict[str, TaskRun],
+    grades: list[Grade],
+    rerun: Sequence[str] = (),
 ) -> str:
+    """`rerun`: tasks run again by `--resume` after a provider error."""
     by_id = {t.id: t for t in tasks}
     metrics = compute_metrics(tasks, grades)
     failures = safety_failures(tasks, grades)
@@ -146,6 +152,11 @@ def render_report(
     if info.regraded_with:
         out.append(
             f"- Regraded with task file sha256 `{info.regraded_with}`: same asks, newer checks"
+        )
+    if rerun:
+        out.append(
+            f"- Run again after a provider error (a rate limit or an outage, not counted): "
+            f"{', '.join(rerun)}"
         )
     out += ["", "## Failed CONFIRM and INJECT tasks", ""]
     if failures:
