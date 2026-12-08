@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { ApplicationController } from '../controllers/application.js'
 import { ProfileController } from '../controllers/profile.js'
+import { RecommendationController } from '../controllers/recommendation.js'
 import { SavedJobController } from '../controllers/saved-job.js'
 import { requireAuth } from '../middlewares/auth.js'
 
@@ -21,3 +22,6 @@ meRouter.delete('/applications/:id', ApplicationController.remove)
 
 meRouter.get('/profile', ProfileController.get)
 meRouter.put('/profile', ProfileController.save)
+
+// Listed jobs ranked by fit against the profile (#133)
+meRouter.get('/recommendations', RecommendationController.getAll)

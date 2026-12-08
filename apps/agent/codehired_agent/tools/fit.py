@@ -20,8 +20,12 @@ Three parts, each worth 0 to 1, combined with these weights:
 A part with nothing to compare is left out and the others are re-weighted: a job with no
 technology tags, no desired level (resume only, or any level) or no desired workplace. When no
 part can be compared the score is null and the reason says why.
+
+The API ranks every job with a TypeScript port of this rule (apps/api/src/utils/fit.ts). Both are
+tested against packages/shared/fit-vectors.json: change the rule in both and add a case there.
 """
 
+import math
 from collections.abc import Sequence
 from typing import Literal
 
@@ -142,7 +146,8 @@ def score(job: Job, candidate: Candidate) -> FitResult:
 
     value: int | None = None
     if parts:
-        value = round(100 * sum(w * v for w, v in parts) / sum(w for w, _ in parts))
+        # Halves round up, as in the API's port (Python's round() would round them to even)
+        value = math.floor(100 * sum(w * v for w, v in parts) / sum(w for w, _ in parts) + 0.5)
         if steps is not None and steps >= 2:
             value = min(value, LEVEL_MISMATCH_CAP)
             reasons.append("the level gap caps the score")

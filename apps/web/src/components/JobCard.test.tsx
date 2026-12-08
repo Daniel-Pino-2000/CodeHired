@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import type { Application, Job } from '@codehired/shared/api'
+import type { Application, Job, RecommendedJob } from '@codehired/shared/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import { useApplicationsStore } from '../store/applicationsStore.ts'
 import { applicationsByJob } from '../utils/applications.ts'
@@ -48,5 +48,32 @@ describe('JobCard application tag', () => {
     track('saved')
     renderCard()
     expect(screen.queryByText('Saved')).toBeNull()
+  })
+})
+
+describe('JobCard fit score', () => {
+  const recommended = {
+    ...job,
+    technologies: ['node', 'go'],
+    fit: {
+      score: 62,
+      matchedSkills: ['node'],
+      missingSkills: ['go'],
+      levelMatch: 'close',
+      workplaceMatch: 'match',
+      reason: '62/100: 1 of 2 technologies match; the job is senior, they want mid.'
+    }
+  } as unknown as RecommendedJob
+
+  test('a recommended job shows its score, why, and the missing skills', () => {
+    render(<MemoryRouter><JobCard job={recommended} /></MemoryRouter>)
+    expect(screen.getByText('62').textContent).toBe('62/100 fit')
+    expect(screen.getByText('Why this score:').parentElement?.textContent).toBe('Why this score: Uses Node.js · one level off · your workplace')
+    expect(screen.getByText('Missing:').parentElement?.textContent).toBe('Missing: Go')
+  })
+
+  test('a plain job shows no score', () => {
+    renderCard()
+    expect(screen.queryByText(/Why this score/)).toBeNull()
   })
 })

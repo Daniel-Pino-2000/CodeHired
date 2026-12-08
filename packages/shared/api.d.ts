@@ -162,6 +162,33 @@ export interface Paginated<T> {
   offset: number
 }
 
+// How a job compares to what the profile wants: 'unknown' when the profile names none (any)
+export type FitMatch = 'match' | 'close' | 'mismatch' | 'unknown'
+
+// A job's fit score against the signed-in user's profile, by the agent's fixed rule (no model):
+// skills 70, level 20, workplace 10, capped at 50 when the level is two or more steps away
+export interface JobFit {
+  // 0-100, or null when there is nothing to compare
+  score: number | null
+  // The job's technologies the profile lists, and the ones it doesn't
+  matchedSkills: string[]
+  missingSkills: string[]
+  levelMatch: FitMatch
+  workplaceMatch: FitMatch
+  // "70/100: 2 of 3 technologies match; the job is mid, they want junior."
+  reason: string
+}
+
+export interface RecommendedJob extends Job {
+  fit: JobFit
+}
+
+// GET /me/recommendations: listed jobs that use any of the profile's skills, best fit first.
+// `needsSkills` is true (and the list empty) while the profile has no skills to rank by.
+export interface RecommendationsResponse extends Paginated<RecommendedJob> {
+  needsSkills: boolean
+}
+
 // GET /me/saved-jobs and GET /me/applications: the whole list
 export interface ListResponse<T> {
   data: T[]

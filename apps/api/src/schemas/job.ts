@@ -71,6 +71,9 @@ export const jobFiltersSchema = z.object({
   offset: z.coerce.number().int().min(0).default(0)
 })
 
+// Query string for GET /me/recommendations: the same filters, always ranked by fit
+export const recommendationFiltersSchema = jobFiltersSchema.omit({ sort: true })
+
 // Fields every job has, wherever it comes from. Kept without refinements so it can be extended.
 export const jobFieldsSchema = z.object({
   title: z.string().trim().min(3).max(120),
