@@ -64,9 +64,10 @@ Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](http
 - **Limits are per organization**, not per key. The published table is the Developer plan's base
   limits: for `gpt-oss-120b`, 30 requests a minute, 1,000 a day, 8K tokens a minute and 200K
   tokens a day (the models page shows higher per-minute numbers for the same plan). **The free
-  plan's numbers are not on the page:** read them at `console.groq.com/settings/limits`, or from the
-  `x-ratelimit-limit-requests` (per day) and `x-ratelimit-limit-tokens` (per minute) headers that
-  every response carries. Record them here once measured.
+  plan, measured 2026-12-08** from the `x-ratelimit-limit-requests` (per day) and
+  `x-ratelimit-limit-tokens` (per minute) headers of one call: 1,000 requests a day and 8,000
+  tokens a minute for `gpt-oss-120b`, the same as the Developer table. The daily token cap is not
+  in the headers; a spent one shows as a 429 with a long `retry-after`.
 - **Tokens, not requests, are the budget.** A chat request is about 9,000 to 10,000 tokens (the
   system prompt and tool schemas alone are about 2,700 per call), so 200K tokens a day is about
   20 chats, and one evaluation run (30 tasks, about 270K tokens) spans two days. At 8K tokens a
@@ -78,9 +79,10 @@ Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](http
 - **Reasoning:** `gpt-oss` returns its reasoning in a separate `reasoning` field. The provider
   reads only `content` and `tool_calls`, so reasoning is neither shown nor sent back.
   `reasoning_effort` (`low`, `medium`, `high`) is not sent: Groq's default is used.
-- **Not accepted** (400 if present): `logprobs`, `logit_bias`, `top_logprobs` and `messages[].name`.
-  The provider sends `name` on tool-result messages, so check the first real tool round trip
-  before a full run (#94).
+- **Not accepted** (400 if present, per the docs): `logprobs`, `logit_bias` and `top_logprobs`.
+  The docs list `messages[].name` too, but Groq accepts `name` on tool-result messages: the
+  first real tool round trip (TOOL-01, tools v11, 2026-12-08) passed, so the provider needs no
+  change.
 - **Data:** Groq keeps no inference inputs or outputs by default, except logs of up to 30 days
   when investigating abuse or reliability; Zero Data Retention can be switched on in Data Controls.
   Prompts here hold job postings and the user's skills, never cookies or keys.
