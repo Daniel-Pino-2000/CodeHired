@@ -1,2 +1,12 @@
 User-agent: *
 Allow: /
+# Pages for signed-in users and the alert email's unsubscribe link: nothing to index
+Disallow: /account
+Disallow: /saved
+Disallow: /applications
+Disallow: /profile
+Disallow: /recommendations
+Disallow: /unsubscribe
+Disallow: /api/
+
+Sitemap: https://codehired.vercel.app/sitemap.xml

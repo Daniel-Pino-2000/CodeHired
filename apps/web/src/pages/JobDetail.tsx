@@ -24,6 +24,8 @@ import { SourceCredit } from '../components/SourceCredit.tsx'
 import { BackToJobs } from '../components/BackToJobs.tsx'
 import NotFoundPage from './NotFound.tsx'
 import styles from './JobDetail.module.css'
+import { PageMeta } from '../components/PageMeta.tsx'
+import { jobDescription } from '../utils/meta.ts'
 
 interface ExternalLinkProps {
   href: string
@@ -83,7 +85,7 @@ function JobDetail ({ job }: { job: JobDetailData }) {
 
   return (
     <>
-      <title>{`${job.title} at ${job.company} · CodeHired`}</title>
+      <PageMeta title={`${job.title} at ${job.company} · CodeHired`} description={jobDescription(job)} />
 
       <header className={styles.header}>
         <CompanyAvatar name={job.company} logoUrl={job.companyProfile?.logoUrl} size='lg' />

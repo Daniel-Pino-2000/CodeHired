@@ -4,6 +4,7 @@ import { useAuthForm } from '../hooks/useAuthForm.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { safeNext, validateLogin } from '../utils/auth.ts'
 import styles from './Auth.module.css'
+import { PageMeta } from '../components/PageMeta.tsx'
 
 export default function LoginPage () {
   const user = useAuthStore((state) => state.user)
@@ -24,7 +25,7 @@ export default function LoginPage () {
 
   return (
     <section className={`container ${styles.page}`}>
-      <title>Sign in · CodeHired</title>
+      <PageMeta title='Sign in · CodeHired' description='Sign in to CodeHired to save jobs, get job alerts, see jobs ranked by fit and track your applications.' />
 
       <div className={styles.card}>
         <h1>Sign in</h1>
