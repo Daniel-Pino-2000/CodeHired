@@ -11,8 +11,10 @@ import { useProfileStore } from './store/profileStore.ts'
 // Each page is its own chunk, so a visit downloads only the pages it opens. Layout wraps them in
 // Suspense while a chunk loads.
 const HomePage = lazy(() => import('./pages/Home.tsx'))
-const SearchPage = lazy(() => import('./pages/Search.tsx'))
-const JobDetailPage = lazy(() => import('./pages/JobDetail.tsx'))
+const loadSearchPage = () => import('./pages/Search.tsx')
+const loadJobDetailPage = () => import('./pages/JobDetail.tsx')
+const SearchPage = lazy(loadSearchPage)
+const JobDetailPage = lazy(loadJobDetailPage)
 const CompanyPage = lazy(() => import('./pages/Company.tsx'))
 const SourcesPage = lazy(() => import('./pages/Sources.tsx'))
 const LoginPage = lazy(() => import('./pages/Login.tsx'))
@@ -35,6 +37,21 @@ export default function App () {
 
   // Back and Forward return to where you were on the page; a new page starts at the top
   useScrollRestoration()
+
+  // Search and Job detail are the main flow: fetch their chunks once the browser is idle, so the first
+  // click on a search or a job doesn't wait for code. Safari has no requestIdleCallback.
+  useEffect(() => {
+    const preload = () => {
+      loadSearchPage()
+      loadJobDetailPage()
+    }
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(preload, { timeout: 3000 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const timer = setTimeout(preload, 1000)
+    return () => clearTimeout(timer)
+  }, [])
 
   // Restores the session on page load: the cookie survives a refresh, the store doesn't
   useEffect(() => {
