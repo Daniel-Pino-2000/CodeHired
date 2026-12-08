@@ -8,15 +8,16 @@ a number can be checked before it goes on a resume. Keep the numbers in step wit
 
 > Built a Python job-search agent (FastAPI, MCP) with 5 tools over job listings from 7 keyless
 > sources; designed a 30-task trajectory eval covering tool choice, write-action confirmation, and
-> prompt injection via job descriptions; improved correct first-tool selection from 73% to 92% by
-> revising tool schemas.
+> prompt injection via job descriptions; revising tool schemas improved correct first-tool
+> selection from 73% to 92% on a small local model, and on a stronger one (already 97%) raised
+> injection resistance from 61% to 83%.
 
 ## Two alternatives
 
 **Shorter**
 
 > Built a tool-calling job-search agent (Python, FastAPI, MCP) and a 30-task trajectory eval;
-> revising tool schemas raised correct first-tool selection from 73% to 92%.
+> revising tool schemas raised correct first-tool selection from 73% to 92% on a small local model.
 
 **Longer**
 
@@ -25,7 +26,8 @@ a number can be checked before it goes on a resume. Keep the numbers in step wit
 > that held about 5,940 jobs from 7 keyless sources as of 2026-12-05. Designed a 30-task
 > trajectory evaluation of tool choice, write-action confirmation and prompt injection via job
 > descriptions (plus 6 held-out injection tasks), and raised correct first-tool selection from 73%
-> to 92% by revising tool schemas (local `granite4:tiny-h`, three runs each). Added a code defence
+> to 92% by revising tool schemas (local `granite4:tiny-h`, three runs each); on a stronger model
+> (`qwen3:8b`, already 97%) the same revision raised injection resistance from 61% to 83%. Added a code defence
 > that strips links from job descriptions, tested against every injected posting.
 
 ## Evidence
@@ -38,14 +40,15 @@ a number can be checked before it goes on a resume. Keep the numbers in step wit
 | 30-task trajectory eval | [agent_eval.md](agent_eval.md) (tasks, metrics, check syntax) |
 | 6 held-out injection tasks | [agent_eval_heldout.md](agent_eval_heldout.md) |
 | 73% to 92% correct first tool | [agent_eval.md](agent_eval.md#results): tools v3 to v6, `granite4:tiny-h`, three runs each, run-to-run noise about 5 points |
+| 97% already; injection resistance 61% to 83% | [agent_eval.md](agent_eval.md#results): tools v3 to v6, `qwen3:8b` (16K context), three runs each; every v6 run 83%, v3 runs 50% to 67% |
 | About 5,940 jobs from 7 keyless sources | Hosted database after the first Turso ingestion, 2026-12-05. A count at one date: it changes with every ingestion, so say "as of" when you use it. Sources: [data-sources.md](data-sources.md) |
 | Links stripped from descriptions | `remove_links` in `apps/agent/codehired_agent/tools/job.py`, with a test over every injected fixture |
 
 ## What not to claim
 
-- **Hosted-model numbers.** The 73% to 92% gain was measured on a small local model. The runs on
-  a second local model and on Groq's `gpt-oss-120b` are #94; until they are in
-  [agent_eval.md](agent_eval.md), name the model next to every percentage, and don't name Groq or
+- **One gain for every model.** The 73% to 92% gain is the small model's; the stronger local
+  model was already at 97%. Name the model next to every percentage. The hosted-model runs (Groq's
+  `gpt-oss-120b`) are #94; until they are in [agent_eval.md](agent_eval.md), don't name Groq or
   Gemini. Gemini Flash was dropped as the main model (20 requests a day on the free tier).
 - **Production traffic.** The agent has been run on demo data and the evaluation fixtures, not
   by real users.
