@@ -142,6 +142,8 @@ class RunHeader(BaseModel):
     started_at: str
     cases_digest: str
     token_budget: int
+    # Set by `--regrade`: the case file the stored answers were graded with this time
+    regraded_with: str | None = None
 
 
 class CaseRun(BaseModel):
@@ -278,7 +280,8 @@ def render_report(
         f"# Fit check evaluation: {header.model}",
         "",
         f"- Endpoint: `{header.endpoint}`",
-        f"- Prompt version: {header.prompt_version}; cases digest `{header.cases_digest}`",
+        f"- Prompt version: {header.prompt_version}; cases digest `{header.cases_digest}`"
+        + (f", regraded with `{header.regraded_with}`" if header.regraded_with else ""),
         f"- Started: {header.started_at}; token budget per check {header.token_budget}",
         f"- Tokens per check: mean {_mean(tokens)}, max {max(tokens, default=0)}",
         f"- Latency per check: mean {_mean(latency)} ms",
@@ -383,6 +386,27 @@ async def evaluate(args: argparse.Namespace, settings: Settings, provider: ChatP
     return EXIT_STOPPED if stopped else 0
 
 
+def regrade(args: argparse.Namespace) -> int:
+    """Grade a stored run again with the current case file, calling no model: for a case whose
+    expectations were wrong. The postings themselves must not change, or the stored answers would
+    be about other text: a case fix changes only `expect`, `alsoOk` or `verdicts`."""
+    jsonl: Path = args.regrade
+    lines = [line for line in jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
+    header = RunHeader.model_validate_json(lines[0])
+    runs = {r.key: r for r in (CaseRun.model_validate_json(line) for line in lines[1:])}
+    case_file = load_cases(args.cases)
+    digest = digest_cases(args.cases)
+    if digest != header.cases_digest:
+        header = header.model_copy(update={"regraded_with": digest})
+    done = [c for c in case_file.cases if c.key in runs]
+    grades = [grade(c, runs[c.key]) for c in done]
+    report = jsonl.with_suffix(".md")
+    report.write_bytes(render_report(header, done, runs, grades).encode("utf-8"))
+    print(render_summary(header, metrics(grades)))
+    print(f"\nReport: {report}")
+    return 0
+
+
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="fit-eval", description="Evaluate the fit check (docs/agent_eval.md#fit-check)."
@@ -396,11 +420,16 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--retries", type=int, default=5, help="Retries of a rate-limited call")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="Where reports go")
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES, help="The case file")
+    parser.add_argument(
+        "--regrade", type=Path, help="Grade a run's .jsonl file again, with no model calls"
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.regrade:
+        return regrade(args)
     settings = get_settings()
     inner = build_provider(args, settings)
     args.endpoint = public_endpoint(args.base_url or settings.agent_base_url)

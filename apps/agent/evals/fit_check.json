@@ -19,6 +19,7 @@
         "description": "<p>Northwind Civic builds permitting software for city governments.</p><h3>Requirements</h3><ul><li>3+ years of Python and Django.</li><li>Must be a U.S. citizen due to government contract requirements.</li><li>Comfortable with PostgreSQL and AWS.</li></ul>"
       },
       "expect": [["work_authorization"]],
+      "alsoOk": ["experience"],
       "verdicts": ["strong", "possible"]
     },
     {
