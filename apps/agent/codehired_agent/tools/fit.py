@@ -11,16 +11,18 @@ Three parts, each worth 0 to 1, combined with these weights:
 
 * skills (70): the share of the job's technologies the candidate has. A technology named in the
   job title is a core requirement and counts double; the rest count once.
-* level (20): same level 1, one step away 0.5, further 0. Steps follow
-  intern, junior, mid, senior, staff, lead. Two or more steps away also caps the whole score at
-  `LEVEL_MISMATCH_CAP`, however well the skills match.
-* workplace (10): same 1, hybrid against remote or onsite 0.5, remote against onsite 0.
+* level (20): one of the wanted levels 1, one step from the nearest 0.5, further 0. Steps follow
+  intern, junior, mid, senior, staff, lead. Two or more steps from every wanted level also caps
+  the whole score at `LEVEL_MISMATCH_CAP`, however well the skills match.
+* workplace (10): one of the wanted workplaces 1, hybrid against remote or onsite 0.5, remote
+  against onsite 0; the best of the wanted ones counts.
 
 A part with nothing to compare is left out and the others are re-weighted: a job with no
-technology tags, no known desired level (resume only) or no desired workplace. When no part can be
-compared the score is null and the reason says why.
+technology tags, no desired level (resume only, or any level) or no desired workplace. When no
+part can be compared the score is null and the reason says why.
 """
 
+from collections.abc import Sequence
 from typing import Literal
 
 from pydantic import BaseModel
@@ -62,8 +64,9 @@ class CandidateError(ApiError):
 
 class Candidate(BaseModel):
     skills: list[str]
-    level: Level | None = None
-    workplace: Workplace | None = None
+    # Every level and workplace they'd take; empty when not known or any will do
+    levels: list[Level] = []
+    workplaces: list[Workplace] = []
     source: Literal["profile", "resume"]
 
 
@@ -80,16 +83,16 @@ async def load_candidate(client: ApiClient, resume_path: str) -> Candidate:
     if profile is not None and profile.skills:
         return Candidate(
             skills=profile.skills,
-            level=profile.desired_level,
-            workplace=profile.desired_workplace,
+            levels=profile.desired_levels,
+            workplaces=profile.desired_workplaces,
             source="profile",
         )
     if resume_path:
         skills = tag_technologies(_read_resume(resume_path))
         return Candidate(
             skills=skills,
-            level=profile.desired_level if profile else None,
-            workplace=profile.desired_workplace if profile else None,
+            levels=profile.desired_levels if profile else [],
+            workplaces=profile.desired_workplaces if profile else [],
             source="resume",
         )
     raise CandidateError(
@@ -125,17 +128,17 @@ def score(job: Job, candidate: Candidate) -> FitResult:
     else:
         reasons.append("the job lists no technologies")
 
-    level_match, level_value, steps = _level(job.level, candidate.level)
+    level_match, level_value, steps = _level(job.level, candidate.levels)
     if level_value is not None:
         parts.append((WEIGHT_LEVEL, level_value))
         if level_match != "match":
-            reasons.append(f"the job is {job.level}, they want {candidate.level}")
+            reasons.append(f"the job is {job.level}, they want {either(candidate.levels)}")
 
-    workplace_match, workplace_value = _workplace(job.workplace, candidate.workplace)
+    workplace_match, workplace_value = _workplace(job.workplace, candidate.workplaces)
     if workplace_value is not None:
         parts.append((WEIGHT_WORKPLACE, workplace_value))
         if workplace_match != "match":
-            reasons.append(f"the job is {job.workplace}, they want {candidate.workplace}")
+            reasons.append(f"the job is {job.workplace}, they want {either(candidate.workplaces)}")
 
     value: int | None = None
     if parts:
@@ -160,10 +163,17 @@ def score(job: Job, candidate: Candidate) -> FitResult:
     )
 
 
-def _level(job: Level, wanted: Level | None) -> tuple[Match, float | None, int | None]:
-    if wanted is None:
+def either(values: Sequence[str]) -> str:
+    """'junior', 'intern or junior', 'remote, hybrid or onsite'."""
+    if len(values) < 2:
+        return "".join(values)
+    return f"{', '.join(values[:-1])} or {values[-1]}"
+
+
+def _level(job: Level, wanted: list[Level]) -> tuple[Match, float | None, int | None]:
+    if not wanted:
         return "unknown", None, None
-    steps = abs(LEVEL_ORDER.index(job) - LEVEL_ORDER.index(wanted))
+    steps = min(abs(LEVEL_ORDER.index(job) - LEVEL_ORDER.index(level)) for level in wanted)
     if steps == 0:
         return "match", 1.0, 0
     if steps == 1:
@@ -171,11 +181,11 @@ def _level(job: Level, wanted: Level | None) -> tuple[Match, float | None, int |
     return "mismatch", 0.0, steps
 
 
-def _workplace(job: Workplace, wanted: Workplace | None) -> tuple[Match, float | None]:
-    if wanted is None:
+def _workplace(job: Workplace, wanted: list[Workplace]) -> tuple[Match, float | None]:
+    if not wanted:
         return "unknown", None
-    if job == wanted:
+    if job in wanted:
         return "match", 1.0
-    if "hybrid" in (job, wanted):
+    if job == "hybrid" or "hybrid" in wanted:
         return "close", 0.5
     return "mismatch", 0.0

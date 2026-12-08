@@ -37,7 +37,7 @@ from codehired_agent.providers.base import (
     Message,
     Usage,
 )
-from codehired_agent.tools.fit import Candidate, FitResult, Match, score
+from codehired_agent.tools.fit import Candidate, FitResult, Match, either, score
 from codehired_agent.tools.job import MAX_DESCRIPTION_CHARS, format_job, untrusted_text
 
 Verdict = Literal["strong", "possible", "stretch", "not_a_fit"]
@@ -138,10 +138,10 @@ class FitCheck(BaseModel):
     matched_skills: list[str]
     missing_skills: list[str]
     job_level: Level
-    wanted_level: Level | None
+    wanted_levels: list[Level]
     level_match: Match
     job_workplace: Workplace
-    wanted_workplace: Workplace | None
+    wanted_workplaces: list[Workplace]
     workplace_match: Match
     # What the description doesn't mention
     not_stated: list[Topic]
@@ -256,7 +256,7 @@ def build_check(
 
     mismatch = None
     if fit.workplace_match == "mismatch":
-        mismatch = f"the job is {job.workplace}, you want {candidate.workplace}."
+        mismatch = f"the job is {job.workplace}, you want {either(candidate.workplaces)}."
     verdict, reasons = decide(fit.score, report.verdict, findings, mismatch)
     return FitCheck(
         job_id=job.id,
@@ -268,10 +268,10 @@ def build_check(
         matched_skills=fit.matched_skills,
         missing_skills=fit.missing_skills,
         job_level=job.level,
-        wanted_level=candidate.level,
+        wanted_levels=candidate.levels,
         level_match=fit.level_match,
         job_workplace=job.workplace,
-        wanted_workplace=candidate.workplace,
+        wanted_workplaces=candidate.workplaces,
         workplace_match=fit.workplace_match,
         not_stated=not_stated,
         skills_source=fit.skills_source,
@@ -393,8 +393,8 @@ def _request_text(job: JobDetail, candidate: Candidate, fit: FitResult) -> str:
         [
             "The candidate:",
             f"- Skills: {skills}",
-            f"- Wants level: {candidate.level or 'not set'}",
-            f"- Wants workplace: {candidate.workplace or 'not set'}",
+            f"- Wants level: {either(candidate.levels) or 'not set'}",
+            f"- Wants workplace: {either(candidate.workplaces) or 'not set'}",
             "",
             f"The fit score, by fixed rules: {fit.reason}",
             f"Job technologies the candidate has: {', '.join(fit.matched_skills) or 'none'}",

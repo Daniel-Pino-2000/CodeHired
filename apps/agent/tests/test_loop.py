@@ -32,7 +32,7 @@ def mock_jobs_api(api: respx.MockRouter) -> None:
         api.get(f"/jobs/{job_id}").respond(json=job_detail_json(id=job_id))
     api.get("/jobs/missing").respond(404, json={"error": "Not found"})
     api.get("/me/profile").respond(
-        json={"skills": ["python", "django"], "desiredLevel": None, "desiredWorkplace": None}
+        json={"skills": ["python", "django"], "desiredLevels": [], "desiredWorkplaces": []}
     )
 
 

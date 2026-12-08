@@ -44,10 +44,10 @@ const RESULT: FitCheckResult = {
   matched_skills: ['python', 'postgresql'],
   missing_skills: ['kafka'],
   job_level: 'senior',
-  wanted_level: 'mid',
+  wanted_levels: ['junior', 'mid'],
   level_match: 'close',
   job_workplace: 'onsite',
-  wanted_workplace: 'remote',
+  wanted_workplaces: ['remote'],
   workplace_match: 'mismatch',
   not_stated: ['salary'],
   skills_source: 'profile',
@@ -91,7 +91,7 @@ describe('FitCheck', () => {
     const gaps = screen.getByRole('heading', { name: 'Your gaps' }).parentElement!
     expect(gaps).toHaveTextContent('On-site five days a week')
     expect(gaps).toHaveTextContent("Skills the job uses that your profile doesn't list: Kafka.")
-    expect(gaps).toHaveTextContent("The job is Senior; you're looking for Mid-level.")
+    expect(gaps).toHaveTextContent("The job is Senior; you're looking for Junior or Mid-level.")
     expect(gaps).toHaveTextContent('The job is On-site; you want Remote.')
 
     const helps = screen.getByRole('heading', { name: 'What helps you' }).parentElement!

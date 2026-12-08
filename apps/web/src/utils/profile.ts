@@ -30,8 +30,8 @@ export interface ProfileFormValues extends Record<LinkField, string> {
   bio: string
   skills: string[]
   yearsOfExperience: string
-  desiredLevel: Level | ''
-  desiredWorkplace: Workplace | ''
+  desiredLevels: Level[]
+  desiredWorkplaces: Workplace[]
   resumeUrl: string
 }
 
@@ -45,8 +45,8 @@ export interface ProfileBody {
   bio: string
   skills: string[]
   yearsOfExperience: number | null
-  desiredLevel: Level | null
-  desiredWorkplace: Workplace | null
+  desiredLevels: Level[]
+  desiredWorkplaces: Workplace[]
   links: Record<keyof ProfileLinks, string>
   resumeUrl: string
 }
@@ -58,8 +58,8 @@ export function toFormValues (profile: Partial<Profile> | null | undefined): Pro
     bio: profile?.bio ?? '',
     skills: profile?.skills ?? [],
     yearsOfExperience: profile?.yearsOfExperience == null ? '' : String(profile.yearsOfExperience),
-    desiredLevel: profile?.desiredLevel ?? '',
-    desiredWorkplace: profile?.desiredWorkplace ?? '',
+    desiredLevels: profile?.desiredLevels ?? [],
+    desiredWorkplaces: profile?.desiredWorkplaces ?? [],
     'links.github': profile?.links?.github ?? '',
     'links.linkedin': profile?.links?.linkedin ?? '',
     'links.portfolio': profile?.links?.portfolio ?? '',
@@ -77,8 +77,8 @@ export function toRequestBody (values: ProfileFormValues): ProfileBody {
     bio: values.bio.trim(),
     skills: values.skills,
     yearsOfExperience: years === '' ? null : Number(years),
-    desiredLevel: values.desiredLevel || null,
-    desiredWorkplace: values.desiredWorkplace || null,
+    desiredLevels: values.desiredLevels,
+    desiredWorkplaces: values.desiredWorkplaces,
     links: {
       github: values['links.github'].trim(),
       linkedin: values['links.linkedin'].trim(),
@@ -135,26 +135,26 @@ export function findSkill (text: string, labels: Record<string, string>) {
 
 // GET /jobs filters "Jobs for you" picks jobs by
 export interface JobsForYouFilters {
-  // Slugs separated by commas: jobs that use any of them
+  // Values separated by commas: jobs that match any of them
   technology?: string
-  level?: Level
-  workplace?: Workplace
+  level?: string
+  workplace?: string
 }
 
-type ProfilePicks = Pick<Profile, 'skills' | 'desiredLevel' | 'desiredWorkplace'>
+type ProfilePicks = Pick<Profile, 'skills' | 'desiredLevels' | 'desiredWorkplaces'>
 
-// GET /jobs filters for "Jobs for you": jobs that use any of the profile's skills, at its level
-// and workplace. Null when the profile has none of the three: there is nothing to go on.
+// GET /jobs filters for "Jobs for you": jobs that use any of the profile's skills, at any of its
+// levels and workplaces. Null when the profile has none of the three: there is nothing to go on.
 export function jobsForYouFilters (profile: ProfilePicks | null | undefined): JobsForYouFilters | null {
   if (!profile) return null
   const filters: JobsForYouFilters = {}
   if (profile.skills?.length) filters.technology = profile.skills.join(',')
-  if (profile.desiredLevel) filters.level = profile.desiredLevel
-  if (profile.desiredWorkplace) filters.workplace = profile.desiredWorkplace
+  if (profile.desiredLevels?.length) filters.level = profile.desiredLevels.join(',')
+  if (profile.desiredWorkplaces?.length) filters.workplace = profile.desiredWorkplaces.join(',')
   return Object.keys(filters).length > 0 ? filters : null
 }
 
-// The search page with those filters: `/search?technology=react,node&level=mid`. The commas are
+// The search page with those filters: `/search?technology=react,node&level=intern,junior`. The commas are
 // kept as they are, so the link reads well when shared.
 export function jobsForYouPath (profile: ProfilePicks | null | undefined) {
   const filters = jobsForYouFilters(profile)

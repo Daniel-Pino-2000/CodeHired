@@ -68,8 +68,9 @@ class Profile(ApiModel):
     """GET /me/profile. `skills` are technology slugs, the same ones jobs are tagged with."""
 
     skills: list[str] = []
-    desired_level: Level | None = None
-    desired_workplace: Workplace | None = None
+    # Every level and workplace they'd take; empty means any
+    desired_levels: list[Level] = []
+    desired_workplaces: list[Workplace] = []
 
 
 class Application(ApiModel):

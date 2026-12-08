@@ -28,6 +28,13 @@ const skills = z.array(z.string().trim().toLowerCase())
   .refine((slugs) => slugs.every((slug) => TECHNOLOGY_SLUGS.has(slug)), 'Pick skills from the list')
   .default([])
 
+// Several values from a fixed list, kept in the list's order without repeats, so a profile reads
+// and compares the same however it was sent. null or a value left out means none.
+const enumList = <T extends string>(values: readonly [T, ...T[]]) => z.preprocess(
+  (value) => value ?? [],
+  z.array(z.enum(values)).transform((picked) => values.filter((value) => picked.includes(value)))
+)
+
 // PUT /me/profile: the whole profile. A field left out is cleared, like one sent blank.
 export const profileSchema = z.object({
   headline: optionalText(120),
@@ -35,8 +42,8 @@ export const profileSchema = z.object({
   bio: z.string().trim().max(2000).default(''),
   skills,
   yearsOfExperience: z.preprocess(emptyToNull, z.coerce.number().int().min(0).max(60).nullable().default(null)),
-  desiredLevel: z.preprocess(emptyToNull, z.enum(LEVELS).nullable().default(null)),
-  desiredWorkplace: z.preprocess(emptyToNull, z.enum(WORKPLACES).nullable().default(null)),
+  desiredLevels: enumList(LEVELS),
+  desiredWorkplaces: enumList(WORKPLACES),
   links: z.object({
     github: link(/^(www\.)?github\.com$/, 'GitHub'),
     linkedin: link(/^([a-z]{2,3}\.)?linkedin\.com$/, 'LinkedIn'),

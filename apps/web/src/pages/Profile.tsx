@@ -27,28 +27,36 @@ import styles from './Profile.module.css'
 
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase()
 
-type FieldChange = (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => void
+type FieldChange = (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void
 
-interface SelectFieldProps {
+interface CheckboxGroupProps<T extends string> {
   label: string
-  name: ProfileField
-  value: string
-  options: Option[]
-  anyLabel: string
-  onChange: FieldChange
+  options: Option<T>[]
+  value: T[]
+  hint: string
+  onChange: (value: T[]) => void
 }
 
-// A labelled <select> whose first option means "not set"
-function SelectField ({ label, name, value, options, anyLabel, onChange }: SelectFieldProps) {
-  const id = useId()
+// A labelled group of checkboxes; none checked means any. The picked values stay in the options'
+// order, the same order the API keeps them in.
+function CheckboxGroup<T extends string> ({ label, options, value, hint, onChange }: CheckboxGroupProps<T>) {
+  const hintId = useId()
+  const toggle = (option: T, checked: boolean) => {
+    onChange(options.map((item) => item.value).filter((item) => (item === option ? checked : value.includes(item))))
+  }
   return (
-    <div className={fieldStyles.field}>
-      <label htmlFor={id} className={fieldStyles.label}>{label}</label>
-      <select id={id} name={name} className='select' value={value} onChange={onChange}>
-        <option value=''>{anyLabel}</option>
-        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
-    </div>
+    <fieldset className={`${fieldStyles.field} ${styles.choices}`} aria-describedby={hintId}>
+      <legend className={fieldStyles.label}>{label}</legend>
+      <div className={styles.choiceList}>
+        {options.map((option) => (
+          <label key={option.value} className={styles.choice}>
+            <input type='checkbox' checked={value.includes(option.value)} onChange={(event) => toggle(option.value, event.target.checked)} />
+            {option.label}
+          </label>
+        ))}
+      </div>
+      <p id={hintId} className={fieldStyles.hint}>{hint}</p>
+    </fieldset>
   )
 }
 
@@ -66,7 +74,7 @@ function ProfilePreview ({ name, values, errors }: { name: string, values: Profi
     resumeUrl: errors.resumeUrl ? null : draft.resumeUrl
   })
   const facts = [draft.location, experienceLabel(years)].filter(Boolean)
-  const lookingFor = [draft.desiredLevel && levelLabel(draft.desiredLevel), draft.desiredWorkplace && workplaceLabel(draft.desiredWorkplace)].filter(Boolean)
+  const lookingFor = [...draft.desiredLevels.map(levelLabel), ...draft.desiredWorkplaces.map(workplaceLabel)]
   const isEmpty = !draft.headline && facts.length === 0 && !draft.bio && draft.skills.length === 0 && lookingFor.length === 0 && links.length === 0
 
   return (
@@ -196,10 +204,20 @@ function ProfileForm ({ profile, name }: { profile: Profile, name: string }) {
 
         <fieldset className={styles.section}>
           <legend>What you're looking for</legend>
-          <div className={styles.grid}>
-            <SelectField label='Level' name='desiredLevel' value={values.desiredLevel} options={LEVELS} anyLabel='Any level' onChange={handleChange} />
-            <SelectField label='Workplace' name='desiredWorkplace' value={values.desiredWorkplace} options={WORKPLACES} anyLabel='Any workplace' onChange={handleChange} />
-          </div>
+          <CheckboxGroup
+            label='Level'
+            options={LEVELS}
+            value={values.desiredLevels}
+            onChange={(levels) => setValue('desiredLevels', levels)}
+            hint='Pick every level you would take. None picked means any level.'
+          />
+          <CheckboxGroup
+            label='Workplace'
+            options={WORKPLACES}
+            value={values.desiredWorkplaces}
+            onChange={(workplaces) => setValue('desiredWorkplaces', workplaces)}
+            hint='None picked means any workplace.'
+          />
         </fieldset>
 
         <fieldset className={styles.section}>

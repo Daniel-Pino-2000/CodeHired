@@ -26,8 +26,8 @@ def job(**overrides: Any) -> Job:
 def candidate(**overrides: Any) -> Candidate:
     values: dict[str, Any] = {
         "skills": ["python", "django", "postgresql", "docker"],
-        "level": "senior",
-        "workplace": "remote",
+        "levels": ["senior"],
+        "workplaces": ["remote"],
         "source": "profile",
     }
     return Candidate(**{**values, **overrides})
@@ -58,8 +58,8 @@ def test_same_input_same_score() -> None:
 
 def test_core_technology_in_the_title_counts_double() -> None:
     posting = job(title="Python Engineer", technologies=["python", "aws"])
-    with_python = score(posting, candidate(skills=["python"], level=None, workplace=None))
-    with_aws = score(posting, candidate(skills=["aws"], level=None, workplace=None))
+    with_python = score(posting, candidate(skills=["python"], levels=[], workplaces=[]))
+    with_aws = score(posting, candidate(skills=["aws"], levels=[], workplaces=[]))
     assert (with_python.score, with_aws.score) == (67, 33)
 
 
@@ -76,6 +76,24 @@ def test_one_step_is_close_and_hybrid_is_close() -> None:
     assert (result.level_match, result.workplace_match) == ("close", "close")
 
 
+def test_any_wanted_level_or_workplace_counts() -> None:
+    wants = candidate(levels=["intern", "junior"], workplaces=["remote", "hybrid"])
+    assert score(job(level="junior", workplace="hybrid"), wants).level_match == "match"
+    assert score(job(level="junior", workplace="hybrid"), wants).workplace_match == "match"
+    nearest = score(job(level="mid", workplace="onsite"), wants)
+    assert (nearest.level_match, nearest.workplace_match) == ("close", "close")
+    assert "they want junior" not in nearest.reason
+    assert "they want intern or junior" in nearest.reason
+    assert "they want remote or hybrid" in nearest.reason
+
+
+def test_level_far_from_every_wanted_one_caps_the_score() -> None:
+    wants = candidate(skills=["python"], levels=["intern", "junior"])
+    result = score(job(level="senior", technologies=["python"]), wants)
+    assert result.level_match == "mismatch"
+    assert result.score == LEVEL_MISMATCH_CAP
+
+
 def test_job_without_technologies_scores_on_level_and_workplace() -> None:
     result = score(job(technologies=[]), candidate())
     assert result.score == 100
@@ -84,7 +102,7 @@ def test_job_without_technologies_scores_on_level_and_workplace() -> None:
 
 
 def test_nothing_to_compare_gives_no_score() -> None:
-    result = score(job(technologies=[]), candidate(level=None, workplace=None))
+    result = score(job(technologies=[]), candidate(levels=[], workplaces=[]))
     assert result.score is None
     assert "unavailable" in result.reason
 
@@ -103,7 +121,11 @@ async def test_resume_file_is_the_fallback(api: respx.MockRouter, client: ApiCli
 async def test_profile_skills_win_over_the_resume(api: respx.MockRouter) -> None:
     api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json())
     api.get("/me/profile").respond(
-        json={"skills": ["aws", "kafka"], "desiredLevel": "senior", "desiredWorkplace": "onsite"}
+        json={
+            "skills": ["aws", "kafka"],
+            "desiredLevels": ["senior"],
+            "desiredWorkplaces": ["onsite"],
+        }
     )
 
     result = await score_fit(ApiClient(API_URL, session_token="t"), JOB_ID, str(RESUME))
@@ -115,7 +137,7 @@ async def test_profile_skills_win_over_the_resume(api: respx.MockRouter) -> None
 
 async def test_empty_profile_falls_back_to_the_resume(api: respx.MockRouter) -> None:
     api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json())
-    api.get("/me/profile").respond(json={"skills": [], "desiredLevel": "mid"})
+    api.get("/me/profile").respond(json={"skills": [], "desiredLevels": ["mid"]})
 
     result = await score_fit(ApiClient(API_URL, session_token="t"), JOB_ID, str(RESUME))
 

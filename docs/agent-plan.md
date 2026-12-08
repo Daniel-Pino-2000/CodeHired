@@ -25,7 +25,7 @@ The agent needs nothing new from the API: every dependency the issues list is me
 | Needed for | Issue | What the agent gets from it |
 | --- | --- | --- |
 | `search_jobs`, `get_job` (#52) | #8, #9, #7 | `GET /jobs` with typed filters (`technology`, `level`, `workplace`, `postedWithin`, `state`, `minSalary`, `hasSalary`, `source`, `company`, `sort`); `GET /jobs/:id` with `descriptionHtml` already sanitized |
-| `score_fit` (#53) | #31, #15 | Jobs tagged with technology slugs from `packages/shared/technologies.json`; `GET /me/profile` with `skills` (slugs from the same dictionary), `desiredLevel`, `desiredWorkplace` |
+| `score_fit` (#53) | #31, #15 | Jobs tagged with technology slugs from `packages/shared/technologies.json`; `GET /me/profile` with `skills` (slugs from the same dictionary), `desiredLevels`, `desiredWorkplaces` |
 | Write tools (#54) | #10, #14 | Session JWT in the `codehired_session` cookie; `GET/POST /me/applications`, with `409` when the job is already tracked |
 | "6 job sources" | #26–#30, #36 | Greenhouse, Lever, Ashby, SmartRecruiters, Adzuna, USAJobs, JSearch, Jooble and remote boards |
 
