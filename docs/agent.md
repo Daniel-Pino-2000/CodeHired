@@ -69,8 +69,8 @@ Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](http
   system prompt and tool schemas alone are about 2,700 per call), so 200K tokens a day is about
   20 chats, and one evaluation run (30 tasks, about 270K tokens) spans two days. At 8K tokens a
   minute, run the evaluation with `--rpm 2`. A 429 carries `retry-after`, which the evaluation
-  runner honours; when the daily budget runs out mid-run the runner should stop and resume the
-  next day (#126).
+  runner honours; when the daily budget runs out mid-run the runner stops without recording the
+  task, and `--resume` continues the next day (see `docs/agent_eval.md`).
 - **Tool calling:** `gpt-oss-120b` supports tools but not parallel tool calls, so it scores three
   jobs in three steps where a model with parallel calls uses one. The loop handles both.
 - **Reasoning:** `gpt-oss` returns its reasoning in a separate `reasoning` field. The provider

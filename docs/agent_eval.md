@@ -41,8 +41,20 @@ Each run prints one summary table and writes two files to `apps/agent/build/agen
 - the same name with `.jsonl`: one line per finished task with its full trajectory. `--resume` reads
   it, skips the finished tasks and finishes the run, so a rate limit halfway costs nothing.
 
-A 429 from the model is retried with backoff (`Retry-After` when the provider sends one), and
-`--rpm` spaces the calls out. `AGENT_API_KEY` is sent only to `AGENT_BASE_URL`, never to an endpoint
+A 429, a 500/502/503/504, a timeout or a network error is retried with backoff (`--retries`,
+`Retry-After` when the provider sends one), and `--rpm` spaces the calls out.
+
+When the daily limit runs out (or the provider stays down) the run stops instead of recording a
+failure the model didn't cause: a call that still fails after the retries, or a 429 asking to wait
+more than two minutes, ends the run. The task it was on is not written to the `.jsonl`, the console
+says how far the run got and prints the last `x-ratelimit-*` headers (Groq sends them: requests
+left today, tokens left this minute, and when each resets; a spent daily token budget shows as a
+429 with a long `retry-after` while those still have room), the report covers the finished tasks,
+and `agent-eval` exits with code 75. Run the printed `--resume` command once the limit resets
+and it continues with that task. Files from before this change may hold tasks stored as
+`provider_error`: `--resume` runs those again, and the report lists them.
+
+`AGENT_API_KEY` is sent only to `AGENT_BASE_URL`, never to an endpoint
 given with `--base-url`. `--resume` refuses a file whose model, tool version, prompt version, tasks
 or fixtures differ from the current ones, so a resumed run never mixes configurations. The runner uses the same loop, MCP server, tools, prompt and guards as
 `POST /agent/chat`; only the CodeHired API is replaced.

@@ -64,10 +64,24 @@ class ProviderError(Exception):
     secrets)."""
 
 
-class ProviderRateLimited(ProviderError):
-    def __init__(self, message: str, retry_after: float | None = None) -> None:
+class ProviderUnavailable(ProviderError):
+    """A failure that says nothing about the model and may pass if the same call is sent again:
+    a 5xx, a timeout, a network error. `rate_limits` holds the response's `x-ratelimit-*` headers
+    (Groq sends them), which say which limit ran out."""
+
+    def __init__(
+        self,
+        message: str,
+        retry_after: float | None = None,
+        rate_limits: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+        self.rate_limits = rate_limits or {}
+
+
+class ProviderRateLimited(ProviderUnavailable):
+    """A 429."""
 
 
 class ChatProvider(Protocol):

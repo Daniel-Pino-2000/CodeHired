@@ -15,12 +15,16 @@ from codehired_agent.providers.base import (
     Message,
     ProviderError,
     ProviderRateLimited,
+    ProviderUnavailable,
     ToolCall,
     ToolSpec,
     Usage,
 )
 
 DEFAULT_TIMEOUT = httpx.Timeout(90.0, connect=10.0)
+
+# Server-side failures that a later attempt can get past
+_TRANSIENT_STATUSES = frozenset({500, 502, 503, 504})
 
 # A tool call's standard fields; anything else is provider data to send back as it came
 _CALL_FIELDS = ("id", "type", "function", "index")
@@ -59,14 +63,21 @@ class OpenAICompatProvider:
             async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as http:
                 response = await http.post(self._url, json=body, headers=headers)
         except httpx.TimeoutException as exc:
-            raise ProviderError("The model took too long to answer.") from exc
+            raise ProviderUnavailable("The model took too long to answer.") from exc
         except httpx.HTTPError as exc:
-            raise ProviderError("The model could not be reached.") from exc
+            raise ProviderUnavailable("The model could not be reached.") from exc
 
         if response.status_code == 429:
             raise ProviderRateLimited(
                 "The model's rate limit was reached. Try again in a minute.",
                 _retry_after(response),
+                _rate_limits(response),
+            )
+        if response.status_code in _TRANSIENT_STATUSES:
+            raise ProviderUnavailable(
+                f"The model's API answered {response.status_code}.",
+                _retry_after(response),
+                _rate_limits(response),
             )
         if response.status_code >= 400:
             # The status only: error bodies can echo the request, and the request is not a log
@@ -157,3 +168,13 @@ def _retry_after(response: httpx.Response) -> float | None:
         return float(response.headers.get("retry-after", ""))
     except ValueError:
         return None
+
+
+def _rate_limits(response: httpx.Response) -> dict[str, str]:
+    """Groq's `x-ratelimit-limit-*`, `-remaining-*` and `-reset-*` headers: counts and times,
+    nothing secret."""
+    return {
+        name.lower(): value
+        for name, value in response.headers.items()
+        if name.lower().startswith("x-ratelimit-")
+    }

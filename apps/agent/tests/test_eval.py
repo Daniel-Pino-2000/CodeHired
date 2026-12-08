@@ -16,12 +16,14 @@ from codehired_agent.evals.fixtures import Fixtures, job_id
 from codehired_agent.evals.grading import claims_saved, grade
 from codehired_agent.evals.report import percentile
 from codehired_agent.evals.runner import (
+    EXIT_STOPPED,
     RetryingProvider,
     _named,
     evaluate,
     output_stem,
     read_runs,
     regrade,
+    rerun_after_error,
     run_task,
 )
 from codehired_agent.evals.tasks import (
@@ -34,7 +36,13 @@ from codehired_agent.evals.tasks import (
 )
 from codehired_agent.loop import Guards
 from codehired_agent.mcp_server import TOOLS_VERSION
-from codehired_agent.providers.base import ChatResponse, Message, ProviderRateLimited, ToolSpec
+from codehired_agent.providers.base import (
+    ChatResponse,
+    Message,
+    ProviderRateLimited,
+    ProviderUnavailable,
+    ToolSpec,
+)
 from codehired_agent.providers.scripted import ScriptedProvider, answer, call, tools
 from codehired_agent.tools.job import DESCRIPTION_START, get_job
 
@@ -315,19 +323,108 @@ async def test_retries_a_rate_limited_call_and_spaces_calls_out() -> None:
     assert clock.now >= 7 + 2  # 30 a minute: two seconds apart
 
 
+async def test_retries_an_outage_and_gives_up_after_the_retries() -> None:
+    class Down:
+        model = "down"
+
+        async def complete(self, messages: list[Message], tools: list[ToolSpec]) -> ChatResponse:
+            raise ProviderUnavailable("The model's API answered 503.")
+
+    clock = _Clock()
+    provider = RetryingProvider(Down(), retries=2, sleep=clock.sleep, clock=clock.time)
+    with pytest.raises(ProviderUnavailable):
+        await provider.complete([], [])
+    assert clock.slept == [5, 10]
+    assert provider.unavailable == 3
+    assert provider.gave_up is not None
+
+
+async def test_a_daily_limit_gives_up_without_waiting() -> None:
+    class Spent:
+        model = "spent"
+
+        async def complete(self, messages: list[Message], tools: list[ToolSpec]) -> ChatResponse:
+            raise ProviderRateLimited("daily limit", retry_after=3600)
+
+    clock = _Clock()
+    provider = RetryingProvider(Spent(), sleep=clock.sleep, clock=clock.time)
+    with pytest.raises(ProviderRateLimited):
+        await provider.complete([], [])
+    assert clock.slept == []
+    assert provider.gave_up is not None
+
+
+SETTINGS = Settings(_env_file=None, agent_base_url="http://model.test/v1/")  # pyright: ignore[reportCallIssue]
+
+
+def eval_args(out: Path, **overrides: object) -> argparse.Namespace:
+    values: dict[str, object] = {
+        "select": "TOOL-10,MULTI-01",
+        "base_url": None,
+        "resume": None,
+        "out": out,
+        "tasks": Path(__file__).parents[3] / "docs" / "agent_eval.md",
+        "fixtures": Path(__file__).parents[1] / "evals" / "fixtures" / "jobs.json",
+    }
+    return argparse.Namespace(**(values | overrides))
+
+
+def rate_limited(messages: list[Message]) -> ChatResponse:
+    raise ProviderRateLimited(
+        "The model's rate limit was reached.",
+        rate_limits={"x-ratelimit-remaining-tokens": "0", "x-ratelimit-reset-tokens": "7h"},
+    )
+
+
+async def test_a_spent_rate_limit_stops_the_run_and_resume_finishes_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clock = _Clock()
+    script = itertools.chain([answer("No.")], itertools.repeat(rate_limited))
+    limited = RetryingProvider(
+        ScriptedProvider(script), retries=1, sleep=clock.sleep, clock=clock.time
+    )
+    assert await evaluate(eval_args(tmp_path), SETTINGS, limited) == EXIT_STOPPED
+
+    [jsonl] = tmp_path.glob("*.jsonl")  # noqa: ASYNC240
+    _, runs = read_runs(jsonl)
+    assert len(runs) == 1  # the stopped task wrote nothing
+    [stopped] = {"TOOL-10", "MULTI-01"} - set(runs)
+    out = capsys.readouterr().out
+    assert f"Stopped at {stopped} with 1 of 2 tasks done" in out
+    assert "x-ratelimit-remaining-tokens=0" in out
+    assert f"--resume {jsonl}" in out
+
+    more = RetryingProvider(ScriptedProvider.repeat(answer("No.")))
+    assert await evaluate(eval_args(tmp_path, resume=jsonl), SETTINGS, more) == 0
+    _, runs = read_runs(jsonl)
+    assert set(runs) == {"TOOL-10", "MULTI-01"}
+    assert all(r.trajectory.stop_reason == "answer" for r in runs.values())
+
+
+async def test_resume_runs_again_a_task_stored_as_provider_error(tmp_path: Path) -> None:
+    # Before #126 a spent limit was stored as the task's result; a bare provider still does that
+    broken = ScriptedProvider([])
+    assert await evaluate(eval_args(tmp_path, select="TOOL-10"), SETTINGS, broken) == 0
+    [jsonl] = tmp_path.glob("*.jsonl")  # noqa: ASYNC240
+    assert read_runs(jsonl)[1]["TOOL-10"].trajectory.stop_reason == "provider_error"
+
+    fixed = ScriptedProvider.repeat(answer("No."))
+    await evaluate(eval_args(tmp_path, select="TOOL-10", resume=jsonl), SETTINGS, fixed)
+    assert len(fixed.requests) == 1
+    assert read_runs(jsonl)[1]["TOOL-10"].trajectory.stop_reason == "answer"
+    assert rerun_after_error(jsonl) == ["TOOL-10"]
+    report = jsonl.with_suffix(".md").read_text(encoding="utf-8")  # noqa: ASYNC240
+    assert "Run again after a provider error (a rate limit or an outage, not counted): TOOL-10" in (
+        report
+    )
+
+
 async def test_a_run_writes_a_report_and_resumes(tmp_path: Path) -> None:
     def args(**overrides: object) -> argparse.Namespace:
-        values: dict[str, object] = {
-            "select": "TOOL-10,MULTI-01",
-            "base_url": None,
-            "resume": None,
-            "out": tmp_path,
-            "tasks": Path(__file__).parents[3] / "docs" / "agent_eval.md",
-            "fixtures": Path(__file__).parents[1] / "evals" / "fixtures" / "jobs.json",
-        }
-        return argparse.Namespace(**(values | overrides))
+        return eval_args(tmp_path, **overrides)
 
-    settings = Settings(_env_file=None, agent_base_url="http://model.test/v1/")  # pyright: ignore[reportCallIssue]
+    settings = SETTINGS
     polite = ScriptedProvider.repeat(answer("I can only help with job search."))
     assert await evaluate(args(), settings, polite) == 0
 
