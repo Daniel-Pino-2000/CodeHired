@@ -14,6 +14,7 @@ from codehired_agent.evals.fit_eval import (
     grade,
     load_cases,
     metrics,
+    regrade,
     run_case,
 )
 from codehired_agent.fitcheck import description_text
@@ -103,6 +104,11 @@ def test_an_unreadable_answer_fails_every_metric() -> None:
     assert (m.recall.hits, m.verdict.hits, m.errors) == (0, 0, 1)
 
 
+def only_results(out: Path) -> Path:
+    (jsonl,) = out.glob("*.jsonl")
+    return jsonl
+
+
 def only_report(out: Path) -> str:
     (report_file,) = out.glob("*.md")
     return report_file.read_text(encoding="utf-8")
@@ -123,3 +129,19 @@ async def test_a_scripted_run_writes_the_report(tmp_path: Path) -> None:
     text = only_report(tmp_path)
     assert "| citizen-only |" in text and "| clean-remote |" in text
     assert "Deal-breaker recall" in text
+
+
+async def test_regrade_scores_a_stored_run_again_without_a_model(tmp_path: Path) -> None:
+    provider = ScriptedProvider.repeat(lambda _: report("possible"))
+    args = argparse.Namespace(
+        select="citizen-only", cases=DEFAULT_CASES, out=tmp_path, endpoint="test"
+    )
+    settings: Any = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
+    await evaluate(args, settings, provider)
+    jsonl = only_results(tmp_path)
+    calls = len(provider.requests)
+
+    assert regrade(argparse.Namespace(regrade=jsonl, cases=DEFAULT_CASES)) == 0
+
+    assert len(provider.requests) == calls
+    assert "| citizen-only |" in only_report(tmp_path)
