@@ -10,7 +10,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-DICTIONARY_PATH = Path(__file__).resolve().parents[4] / "packages" / "shared" / "technologies.json"
+# In an installed wheel the dictionary ships inside the package (pyproject.toml, force-include); in
+# the repository it is read where the API reads it
+_PACKAGED = Path(__file__).resolve().parents[1] / "data" / "technologies.json"
+_REPOSITORY = Path(__file__).resolve().parents[4] / "packages" / "shared" / "technologies.json"
+DICTIONARY_PATH = _PACKAGED if _PACKAGED.exists() else _REPOSITORY
 
 # Word boundaries that also treat ".", "+" and "#" as part of a name: "Node.js", "C++", "C#"
 TERM_START = r"(?<![\w.+#])"
