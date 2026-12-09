@@ -4,7 +4,23 @@ Every claim below is backed by something in this repository. The "Evidence" colu
 a number can be checked before it goes on a resume. Keep the numbers in step with
 [agent_eval.md](agent_eval.md) when a run changes them.
 
-## The claim (#58)
+## The claim: the job aggregator (#34)
+
+Numbers from the live API on 2026-12-09 (`/api/jobs`, `/api/sources`, `/api/companies`). They change with every
+ingestion, so keep "as of <date>" next to them.
+
+> Built and deployed CodeHired, a US tech job aggregator (React, Express, Turso, Vercel) that ingests
+> 9,300+ jobs from 12 official or public sources across 1,490 companies every 6 hours with GitHub Actions,
+> on a $0 infrastructure budget (as of 2026-12-09).
+
+**Second bullet (engineering)**
+
+> Deduplicated the same opening across sources, expired filled roles, and added quota guards (daily and
+> monthly caps stored in the database) so AI summaries and email alerts stay inside free tiers.
+
+**Third bullet (the agent)** is the claim below.
+
+## The claim: the agent (#58)
 
 > Built a Python job-search agent (FastAPI, MCP) with 5 tools over job listings from 7 keyless
 > sources; designed a 30-task trajectory eval covering tool choice, write-action confirmation, and

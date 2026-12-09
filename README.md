@@ -4,7 +4,51 @@
 
 **Live: https://codehired.vercel.app**
 
-CodeHired is a web platform that helps developers find and apply for programming jobs. It brings job listings, search, and application tracking together in one place, so candidates can go from browsing to applying without bouncing between multiple sites.
+**A free job board for US developers: ~9,300 tech jobs from 12 sources, refreshed every 6 hours, on $0 of infrastructure.**
+Every job links to the original posting to apply. No scraping, only official or public APIs.
+
+| Active jobs | Sources | Companies |
+| --- | --- | --- |
+| **9,333** | **12** | **1,490** |
+
+<sub>As of 2026-12-09, read from the live API (`/api/jobs`, `/api/sources`, `/api/companies`). They change with every ingestion.</sub>
+
+| Home | A job |
+| --- | --- |
+| ![CodeHired home page](docs/img/home.png) | ![A job page with salary, stack and apply link](docs/img/job.png) |
+
+Built with React, Express, Turso (SQLite) and a Python AI agent. Looking for the engineering story? Jump to [Architecture](#architecture), [Decisions and trade-offs](#decisions-and-trade-offs) and the [AI job-search agent](#ai-job-search-agent).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  S["Sources<br/>ATS boards, remote boards,<br/>USAJobs, search APIs"] --> I["Ingestion<br/>GitHub Actions, every 6 h<br/>validate, dedupe, expire"]
+  I --> D[("Turso<br/>SQLite")]
+  D --> A["API<br/>Express on Vercel"]
+  A --> W["Web<br/>React on Vercel"]
+  A --> G["Agent<br/>Python, MCP"]
+  I --> M["Job alert emails<br/>Gmail API"]
+```
+
+## Data sources
+
+Jobs by source on the live site, 2026-12-09 (9,333 in all). Terms, attribution and limits for each are in [docs/data-sources.md](docs/data-sources.md), and the site credits every one on its [/sources](https://codehired.vercel.app/sources) page.
+
+| Kind | Sources (active jobs) |
+| --- | --- |
+| Company career boards | [Greenhouse](https://www.greenhouse.com) (4,092), [Ashby](https://www.ashbyhq.com) (1,182), [Lever](https://www.lever.co) (288), [SmartRecruiters](https://www.smartrecruiters.com) (131), [Workable](https://www.workable.com) (80) |
+| Remote job boards | [Himalayas](https://himalayas.app) (334), [Jobicy](https://jobicy.com) (178), [Remote OK](https://remoteok.com) (18) |
+| Government | [USAJobs](https://www.usajobs.gov) (333) |
+| Job search APIs | [Adzuna](https://www.adzuna.com) (2,464), [Jooble](https://jooble.org) (169), JSearch (64) |
+
+## Decisions and trade-offs
+
+- **Public ATS APIs, not scraping.** Greenhouse, Lever, Ashby, SmartRecruiters and Workable publish their customers' openings so companies can show them on their own sites. Reading them is allowed, stable and gives clean structured data (salary, location, full text). Scraping LinkedIn or Indeed would break their terms and break often. Cost: only companies on those platforms, listed by hand in `companies.json`, are covered.
+- **Turso (SQLite) over Postgres.** The data is one small relational model with read-heavy traffic. libSQL runs as a local file in development and as a hosted free tier (5 GB) in production, so there is nothing to run locally and nothing to pay for. Cost: no Postgres extensions, and write throughput is modest, which an ingestion every 6 hours does not need.
+- **Budget guards on everything with a quota.** Each source declares how often its terms allow a run (company boards once a day, key-based APIs within their free plan). AI summaries stop at 15 calls a UTC day, alert emails at 90 a day and 2,900 a month, and the ingestion run prints the database size against Turso's 5 GB. Counters live in the `api_usage` table, so a limit survives restarts. Cost: past a limit a feature says so instead of working.
+- **Link out, never re-host.** Every job keeps its source URL and the Apply button goes there. This keeps the site within each source's terms, and the jobs stay as fresh as the original posting.
+- **Jobs close when sources stop listing them.** A job the last 3 runs did not see is hidden and deleted after 60 days, and the same opening from several sources is listed once, from the most trusted one.
 
 ## Features
 
