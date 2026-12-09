@@ -23,6 +23,7 @@ from codehired_agent.models import (
     Level,
     PostedWithin,
     Profile,
+    ResumeText,
     Workplace,
 )
 
@@ -179,6 +180,15 @@ class ApiClient:
         if response.status_code == 401:
             raise NotSignedInError("their profile is unavailable")
         return _parse(Profile, _ok(response))
+
+    async def get_resume_text(self) -> str | None:
+        """The text of the resume file the user uploaded (GET /me/resume/text), None without one."""
+        response = await self._get("/me/resume/text")
+        if response.status_code == 401:
+            raise NotSignedInError("their resume is unavailable")
+        if response.status_code == 404:
+            return None
+        return _parse(ResumeText, _ok(response)).text
 
     async def list_applications(self) -> ApplicationList:
         response = await self._get("/me/applications")

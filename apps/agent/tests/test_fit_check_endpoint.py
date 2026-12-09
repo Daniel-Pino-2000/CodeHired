@@ -148,11 +148,12 @@ async def test_no_skills_asks_for_the_profile(
     make_agent: AgentFactory, api: respx.MockRouter
 ) -> None:
     mock_job_and_profile(api, {"skills": []})
+    api.get("/me/resume/text").respond(404, json={"error": "No resume file"})
 
     response = await check(make_agent(ScriptedProvider([])))
 
     assert response.status_code == 422
-    assert "profile" in response.json()["detail"]
+    assert "upload your resume" in response.json()["detail"]
 
 
 async def test_an_unknown_job_is_404(make_agent: AgentFactory, api: respx.MockRouter) -> None:

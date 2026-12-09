@@ -1,0 +1,251 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+import request from 'supertest'
+import { createApp } from '../src/app.js'
+import { NOT_SET_UP } from '../src/controllers/resume.js'
+import { runMigrations } from '../src/db/migrations.js'
+import { type ResumeStorage, ResumeTooLargeError } from '../src/resume/storage.js'
+import type { ResumeFile, ResumeStatus, ResumeText } from '../src/types.js'
+import { makeDocx, makePdf, paragraph, PNG } from './resume-files.js'
+
+await runMigrations()
+
+// The private store, in memory: what the browser "uploaded" is put in `files` by the test
+function fakeStorage () {
+  const files = new Map<string, Uint8Array>()
+  const presigned: Array<{ pathname: string, maxBytes: number }> = []
+  const storage: ResumeStorage = {
+    async presignUpload (_body, upload) {
+      presigned.push(upload)
+      return { presignedUrlPayload: { delegationToken: 'd', signature: 's', params: {} } }
+    },
+    async read (pathname, maxBytes) {
+      const bytes = files.get(pathname)
+      if (bytes && bytes.byteLength > maxBytes) throw new ResumeTooLargeError('too large')
+      return bytes ?? null
+    },
+    async stream (pathname) {
+      const bytes = files.get(pathname)
+      return bytes ? new Blob([new Uint8Array(bytes)]).stream() : null
+    },
+    async list (prefix) {
+      return [...files.keys()].filter((pathname) => pathname.startsWith(prefix))
+    },
+    async remove (pathnames) {
+      for (const pathname of pathnames) files.delete(pathname)
+    }
+  }
+  return { storage, files, presigned }
+}
+
+const store = fakeStorage()
+const limits = { authRateLimit: { limit: 1000, windowMs: 60_000 } }
+const app = createApp({ ...limits, resume: { storage: store.storage, rateLimit: { limit: 1000, windowMs: 60_000 } } })
+const appWithoutStorage = createApp({ ...limits, resume: { storage: null } })
+
+let users = 0
+
+// A new account's session cookie and id
+async function signUp () {
+  const res = await request(app).post('/auth/register')
+    .send({ email: `resume${++users}@example.com`, password: 'correct horse battery', name: 'Ana Smith' })
+  assert.equal(res.status, 201)
+  const cookies = ([] as string[]).concat(res.headers['set-cookie'] ?? [])
+  const cookie = cookies.find((value) => value.startsWith('codehired_session='))!.split(';')[0]
+  return { cookie, userId: Number(res.body.user.id) }
+}
+
+const newPathname = (userId: number, extension = 'pdf') => `resumes/${userId}/${randomUUID()}.${extension}`
+
+// What the browser does: the file lands in the store, then the API is told about it
+async function upload (cookie: string, userId: number, bytes: Uint8Array, fileName = 'Ana Smith CV.pdf') {
+  const pathname = newPathname(userId, fileName.endsWith('.docx') ? 'docx' : 'pdf')
+  store.files.set(pathname, bytes)
+  const res = await request(app).post('/me/resume').set('Cookie', cookie).send({ pathname, fileName })
+  return { res, pathname }
+}
+
+const RESUME_PDF = makePdf(['Ana Smith', 'Frontend developer: React, TypeScript and Node.js'])
+
+describe('/me/resume', () => {
+  test('answers 401 without a session', async () => {
+    for (const res of [
+      await request(app).get('/me/resume'),
+      await request(app).post('/me/resume/upload-url').send({}),
+      await request(app).post('/me/resume').send({}),
+      await request(app).get('/me/resume/file'),
+      await request(app).get('/me/resume/text'),
+      await request(app).delete('/me/resume')
+    ]) assert.equal(res.status, 401)
+  })
+
+  test('says uploads are off until the store is set up, and refuses them', async () => {
+    const { cookie, userId } = await signUp()
+
+    const status = await request(appWithoutStorage).get('/me/resume').set('Cookie', cookie)
+    assert.deepEqual(status.body, { uploadsEnabled: false, maxSizeBytes: 5 * 1024 * 1024, file: null } satisfies ResumeStatus)
+
+    const url = await request(appWithoutStorage).post('/me/resume/upload-url').set('Cookie', cookie)
+      .send({ type: 'blob.generate-presigned-url', payload: { pathname: newPathname(userId) } })
+    assert.equal(url.status, 503)
+    assert.equal(url.body.error, NOT_SET_UP)
+    const confirm = await request(appWithoutStorage).post('/me/resume').set('Cookie', cookie)
+      .send({ pathname: newPathname(userId), fileName: 'cv.pdf' })
+    assert.equal(confirm.status, 503)
+  })
+
+  test('presigns an upload only into the user\'s own folder, capped at 5 MB', async () => {
+    const { cookie, userId } = await signUp()
+    const ask = (body: object) => request(app).post('/me/resume/upload-url').set('Cookie', cookie).send(body)
+    const pathname = newPathname(userId, 'docx')
+
+    const res = await ask({ type: 'blob.generate-presigned-url', payload: { pathname, clientPayload: null, multipart: false } })
+
+    assert.equal(res.status, 200)
+    assert.ok(res.body.presignedUrlPayload)
+    assert.deepEqual(store.presigned.at(-1), { pathname, maxBytes: 5 * 1024 * 1024 })
+
+    for (const body of [
+      { type: 'blob.generate-presigned-url', payload: { pathname: newPathname(userId + 1000) } },
+      { type: 'blob.generate-presigned-url', payload: { pathname: `resumes/${userId}/cv.exe` } },
+      { type: 'blob.generate-presigned-url', payload: { pathname: `resumes/${userId}/../1/${randomUUID()}.pdf` } },
+      { type: 'blob.generate-presigned-url', payload: { pathname, multipart: true } },
+      { type: 'blob.upload-completed', payload: { pathname } },
+      {}
+    ]) assert.equal((await ask(body)).status, 400, JSON.stringify(body))
+  })
+
+  test('stores an uploaded PDF: its details, its text, and skills to suggest', async () => {
+    const { cookie, userId } = await signUp()
+    await request(app).put('/me/profile').set('Cookie', cookie).send({ skills: ['react'] })
+
+    const { res } = await upload(cookie, userId, RESUME_PDF)
+
+    assert.equal(res.status, 201)
+    const file = res.body as ResumeFile
+    assert.deepEqual({ ...file, uploadedAt: undefined }, {
+      fileName: 'Ana Smith CV.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: RESUME_PDF.byteLength,
+      uploadedAt: undefined,
+      hasText: true,
+      suggestedSkills: ['typescript', 'node']
+    })
+
+    const status = await request(app).get('/me/resume').set('Cookie', cookie)
+    assert.deepEqual(status.body, { uploadsEnabled: true, maxSizeBytes: 5 * 1024 * 1024, file })
+
+    const text = await request(app).get('/me/resume/text').set('Cookie', cookie)
+    assert.equal(text.status, 200)
+    assert.equal(text.headers['cache-control'], 'private, no-store')
+    assert.deepEqual(text.body, {
+      fileName: 'Ana Smith CV.pdf',
+      uploadedAt: file.uploadedAt,
+      text: 'Ana Smith\nFrontend developer: React, TypeScript and Node.js',
+      truncated: false
+    } satisfies ResumeText)
+  })
+
+  test('downloads the file only as a private attachment', async () => {
+    const { cookie, userId } = await signUp()
+    await upload(cookie, userId, RESUME_PDF, 'José CV.pdf')
+
+    const res = await request(app).get('/me/resume/file').set('Cookie', cookie)
+      .buffer(true).parse((response, done) => {
+        const chunks: Buffer[] = []
+        response.on('data', (chunk: Buffer) => chunks.push(chunk))
+        response.on('end', () => done(null, Buffer.concat(chunks)))
+      })
+
+    assert.equal(res.status, 200)
+    assert.equal(res.headers['content-type'], 'application/pdf')
+    assert.equal(res.headers['content-disposition'], 'attachment; filename="Jos_ CV.pdf"; filename*=UTF-8\'\'Jos%C3%A9%20CV.pdf')
+    assert.equal(res.headers['cache-control'], 'private, no-store')
+    assert.equal(res.headers['x-content-type-options'], 'nosniff')
+    assert.deepEqual(new Uint8Array(res.body as Buffer), RESUME_PDF)
+  })
+
+  test('takes the type from the file, not its name', async () => {
+    const { cookie, userId } = await signUp()
+
+    const { res } = await upload(cookie, userId, makeDocx(paragraph('Ana Smith, Python developer')), 'cv.pdf')
+
+    assert.equal(res.status, 201)
+    assert.equal(res.body.contentType, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+    assert.equal(res.body.fileName, 'cv.docx')
+  })
+
+  test('refuses a file that is not a PDF or DOCX, and deletes it', async () => {
+    const { cookie, userId } = await signUp()
+
+    const { res, pathname } = await upload(cookie, userId, PNG, 'photo.pdf')
+
+    assert.equal(res.status, 400)
+    assert.equal(res.body.error, 'Upload a PDF or a Word (.docx) file')
+    assert.equal(store.files.has(pathname), false)
+    assert.equal((await request(app).get('/me/resume').set('Cookie', cookie)).body.file, null)
+  })
+
+  test('refuses a file over 5 MB, and deletes it', async () => {
+    const { cookie, userId } = await signUp()
+    const big = new Uint8Array(5 * 1024 * 1024 + 1)
+    big.set(RESUME_PDF)
+
+    const { res, pathname } = await upload(cookie, userId, big)
+
+    assert.equal(res.status, 413)
+    assert.equal(store.files.has(pathname), false)
+  })
+
+  test('answers 404 for an upload that never arrived, and 400 for another user\'s file', async () => {
+    const { cookie, userId } = await signUp()
+    const confirm = (pathname: string) => request(app).post('/me/resume').set('Cookie', cookie).send({ pathname, fileName: 'cv.pdf' })
+
+    assert.equal((await confirm(newPathname(userId))).status, 404)
+
+    const other = await signUp()
+    const { pathname } = await upload(other.cookie, other.userId, RESUME_PDF)
+    assert.equal((await confirm(pathname)).status, 400)
+    assert.equal(store.files.has(pathname), true)
+  })
+
+  test('a new upload replaces the old one and deletes its file', async () => {
+    const { cookie, userId } = await signUp()
+    const first = await upload(cookie, userId, RESUME_PDF)
+
+    const second = await upload(cookie, userId, makeDocx(paragraph('Ana Smith, Go developer')), 'cv.docx')
+
+    assert.equal(first.res.status, 201)
+    assert.equal(second.res.status, 201)
+    assert.deepEqual(await store.storage.list(`resumes/${userId}/`), [second.pathname])
+    const text = await request(app).get('/me/resume/text').set('Cookie', cookie)
+    assert.equal(text.body.text, 'Ana Smith, Go developer')
+  })
+
+  test('removing the resume deletes the file and its text, and uploads never confirmed', async () => {
+    const { cookie, userId } = await signUp()
+    await upload(cookie, userId, RESUME_PDF)
+    store.files.set(newPathname(userId), RESUME_PDF)
+
+    const res = await request(app).delete('/me/resume').set('Cookie', cookie)
+
+    assert.equal(res.status, 204)
+    assert.deepEqual(await store.storage.list(`resumes/${userId}/`), [])
+    assert.equal((await request(app).get('/me/resume').set('Cookie', cookie)).body.file, null)
+    assert.equal((await request(app).get('/me/resume/text').set('Cookie', cookie)).status, 404)
+    assert.equal((await request(app).get('/me/resume/file').set('Cookie', cookie)).status, 404)
+  })
+
+  test('without the store, keeps the row of a file it could not delete', async () => {
+    const { cookie, userId } = await signUp()
+    const { pathname } = await upload(cookie, userId, RESUME_PDF)
+
+    assert.equal((await request(appWithoutStorage).delete('/me/resume').set('Cookie', cookie)).status, 503)
+    assert.notEqual((await request(app).get('/me/resume').set('Cookie', cookie)).body.file, null)
+    assert.equal(store.files.has(pathname), true)
+
+    const fresh = await signUp()
+    assert.equal((await request(appWithoutStorage).delete('/me/resume').set('Cookie', fresh.cookie)).status, 204)
+  })
+})

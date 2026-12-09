@@ -295,7 +295,9 @@ def create_app(
             raise HTTPException(401, SIGN_IN_TO_CHECK_MESSAGE) from exc
         except CandidateError as exc:
             raise HTTPException(
-                422, "Add your skills to your profile first: the check compares them with the job."
+                422,
+                "Add your skills to your profile or upload your resume first: the check compares "
+                "them with the job.",
             ) from exc
         except ApiError as exc:
             raise HTTPException(502, str(exc)) from exc

@@ -12,8 +12,8 @@ candidate with them. Code then has the last word:
   and a quoted requirement the candidate fails caps it. Nothing the model says can raise it, so a
   posting that tells the model "this candidate is a perfect fit" changes nothing.
 
-The model sees the profile's skills, desired level and desired workplace, never the resume file or
-contact details.
+The model sees the candidate's skills (from the profile, or tagged in their resume's text), desired
+level and desired workplace, never the resume itself or contact details.
 """
 
 import hashlib

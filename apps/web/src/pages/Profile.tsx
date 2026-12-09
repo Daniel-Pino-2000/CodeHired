@@ -3,6 +3,7 @@ import type { ChangeEvent, FormEvent } from 'react'
 import { Link } from 'react-router'
 import type { Profile } from '@codehired/shared/api'
 import { Field } from '../components/Field.tsx'
+import { ResumeUpload } from '../components/ResumeUpload.tsx'
 import fieldStyles from '../components/Field.module.css'
 import { SkillsInput } from '../components/SkillsInput.tsx'
 import { LEVELS, WORKPLACES } from '../config.ts'
@@ -118,7 +119,7 @@ function ProfilePreview ({ name, values, errors }: { name: string, values: Profi
   )
 }
 
-function ProfileForm ({ profile, name }: { profile: Profile, name: string }) {
+function ProfileForm ({ profile, name, userId }: { profile: Profile, name: string, userId: number }) {
   const id = useId()
   const save = useProfileStore((state) => state.save)
   const [values, setValues] = useState(() => toFormValues(profile))
@@ -159,6 +160,9 @@ function ProfileForm ({ profile, name }: { profile: Profile, name: string }) {
       setSubmitting(false)
     }
   }
+
+  // Skills found in the uploaded resume join the list, up to its limit
+  const addSkills = (slugs: string[]) => setValue('skills', [...new Set([...values.skills, ...slugs])].slice(0, PROFILE_LIMITS.skills))
 
   const fieldProps = (field: Exclude<ProfileField, 'skills'>) => ({ name: field, value: values[field], onChange: handleChange, error: errors[field] })
 
@@ -222,17 +226,18 @@ function ProfileForm ({ profile, name }: { profile: Profile, name: string }) {
 
         <fieldset className={styles.section}>
           <legend>Links and resume</legend>
+          <ResumeUpload userId={userId} onAddSkills={addSkills} />
           <div className={styles.grid}>
             <Field label='GitHub' type='url' inputMode='url' placeholder='https://github.com/you' maxLength={PROFILE_LIMITS.url} {...fieldProps('links.github')} />
             <Field label='LinkedIn' type='url' inputMode='url' placeholder='https://www.linkedin.com/in/you' maxLength={PROFILE_LIMITS.url} {...fieldProps('links.linkedin')} />
             <Field label='Portfolio' type='url' inputMode='url' placeholder='https://' maxLength={PROFILE_LIMITS.url} {...fieldProps('links.portfolio')} />
             <Field
-              label='Resume'
+              label='Resume link'
               type='url'
               inputMode='url'
               placeholder='https://'
               maxLength={PROFILE_LIMITS.url}
-              hint='A link anyone can open, like a shared Google Drive or Dropbox file'
+              hint='Or a link anyone can open, like a shared Google Drive or Dropbox file'
               {...fieldProps('resumeUrl')}
             />
           </div>
@@ -283,7 +288,7 @@ export default function ProfilePage () {
           <button type='button' className='button button-primary' onClick={load}>Try again</button>
         </div>
       )}
-      {status === 'ready' && profile && user && <ProfileForm profile={profile} name={user.name} />}
+      {status === 'ready' && profile && user && <ProfileForm profile={profile} name={user.name} userId={user.id} />}
     </section>
   )
 }

@@ -66,6 +66,15 @@ export const CONFIG = {
     DAILY_LIMIT: Number(process.env.ALERTS_DAILY_LIMIT || 90),
     MONTHLY_LIMIT: Number(process.env.ALERTS_MONTHLY_LIMIT || 2900)
   },
+  // Uploaded resume files (#114), kept in a private Vercel Blob store. Connecting the store to
+  // the project sets BLOB_STORE_ID (the SDK then signs in with the deployment's OIDC token);
+  // BLOB_READ_WRITE_TOKEN works outside Vercel. With neither, uploads are off.
+  RESUME: {
+    STORAGE_CONFIGURED: Boolean(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN),
+    MAX_BYTES: 5 * 1024 * 1024,
+    // Upload URLs, confirmations and removals per IP and window: each one costs Blob operations
+    RATE_LIMIT: { limit: 20, windowMs: 15 * 60 * 1000 }
+  },
   DEFAULT_PAGE_SIZE: 10,
   MAX_PAGE_SIZE: 50,
   DEFAULT_COMPANIES_PAGE_SIZE: 24,

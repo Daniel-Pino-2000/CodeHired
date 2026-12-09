@@ -4,8 +4,9 @@ and the same candidate always give the same answer.
 Scoring rules
 -------------
 The candidate's skills are technology slugs, from their CodeHired profile when they are signed in
-and have saved skills, otherwise extracted from the resume file (`AGENT_RESUME_PATH`) with the same
-dictionary that tags jobs.
+and have saved skills. Otherwise they are extracted, with the same dictionary that tags jobs, from
+the resume they uploaded to CodeHired (its text, read through the API), or without one from a local
+resume file (`AGENT_RESUME_PATH`, for running the MCP server on your own machine).
 
 Three parts, each worth 0 to 1, combined with these weights:
 
@@ -57,7 +58,7 @@ class FitResult(BaseModel):
     missing_skills: list[str]
     level_match: Match
     workplace_match: Match
-    # Where the candidate's skills came from: their saved profile or the resume file
+    # Where the candidate's skills came from: their saved profile or their resume's text
     skills_source: Literal["profile", "resume"]
     reason: str
 
@@ -91,8 +92,11 @@ async def load_candidate(client: ApiClient, resume_path: str) -> Candidate:
             workplaces=profile.desired_workplaces,
             source="profile",
         )
-    if resume_path:
-        skills = tag_technologies(_read_resume(resume_path))
+    resume_text = await client.get_resume_text() if client.has_session else None
+    if not resume_text and resume_path:
+        resume_text = _read_resume(resume_path)
+    if resume_text:
+        skills = tag_technologies(resume_text)
         return Candidate(
             skills=skills,
             levels=profile.desired_levels if profile else [],
@@ -100,9 +104,9 @@ async def load_candidate(client: ApiClient, resume_path: str) -> Candidate:
             source="resume",
         )
     raise CandidateError(
-        "No resume to score against: the user has no skills saved in their CodeHired profile "
-        "and no resume file is configured (AGENT_RESUME_PATH). Ask them to add skills to their "
-        "profile."
+        "No resume to score against: the user has no skills saved in their CodeHired profile, "
+        "no resume uploaded to it, and no resume file is configured (AGENT_RESUME_PATH). Ask them "
+        "to add skills to their profile or upload their resume there."
     )
 
 
