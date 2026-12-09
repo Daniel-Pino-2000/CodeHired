@@ -4,12 +4,17 @@ the fit check.
 `POST /agent/chat` builds an MCP server bound to the caller's own session (cookie forwarded to the
 CodeHired API), connects to it in process as an MCP client and runs the agent loop over it.
 `POST /agent/fit-check` runs a short fixed workflow instead (fitcheck.py) and answers with JSON.
+
+State that must outlive a request (pending writes, cached fit checks, the daily counts) lives in
+the agent's database (db.py), so the hosted demo can run as a serverless function (hosted.py).
 """
 
+import logging
 import math
 from typing import Annotated, Literal
 
 from fastapi import Cookie, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from mcp import Client
 from pydantic import BaseModel, Field
 
@@ -22,6 +27,7 @@ from codehired_agent.api_client import (
     NotSignedInError,
 )
 from codehired_agent.config import Settings, get_settings
+from codehired_agent.db import Database, DatabaseError, database_from_url
 from codehired_agent.fitcheck import FitCheck, FitCheckCache, FitCheckError, check_fit
 from codehired_agent.loop import Guards, run_agent
 from codehired_agent.mcp_server import build_server
@@ -39,13 +45,25 @@ from codehired_agent.providers.base import (
     ProviderError,
     ProviderRateLimited,
 )
+from codehired_agent.providers.retry import RetryOnceOnRateLimit
 from codehired_agent.ratelimit import RateLimiter
 from codehired_agent.tools.applications import PendingActionInfo
 from codehired_agent.tools.fit import CandidateError, load_candidate
-from codehired_agent.trajectory import StopReason, TrajectoryLog
+from codehired_agent.trajectory import StopReason, Trajectory, TrajectoryLog
+from codehired_agent.usage import BUDGET_USED_MESSAGE, ChatsUsedUp, DailyUsage
+
+logger = logging.getLogger(__name__)
 
 # Earlier turns a client may send back with a request: enough for a follow-up question
 MAX_HISTORY = 20
+
+NOT_SET_UP_MESSAGE = "The agent isn't set up on this server yet: it has no language model key."
+FIT_CHECK_NOT_SET_UP_MESSAGE = (
+    "The fit check isn't set up on this server yet: it has no language model key."
+)
+SIGN_IN_TO_CHAT_MESSAGE = "Sign in to chat with the agent."
+SIGN_IN_TO_CHECK_MESSAGE = "Sign in to check how well this job fits you."
+DATABASE_DOWN_MESSAGE = "The agent can't reach its database right now. Try again in a minute."
 
 
 class Turn(BaseModel):
@@ -59,14 +77,25 @@ class ChatRequest(BaseModel):
     history: list[Turn] = Field(default_factory=lambda: [], max_length=MAX_HISTORY)
 
 
+class ToolCallInfo(BaseModel):
+    """A tool the agent ran, for the chat to show what it looked up."""
+
+    name: str
+    arguments: dict[str, object] | str
+    ok: bool
+
+
 class ChatReply(BaseModel):
     answer: str
     stop_reason: StopReason
     # Writes the model asked for; each waits for POST /agent/actions/{id}/confirm
     pending_actions: list[PendingActionInfo]
+    tool_calls: list[ToolCallInfo]
     # The trajectory log record of this request
     trajectory_id: str
     steps: int
+    # Messages the user may still send today, or None without a cap
+    chats_left_today: int | None = None
 
 
 class FitCheckRequest(BaseModel):
@@ -85,17 +114,57 @@ def create_app(
     provider: ChatProvider | None = None,
     trajectory_log: TrajectoryLog | None = None,
     fit_cache: FitCheckCache | None = None,
+    db: Database | None = None,
 ) -> FastAPI:
-    """`provider` defaults to the model the settings name; tests pass a scripted one."""
+    """`provider` defaults to the model the settings name; tests pass a scripted one. `db`
+    defaults to the database the settings name (in memory without one)."""
     settings = settings or get_settings()
     app = FastAPI(title="CodeHired agent")
-    app.state.pending = pending or PendingActionStore()
+    db = db or database_from_url(settings.database_url, settings.database_auth_token)
+    app.state.pending = pending or PendingActionStore(db)
     store: PendingActionStore = app.state.pending
-    model = provider or provider_from_settings(settings)
+    configured = provider or provider_from_settings(settings)
+    # The provider's 429 gets one short wait and retry (providers/retry.py)
+    model = RetryOnceOnRateLimit(configured) if configured is not None else None
     log = trajectory_log or TrajectoryLog(settings.agent_log_path)
     limiter = RateLimiter(settings.agent_rate_limit_per_minute)
-    guards = Guards(max_steps=settings.agent_max_steps, token_budget=settings.agent_token_budget)
-    cache = fit_cache or FitCheckCache()
+    cache = fit_cache or FitCheckCache(db)
+    usage = DailyUsage(
+        db,
+        token_budget=settings.agent_daily_token_budget,
+        chats_per_user=settings.agent_chats_per_user_per_day,
+    )
+
+    @app.exception_handler(DatabaseError)
+    async def database_down(  # pyright: ignore[reportUnusedFunction]
+        request: Request, exc: DatabaseError
+    ) -> JSONResponse:
+        logger.error("agent database error on %s: %s", request.url.path, exc)
+        return JSONResponse({"detail": DATABASE_DOWN_MESSAGE}, status_code=503)
+
+    async def tokens_left_or_stop() -> int | None:
+        """Today's tokens left, or the 429 that says the day's budget is used up."""
+        left = await usage.tokens_left()
+        if left is not None and left < settings.agent_min_tokens_to_start:
+            raise HTTPException(
+                429,
+                BUDGET_USED_MESSAGE,
+                headers={"Retry-After": str(usage.seconds_until_reset())},
+            )
+        return left
+
+    async def count_tokens(kind: str, tokens: int) -> None:
+        total = await usage.add_tokens(tokens)
+        budget = f" of {usage.token_budget}" if usage.token_budget else ""
+        logger.info(
+            "agent %s: %d tokens; %s so far: %d tokens%s in %d requests",
+            kind,
+            tokens,
+            total.day,
+            total.tokens,
+            budget,
+            total.requests,
+        )
 
     def rate_limit(request: Request) -> None:
         # Behind a proxy this is the proxy's address: configure uvicorn's --forwarded-allow-ips
@@ -112,30 +181,64 @@ def create_app(
     def health() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
         return {"status": "ok"}
 
+    @app.get("/agent/health")
+    def agent_health() -> dict[str, str | bool]:  # pyright: ignore[reportUnusedFunction]
+        """Where the agent is served under the web app's origin (hosted.py): up, and whether a
+        model is set up. Calls no model."""
+        return {"status": "ok", "model_configured": model is not None}
+
     @app.post("/agent/chat")
     async def chat(  # pyright: ignore[reportUnusedFunction]
         body: ChatRequest,
         request: Request,
         session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
     ) -> ChatReply:
-        """Run the agent on one message. Signed out, the job tools still work; the tools that
-        need the user's profile or applications say so to the model."""
+        """Run the agent on one message. Signed out (where `AGENT_REQUIRE_SIGN_IN` allows it),
+        the job tools still work; the tools that need the user's profile or applications say so
+        to the model."""
         if model is None:
-            raise HTTPException(503, "The agent has no language model configured.")
+            raise HTTPException(503, NOT_SET_UP_MESSAGE)
         rate_limit(request)
 
         client = ApiClient(settings.codehired_api_url, session_token=session)
+        user_id: int | None = None
+        if settings.agent_require_sign_in or usage.chats_per_user > 0:
+            try:
+                user_id = await client.current_user_id()
+            except ApiError as exc:
+                raise HTTPException(502, str(exc)) from exc
+            if user_id is None and settings.agent_require_sign_in:
+                raise HTTPException(401, SIGN_IN_TO_CHAT_MESSAGE)
+
+        tokens_left = await tokens_left_or_stop()
+        chats_left: int | None = None
+        if user_id is not None:
+            try:
+                chats_left = await usage.take_chat(user_id)
+            except ChatsUsedUp as exc:
+                raise HTTPException(
+                    429, str(exc), headers={"Retry-After": str(usage.seconds_until_reset())}
+                ) from exc
+
+        # The loop stops before a model call once this request has used what today has left
+        budget = settings.agent_token_budget
+        if tokens_left is not None:
+            budget = min(budget, tokens_left)
+        guards = Guards(max_steps=settings.agent_max_steps, token_budget=budget)
         server = build_server(client, settings.agent_resume_path, pending=store)
         history = [Message(role=t.role, content=t.content) for t in body.history]
         async with Client(server) as tools:
             result = await run_agent(model, tools, body.message, history, guards)
         log.write(result.trajectory)
+        await count_tokens("chat", result.trajectory.input_tokens + result.trajectory.output_tokens)
         return ChatReply(
             answer=result.answer,
             stop_reason=result.stop_reason,
             pending_actions=result.pending_actions,
+            tool_calls=_tool_calls(result.trajectory),
             trajectory_id=result.trajectory.id,
             steps=len(result.trajectory.steps),
+            chats_left_today=chats_left,
         )
 
     @app.post("/agent/actions/{action_id}/confirm")
@@ -149,7 +252,7 @@ def create_app(
             raise HTTPException(401, "Sign in to confirm this action.")
         client = ApiClient(settings.codehired_api_url, session_token=session)
         try:
-            action = store.take(action_id, client.session_key or "")
+            action = await store.take(action_id, client.session_key or "")
         except PendingActionNotFound as exc:
             raise HTTPException(404, str(exc)) from exc
         except PendingActionExpired as exc:
@@ -179,9 +282,9 @@ def create_app(
         requirements, each quoted from the description. Signed-in users only: it reads their
         profile."""
         if not session:
-            raise HTTPException(401, "Sign in to check how well this job fits you.")
+            raise HTTPException(401, SIGN_IN_TO_CHECK_MESSAGE)
         if model is None:
-            raise HTTPException(503, "The fit check isn't available: no language model is set up.")
+            raise HTTPException(503, FIT_CHECK_NOT_SET_UP_MESSAGE)
         client = ApiClient(settings.codehired_api_url, session_token=session)
         try:
             job = await client.get_job(body.job_id.strip())
@@ -189,7 +292,7 @@ def create_app(
         except JobNotFoundError as exc:
             raise HTTPException(404, "That job is no longer on CodeHired.") from exc
         except NotSignedInError as exc:
-            raise HTTPException(401, "Sign in to check how well this job fits you.") from exc
+            raise HTTPException(401, SIGN_IN_TO_CHECK_MESSAGE) from exc
         except CandidateError as exc:
             raise HTTPException(
                 422, "Add your skills to your profile first: the check compares them with the job."
@@ -198,15 +301,17 @@ def create_app(
             raise HTTPException(502, str(exc)) from exc
 
         key = cache.key(client.session_key or "", job, candidate, model.model)
-        cached = cache.get(key)
+        cached = await cache.get(key)
         if cached is not None:
             return cached
-        # Only a check that calls the model counts against the limit
+        # Only a check that calls the model counts against the limits
         rate_limit(request)
+        tokens_left = await tokens_left_or_stop()
+        budget = settings.agent_fit_check_token_budget
+        if tokens_left is not None:
+            budget = min(budget, tokens_left)
         try:
-            check = await check_fit(
-                model, job, candidate, token_budget=settings.agent_fit_check_token_budget
-            )
+            check = await check_fit(model, job, candidate, token_budget=budget)
         except ProviderRateLimited as exc:
             headers = {"Retry-After": str(math.ceil(exc.retry_after))} if exc.retry_after else None
             raise HTTPException(
@@ -214,10 +319,20 @@ def create_app(
             ) from exc
         except (ProviderError, FitCheckError) as exc:
             raise HTTPException(502, str(exc)) from exc
-        cache.put(key, check)
+        await count_tokens("fit check", check.input_tokens + check.output_tokens)
+        await cache.put(key, check)
         return check
 
     return app
+
+
+def _tool_calls(trajectory: Trajectory) -> list[ToolCallInfo]:
+    return [
+        ToolCallInfo(name=t.name, arguments=t.arguments, ok=t.ok)
+        for step in trajectory.steps
+        for t in step.tools
+        if not t.skipped
+    ]
 
 
 app = create_app()

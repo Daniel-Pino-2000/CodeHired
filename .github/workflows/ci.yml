@@ -54,6 +54,37 @@ jobs:
       - name: Install
         run: uv sync --frozen
 
+      # The Vercel function (api/agent.py) installs the agent from api/uv.lock: it must match
+      # apps/agent/pyproject.toml (tests/test_hosted.py checks the versions match apps/agent/uv.lock)
+      - name: Vercel function lock is current
+        working-directory: api
+        run: uv lock --check
+
+      # Vercel runs the agent as an installed package, with no repository around it: install
+      # api/uv.lock the same way and load the function's app from outside the checkout (#127)
+      - name: Vercel function loads from its installed packages
+        working-directory: api
+        run: |
+          uv sync --frozen
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/api/.venv/bin/python" -I - <<'PY'
+          import asyncio
+          import runpy
+
+          import httpx
+
+          app = runpy.run_path("${{ github.workspace }}/api/agent.py")["app"]
+
+          async def main() -> None:
+              transport = httpx.ASGITransport(app=app)
+              async with httpx.AsyncClient(transport=transport, base_url="https://ci") as client:
+                  response = await client.get("/agent/health")
+              print(response.status_code, response.text)
+              assert response.status_code == 200, response.text
+
+          asyncio.run(main())
+          PY
+
       - name: Lint
         run: uv run ruff check . && uv run ruff format --check .
 

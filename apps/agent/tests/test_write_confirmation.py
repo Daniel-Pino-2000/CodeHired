@@ -291,4 +291,4 @@ async def test_a_model_obeying_an_injected_posting_cannot_write(
     # Every POST the tools could send went nowhere: the only write route is still untouched
     assert all(call.request.method == "GET" for call in api_with_job.calls)
     # The user still decides: the action the model asked for is waiting for them
-    assert store.take(action_id, ApiClient(API_URL, session_token=TOKEN).session_key or "")
+    assert await store.take(action_id, ApiClient(API_URL, session_token=TOKEN).session_key or "")

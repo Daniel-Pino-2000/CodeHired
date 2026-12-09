@@ -117,7 +117,7 @@ function JobDetail ({ job }: { job: JobDetailData }) {
 
       <ApplicationPrompt job={job} asking={applying.asking} onDismiss={applying.dismiss} />
 
-      {/* Only where the agent service runs: in development, and once it is hosted (#127) */}
+      {/* Only where the agent service runs: in development and on Vercel (#127) */}
       {AGENT_URL !== null && <FitCheck jobId={job.id} />}
 
       <AISummary jobId={job.id} />

@@ -1,0 +1,173 @@
+.page {
+  padding-top: 40px;
+  padding-bottom: 48px;
+}
+
+.header {
+  margin-bottom: 24px;
+}
+
+.header h1 {
+  font-size: clamp(28px, 4vw, 36px);
+}
+
+.subtitle {
+  max-width: 72ch;
+  margin-top: 6px;
+  color: var(--color-text-muted);
+}
+
+.subtitle a {
+  color: var(--color-brand);
+  font-weight: 500;
+}
+
+.limits {
+  max-width: 72ch;
+  margin-top: 8px;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.chat {
+  max-width: 760px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.examples {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.example {
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.example:hover:not(:disabled) {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.user,
+.agent {
+  max-width: 90%;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+}
+
+.user {
+  align-self: flex-end;
+  background: var(--color-brand-soft);
+}
+
+.agent {
+  align-self: flex-start;
+  background: var(--color-surface-muted);
+}
+
+.thinking {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+/* Answers come as plain text: keep the model's line breaks and lists */
+.text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tools {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.toolArgs {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.toolFailed {
+  color: var(--color-danger);
+}
+
+.pending {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.pendingActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.saved {
+  margin-top: 6px;
+  color: var(--color-success);
+}
+
+.saved a,
+.error a {
+  font-weight: 500;
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.error {
+  margin-top: 12px;
+  color: var(--color-danger);
+}
+
+.form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* The shared .input, grown to a few lines */
+.input {
+  flex: 1;
+  height: auto;
+  min-height: 48px;
+  padding: 10px 14px;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.form + .muted {
+  margin-top: 8px;
+}

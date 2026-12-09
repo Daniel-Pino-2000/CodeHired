@@ -88,7 +88,7 @@ async def save_application(
         )
 
     application = NewApplication(job_id=job.id, status=status, notes=notes.strip())
-    action = pending.add(
+    action = await pending.add(
         session_key, application, summarize_save(job.title, job.company, application)
     )
     return SaveApplicationResult(

@@ -20,14 +20,13 @@ import hashlib
 import json
 import re
 import time
-from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC, datetime
-from threading import Lock
 from typing import Any, Literal, cast, get_args
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from codehired_agent.db import Database, SqliteDatabase
 from codehired_agent.models import JobDetail, Level, Workplace
 from codehired_agent.prompts import FIT_CHECK_PROMPT_VERSION, fit_check_prompt
 from codehired_agent.providers.base import (
@@ -411,21 +410,20 @@ def _request_text(job: JobDetail, candidate: Candidate, fit: FitResult) -> str:
 class FitCheckCache:
     """Answers per user, job and profile, so reopening a job page costs no model call.
 
-    In memory, for one process, like the pending actions and the rate limit. The key holds the
-    session's hash (never the token), the job's text, the candidate, the prompt version and the
-    model, so a changed posting, profile, prompt or model gets a fresh check."""
+    In the agent's database (db.py), like the pending actions: in memory for one process locally,
+    in CodeHired's database when hosted, so every instance of the function shares it. The key
+    holds the session's hash (never the token), the job's text, the candidate, the prompt version
+    and the model, so a changed posting, profile, prompt or model gets a fresh check."""
 
     def __init__(
         self,
-        max_entries: int = 1000,
+        db: Database | None = None,
         ttl_seconds: float = 7 * 24 * 3600,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] = time.time,
     ) -> None:
-        self._max = max_entries
+        self._db = db or SqliteDatabase()
         self._ttl = ttl_seconds
         self._clock = clock
-        self._lock = Lock()
-        self._entries: OrderedDict[str, tuple[float, FitCheck]] = OrderedDict()
 
     @staticmethod
     def key(session_key: str, job: JobDetail, candidate: Candidate, model: str) -> str:
@@ -438,21 +436,28 @@ class FitCheckCache:
         }
         return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
-    def get(self, key: str) -> FitCheck | None:
-        with self._lock:
-            entry = self._entries.get(key)
-            if entry is None:
-                return None
-            stored_at, check = entry
-            if self._clock() - stored_at > self._ttl:
-                del self._entries[key]
-                return None
-            self._entries.move_to_end(key)
-            return check.model_copy(update={"cached": True})
+    async def get(self, key: str) -> FitCheck | None:
+        found = await self._db.execute(
+            "SELECT result FROM agent_fit_checks WHERE key = ? AND stored_at >= ?",
+            (key, self._clock() - self._ttl),
+        )
+        if not found.rows:
+            return None
+        try:
+            check = FitCheck.model_validate_json(str(found.rows[0][0]))
+        except ValidationError:
+            # Stored by an older version whose answer no longer reads: check again
+            return None
+        return check.model_copy(update={"cached": True})
 
-    def put(self, key: str, check: FitCheck) -> None:
-        with self._lock:
-            self._entries[key] = (self._clock(), check)
-            self._entries.move_to_end(key)
-            while len(self._entries) > self._max:
-                self._entries.popitem(last=False)
+    async def put(self, key: str, check: FitCheck) -> None:
+        now = self._clock()
+        await self._db.execute(
+            "DELETE FROM agent_fit_checks WHERE stored_at < ?", (now - self._ttl,)
+        )
+        await self._db.execute(
+            "INSERT INTO agent_fit_checks (key, result, stored_at) VALUES (?, ?, ?)"
+            " ON CONFLICT (key) DO UPDATE SET result = excluded.result,"
+            " stored_at = excluded.stored_at",
+            (key, check.model_dump_json(), now),
+        )

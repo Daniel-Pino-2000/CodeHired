@@ -118,6 +118,14 @@ class JobFilters(BaseModel):
         return {key: str(value) for key, value in values.items() if value not in (None, "")}
 
 
+class _MeUser(BaseModel):
+    id: int
+
+
+class _MeBody(BaseModel):
+    user: _MeUser | None = None
+
+
 class ApiClient:
     def __init__(
         self,
@@ -157,6 +165,14 @@ class ApiClient:
         if self._session_token is None:
             return None
         return hashlib.sha256(self._session_token.encode()).hexdigest()
+
+    async def current_user_id(self) -> int | None:
+        """The signed-in user's id (GET /auth/me), or None when the session is missing or no
+        longer valid."""
+        if self._session_token is None:
+            return None
+        body = _parse(_MeBody, _ok(await self._get("/auth/me")))
+        return body.user.id if body.user is not None else None
 
     async def get_profile(self) -> Profile:
         response = await self._get("/me/profile")

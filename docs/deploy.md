@@ -5,12 +5,14 @@ CodeHired runs on free plans only:
 | Piece | Where | Plan |
 | --- | --- | --- |
 | Web app (`apps/web`) and API (`apps/api`) | [Vercel](https://vercel.com), one project | Hobby (free) |
+| Agent demo (`apps/agent`, Python) | The same Vercel project, as a Python function | Hobby (free) |
+| The agent's model | [Groq](https://console.groq.com), `openai/gpt-oss-120b` | Free |
 | Database | [Turso](https://turso.tech) (hosted libSQL) | Free |
 | Migrations and job ingestion | GitHub Actions | Free for public repositories |
 | Error tracking (optional) | [Sentry](https://sentry.io) | Developer (free) |
 | Uptime check (optional) | [UptimeRobot](https://uptimerobot.com) | Free |
 
-The agent (`apps/agent`, Python) is not part of this deployment.
+The agent runs as a demo with a daily budget: see [The agent demo](#the-agent-demo).
 
 You never run a command against the production database yourself: GitHub Actions creates the tables and keeps them up to date (see [Migrations](#migrations)).
 
@@ -19,6 +21,7 @@ You never run a command against the production database yourself: GitHub Actions
 One Vercel project serves both apps from one address (`https://<project>.vercel.app`):
 
 - `/api/...` goes to the API, which runs as a single [Vercel Function](https://vercel.com/docs/functions/runtimes/node-js) (`api/index.js` at the repository root, which re-exports `apps/api/src/vercel.ts`, bundled into `apps/api/dist/function.js`).
+- `/agent/...` goes to the agent (`apps/agent`), a [Python function](https://vercel.com/docs/functions/runtimes/python) (`api/agent.py`). See [The agent demo](#the-agent-demo).
 - Everything else is the web app, a static Vite build. A path that is not a file (`/jobs/42`, `/profile`) gets `index.html`, and React Router shows the page.
 
 Both live on one origin on purpose: the session cookie is then a first-party cookie, and the browser never makes a cross-origin call, so CORS needs no setup.
@@ -36,7 +39,15 @@ All of this is set in [`vercel.json`](../vercel.json) at the repository root, so
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm --filter @codehired/api --filter @codehired/web build",
   "outputDirectory": "apps/web/dist",
+  "functions": {
+    "api/agent.py": {
+      "maxDuration": 120,
+      "excludeFiles": "{.claude/**,.github/**,apps/**,docs/**,e2e/**,packages/**}"
+    }
+  },
   "rewrites": [
+    { "source": "/agent/(.*)", "destination": "/api/agent" },
+    { "source": "/api/agent/(.*)", "destination": "/api/agent" },
     { "source": "/api", "destination": "/api" },
     { "source": "/api/(.*)", "destination": "/api" },
     { "source": "/(.*)", "destination": "/index.html" }
@@ -46,7 +57,7 @@ All of this is set in [`vercel.json`](../vercel.json) at the repository root, so
 
 - `framework: null` is the "Other" preset ([vercel.json reference](https://vercel.com/docs/project-configuration/vercel-json)). The repository root is a pnpm workspace, not a Vite app, so no preset fits.
 - The build compiles the API to `apps/api/dist`, bundles the function into `apps/api/dist/function.js` (`api/index.js` imports it from there; see [Why the function is bundled](#why-the-function-is-bundled)) and builds the web app to `apps/web/dist` (served as static files).
-- Rewrites keep the URL the browser asked for ([Rewrites](https://vercel.com/docs/rewrites)). The first match wins, so the `/api` rules come before the catch-all. Static files (`/assets/...`, `/favicon.svg`) are served before the catch-all applies, the same pattern as Vercel's [Vite SPA example](https://vercel.com/docs/frameworks/frontend/vite).
+- Rewrites keep the URL the browser asked for ([Rewrites](https://vercel.com/docs/rewrites)). The first match wins, so the agent's rules come before `/api/(.*)`, and the `/api` rules before the catch-all. Static files (`/assets/...`, `/favicon.svg`) are served before the catch-all applies, the same pattern as Vercel's [Vite SPA example](https://vercel.com/docs/frameworks/frontend/vite).
 - `regions: ["iad1"]` pins the API function to Washington, D.C. (see [Region](#region)).
 - The API's routes have no `/api` prefix (`/jobs`, the same as behind Vite's proxy in development); the function removes it before Express sees the request.
 
@@ -109,7 +120,9 @@ Add them on the import screen, or later in the project: **Settings > Environment
 | `DATABASE_AUTH_TOKEN` | Yes | Production, Preview | The Turso token from step 1 |
 | `JWT_SECRET` | Yes | Production, Preview | 32 random bytes, generated as below. The API refuses to answer without it (or with fewer than 32 characters) |
 | `SENTRY_DSN` | No | Production (and Preview if you want preview errors too) | Your Sentry project's DSN (step 5). Without it no error is sent anywhere |
-| `AGENT_API_KEY` | No | Production | A Google AI Studio key for the AI job summaries (Gemini Flash, free tier). Without it the job page says summaries are not set up. `AGENT_BASE_URL`, `AGENT_MODEL` and `AI_SUMMARY_DAILY_LIMIT` are optional: see "AI summaries" in the README |
+| `AGENT_API_KEY` | No | Production | A Google AI Studio key for the AI job summaries (Gemini Flash, free tier). Without it the job page says summaries are not set up. `AGENT_BASE_URL`, `AGENT_MODEL` and `AI_SUMMARY_DAILY_LIMIT` are optional: see "AI summaries" in the README. The agent never reads these three |
+| `GROQ_API_KEY` | No | Production | A Groq key for the agent demo (the fit check and the assistant). Without it both say the agent isn't set up. See [The agent demo](#the-agent-demo) |
+| `AGENT_DAILY_TOKEN_BUDGET`, `AGENT_CHATS_PER_USER_PER_DAY` | No | Production | The agent demo's limits; leave them unset for the defaults, 160000 and 5 |
 
 Generate `JWT_SECRET` in PowerShell (it prints the value once; paste it straight into Vercel and don't save it anywhere else):
 
@@ -117,7 +130,7 @@ Generate `JWT_SECRET` in PowerShell (it prints the value once; paste it straight
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-Mark `DATABASE_AUTH_TOKEN`, `JWT_SECRET`, `SENTRY_DSN` and `AGENT_API_KEY` as secret if the form offers it (secret values are write-only after saving). Changing `JWT_SECRET` later signs everyone out; nothing else breaks.
+Mark `DATABASE_AUTH_TOKEN`, `JWT_SECRET`, `SENTRY_DSN`, `AGENT_API_KEY` and `GROQ_API_KEY` as secret if the form offers it (secret values are write-only after saving). Changing `JWT_SECRET` later signs everyone out; nothing else breaks.
 
 Do **not** set these; the defaults are right on Vercel:
 
@@ -139,6 +152,7 @@ Link previews (Open Graph and Twitter cards), `robots.txt` and `sitemap.xml` nam
 Open, with your address:
 
 - `https://<project>.vercel.app/api/health`: `{"status":"ok"}`
+- `https://<project>.vercel.app/agent/health`: `{"status":"ok","model_configured":true}` (`false` until `GROQ_API_KEY` is set). It calls no model
 - `https://<project>.vercel.app/`: the home page with jobs (after the first ingestion has run)
 - `https://<project>.vercel.app/jobs`: reload the page; it must still load (the SPA fallback)
 - Register an account, sign out, sign in: the session cookie works
@@ -190,6 +204,7 @@ From [Hobby plan](https://vercel.com/docs/plans/hobby) and [Function duration](h
 - 1,000,000 function invocations, 4 hours of active CPU and 360 GB-hours of memory a month.
 - A function call can run up to 300 seconds (the default too); API calls take milliseconds.
 - 100 deployments a day.
+- A Python function may be 500 MB uncompressed ([Limitations](https://vercel.com/docs/functions/limitations)); the agent's dependencies are a small part of that. `vercel.json` gives it 120 seconds (a chat is a few model calls, plus one wait of up to 20 seconds when Groq asks for it).
 - Login rate limits are counted in memory per function instance, so with several instances running at once the limit is per instance. That's fine at this scale.
 
 ### Why the function is bundled
@@ -199,6 +214,30 @@ Vercel's Node.js runtime loads functions with `require(esm)` turned off, as if N
 So the build bundles the function with esbuild (`apps/api/scripts/bundle-function.mjs`): CommonJS and ES modules are linked together at build time, and nothing `require()`s an ES module at run time. Three packages stay outside the bundle and load from `node_modules`: `@node-rs/argon2` and `@libsql/client` (native binaries) and `@sentry/node` (it instruments modules as they load); the function imports all three as ES modules.
 
 CI checks it after the build: `pnpm --filter @codehired/api check:function` loads `api/index.js` with `require(esm)` off and asks it for `/api/health`. Run it after adding a dependency to the API.
+
+## The agent demo
+
+The agent (`apps/agent`, FastAPI) runs as a [Python function](https://vercel.com/docs/functions/runtimes/python) in this same project (#127), so it shares the web app's address: the session cookie reaches it and the browser makes no cross-origin call. On the site it powers **Am I a good fit?** on each job page and the **Job search assistant** (`/assistant`, in the account menu), both for signed-in users only.
+
+**How Vercel builds it.** Each `.py` file in the root `api/` folder becomes a function that serves its ASGI `app`. `api/agent.py` imports it from `codehired_agent.hosted`. Vercel looks for the dependencies from the function's folder up to the repository root, so [`api/pyproject.toml`](../api/pyproject.toml) and `api/uv.lock`, next to the function, install the agent package from `apps/agent` with the versions locked there; `api/.python-version` picks Python 3.12. After changing the agent's dependencies, run `uv lock` in `api/` too: CI fails while `api/uv.lock` is out of date or locks different versions than `apps/agent/uv.lock`. Python functions include every file of the repository by default, so `excludeFiles` in `vercel.json` leaves out the rest of the monorepo (the agent is installed as a package, not read from `apps/`).
+
+**The model.** Groq's `openai/gpt-oss-120b` on the free plan (about 1,000 requests and 200,000 tokens a day, 8,000 tokens a minute). The key goes in `GROQ_API_KEY`, not `AGENT_API_KEY`: every function of the project sees the same variables, and the API reads `AGENT_API_KEY` as the Gemini key of its job summaries, so a shared name would send each key to the other's endpoint. The key stays in the function's environment; the web app never sees it. Without it, `/agent/health` says `"model_configured": false` and both features answer that the agent isn't set up.
+
+**The limits** (`apps/agent/codehired_agent/usage.py`), counted per UTC day:
+
+| Limit | Default | Variable | When it runs out |
+| --- | --- | --- | --- |
+| Model tokens for everyone, chats and fit checks together (cached fit checks are free) | 160,000 (80% of the free plan's ~200,000) | `AGENT_DAILY_TOKEN_BUDGET` | `429`: "The demo has used today's free model budget; it resets at 00:00 UTC", with a link to the README's recorded conversations |
+| Chat messages per account | 5 | `AGENT_CHATS_PER_USER_PER_DAY` | `429` naming the cap |
+| Requests per visitor address | 10 a minute | `AGENT_RATE_LIMIT_PER_MINUTE` | `429` with `Retry-After` |
+
+A request starts only while 10,000 tokens (about one chat) are left, and runs with what is left as its own budget, which the loop checks before each model call. Requests running at the same moment can each take what is left, so a day can end a few thousand tokens over: the budget sits 40,000 under Groq's limit for that. When Groq itself answers `429` (its per-minute limit), the agent waits once if Groq asks for 20 seconds or less, then answers with a clear message instead of an error.
+
+**State.** A serverless function keeps nothing between requests, and each request may reach another instance. So what must outlive a request lives in the Turso database, in four tables the migration `016_agent.sql` creates: the day's token count, each account's message count, the saves waiting for the user's confirmation, and cached fit checks (7 days). The agent reaches them over Turso's HTTP API with the same `DATABASE_URL` and `DATABASE_AUTH_TOKEN` as the API. The per-address rate limit stays in memory per instance, like the API's login limit.
+
+**Logs.** Each request logs one line with its tokens and the day's total so far (**Logs** tab, filter on `agent`).
+
+**Previews.** The key is set for Production only, so previews say the agent isn't set up. A preview's agent would call its own deployment's `/api`, which Vercel Authentication protects; to try the agent on a preview, set `CODEHIRED_API_URL` to the production API for Preview, or turn the protection off.
 
 ## Running the production build locally
 

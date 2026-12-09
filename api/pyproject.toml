@@ -1,0 +1,16 @@
+# The Python Vercel Function in this folder (agent.py, #127). Vercel looks for a pyproject.toml from
+# the function's folder up to the repository root, so this one, next to it, is what it installs:
+# the agent package from apps/agent, with the versions locked in uv.lock. After changing the
+# agent's dependencies, run `uv lock` here too. See docs/deploy.md.
+[project]
+name = "codehired-vercel-functions"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["codehired-agent"]
+
+[tool.uv]
+# Only the dependencies are installed: this folder is not a package itself
+package = false
+
+[tool.uv.sources]
+codehired-agent = { path = "../apps/agent", editable = false }
