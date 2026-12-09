@@ -186,10 +186,10 @@ async def test_a_rate_limited_model_is_429_with_retry_after(
     mock_job_and_profile(api)
 
     def limited(_: object) -> Any:
-        raise ProviderRateLimited("429", retry_after=20)
+        raise ProviderRateLimited("429", retry_after=120)
 
     response = await check(make_agent(ScriptedProvider([limited])))
 
     assert response.status_code == 429
-    assert response.headers["retry-after"] == "20"
+    assert response.headers["retry-after"] == "120"
     assert "Try again" in response.json()["detail"]

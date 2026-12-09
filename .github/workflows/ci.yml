@@ -54,6 +54,12 @@ jobs:
       - name: Install
         run: uv sync --frozen
 
+      # The Vercel function (api/agent.py) installs the agent from api/uv.lock: it must match
+      # apps/agent/pyproject.toml (tests/test_hosted.py checks the versions match apps/agent/uv.lock)
+      - name: Vercel function lock is current
+        working-directory: api
+        run: uv lock --check
+
       - name: Lint
         run: uv run ruff check . && uv run ruff format --check .
 

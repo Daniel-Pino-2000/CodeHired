@@ -33,6 +33,7 @@ from codehired_agent.providers.base import (
     ChatProvider,
     Message,
     ProviderError,
+    ProviderRateLimited,
     ToolCall,
     ToolSpec,
 )
@@ -59,6 +60,11 @@ TOKEN_BUDGET_MESSAGE = (
     "answer. Try a narrower request."
 )
 PROVIDER_ERROR_MESSAGE = "I could not reach the language model: {error}"
+# The provider's 429 that a short wait didn't cure (providers/retry.py): a per-minute or daily limit
+MODEL_LIMIT_MESSAGE = (
+    "The language model's free limit is used up for now. Try again in a few minutes; if it "
+    "still says so, the day's limit is reached and it resets at 00:00 UTC."
+)
 EMPTY_ANSWER_MESSAGE = "I have no answer to that. Could you rephrase the request?"
 
 
@@ -142,6 +148,9 @@ async def run_agent(
         call_started = time.perf_counter()
         try:
             response = await provider.complete(messages, tools)
+        except ProviderRateLimited as exc:
+            trajectory.error = str(exc)
+            return finish("provider_error", MODEL_LIMIT_MESSAGE)
         except ProviderError as exc:
             trajectory.error = str(exc)
             return finish("provider_error", PROVIDER_ERROR_MESSAGE.format(error=exc))

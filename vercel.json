@@ -5,7 +5,15 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm --filter @codehired/api --filter @codehired/web build",
   "outputDirectory": "apps/web/dist",
+  "functions": {
+    "api/agent.py": {
+      "maxDuration": 120,
+      "excludeFiles": "{.claude/**,.github/**,apps/**,docs/**,e2e/**,packages/**}"
+    }
+  },
   "rewrites": [
+    { "source": "/agent/(.*)", "destination": "/api/agent" },
+    { "source": "/api/agent/(.*)", "destination": "/api/agent" },
     { "source": "/api", "destination": "/api" },
     { "source": "/api/(.*)", "destination": "/api" },
     { "source": "/(.*)", "destination": "/index.html" }

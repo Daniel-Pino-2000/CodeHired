@@ -1,0 +1,117 @@
+"""The hosted demo's daily limits (#127), below the model provider's own.
+
+Groq's free plan gives about 200,000 tokens a day for everyone who uses the demo, and a chat costs
+about 9,000 to 10,000. So the agent keeps its own count, per UTC day, in its database (db.py), and
+every instance of the hosted function shares it:
+
+- `AGENT_DAILY_TOKEN_BUDGET`: model tokens a day, chats and fit checks together (cached fit checks
+  cost nothing). A request starts only while at least `AGENT_MIN_TOKENS_TO_START` are left, and
+  runs with what is left as its own token budget, which the loop checks before each model call
+  (loop.py). Requests running at the same moment can each take what is left, so the day can end a
+  few thousand tokens past the budget: the budget sits 20% under the provider's limit for that.
+- `AGENT_CHATS_PER_USER_PER_DAY`: chat messages one account may send a day.
+
+Zero turns a limit off, the default outside the hosted demo.
+"""
+
+import math
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from codehired_agent.db import Database
+
+# Days of counts to keep, for a look back at the demo's use
+KEEP_DAYS = 30
+
+BUDGET_USED_MESSAGE = (
+    "The demo has used today's free model budget; it resets at 00:00 UTC. Meanwhile, the README "
+    "shows a recorded conversation with the agent."
+)
+CHATS_USED_MESSAGE = (
+    "You have sent today's {limit} messages to the agent; they reset at 00:00 UTC. The fit "
+    "check on each job page still works."
+)
+
+
+@dataclass(frozen=True)
+class DayTotal:
+    day: str
+    tokens: int
+    requests: int
+
+
+class DailyUsage:
+    def __init__(
+        self,
+        db: Database,
+        token_budget: int = 0,
+        chats_per_user: int = 0,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._db = db
+        self.token_budget = token_budget
+        self.chats_per_user = chats_per_user
+        self._clock = clock
+
+    def today(self) -> str:
+        return datetime.fromtimestamp(self._clock(), UTC).date().isoformat()
+
+    def seconds_until_reset(self) -> int:
+        now = datetime.fromtimestamp(self._clock(), UTC)
+        midnight = datetime(now.year, now.month, now.day, tzinfo=UTC) + timedelta(days=1)
+        return max(math.ceil((midnight - now).total_seconds()), 1)
+
+    async def tokens_left(self) -> int | None:
+        """Tokens left today, or None without a budget."""
+        if self.token_budget <= 0:
+            return None
+        found = await self._db.execute(
+            "SELECT tokens FROM agent_daily_usage WHERE day = ?", (self.today(),)
+        )
+        used = int(found.rows[0][0] or 0) if found.rows else 0
+        return max(self.token_budget - used, 0)
+
+    async def add_tokens(self, tokens: int) -> DayTotal:
+        """Count one request's tokens; returns the day's total so far."""
+        day = self.today()
+        found = await self._db.execute(
+            "INSERT INTO agent_daily_usage (day, tokens, requests) VALUES (?, ?, 1)"
+            " ON CONFLICT (day) DO UPDATE SET tokens = tokens + excluded.tokens,"
+            " requests = requests + 1"
+            " RETURNING tokens, requests",
+            (day, tokens),
+        )
+        row = found.rows[0] if found.rows else (tokens, 1)
+        return DayTotal(day, int(row[0] or 0), int(row[1] or 0))
+
+    async def take_chat(self, user_id: int) -> int | None:
+        """Count one chat message for the user. Returns how many they have left today (None
+        without a cap), or raises `ChatsUsedUp` when they had none left: the check and the count
+        are one statement, so two messages at once can't both take the last one."""
+        if self.chats_per_user <= 0:
+            return None
+        day = self.today()
+        await self._forget_old(day)
+        found = await self._db.execute(
+            "INSERT INTO agent_user_chats (day, user_id, chats) VALUES (?, ?, 1)"
+            " ON CONFLICT (day, user_id) DO UPDATE SET chats = chats + 1"
+            " WHERE chats < ?"
+            " RETURNING chats",
+            (day, user_id, self.chats_per_user),
+        )
+        if not found.rows:
+            raise ChatsUsedUp(self.chats_per_user)
+        return max(self.chats_per_user - int(found.rows[0][0] or 0), 0)
+
+    async def _forget_old(self, day: str) -> None:
+        oldest = (datetime.fromisoformat(day) - timedelta(days=KEEP_DAYS)).date().isoformat()
+        await self._db.execute("DELETE FROM agent_user_chats WHERE day < ?", (oldest,))
+        await self._db.execute("DELETE FROM agent_daily_usage WHERE day < ?", (oldest,))
+
+
+class ChatsUsedUp(Exception):
+    def __init__(self, limit: int) -> None:
+        super().__init__(CHATS_USED_MESSAGE.format(limit=limit))
+        self.limit = limit

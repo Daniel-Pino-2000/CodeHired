@@ -5,7 +5,8 @@ and the model gets back an id and a summary to show. Only `POST /agent/actions/{
 (app.py), sent by the user's client with the same session, takes the action out and performs it.
 No tool can take an action out of this store, so no prompt can make the model write.
 
-In memory, for one process: a restart loses pending actions and the user is asked again.
+Kept in the agent's database (db.py): in memory for one process locally, in CodeHired's database
+when hosted, where any instance of the function may get the confirm.
 """
 
 import secrets
@@ -13,9 +14,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from threading import Lock
 
 from codehired_agent.api_client import NewApplication
+from codehired_agent.db import Database, SqliteDatabase
 
 # Long enough to read the summary and click; short enough that an old id is useless
 PENDING_TTL_SECONDS = 10 * 60
@@ -59,19 +60,22 @@ class PendingAction:
 
 
 class PendingActionStore:
+    """Pending actions in the agent's database (db.py), so the confirm can reach any instance of
+    the hosted function, not only the one that ran the chat."""
+
     def __init__(
         self,
+        db: Database | None = None,
         ttl_seconds: float = PENDING_TTL_SECONDS,
         clock: Callable[[], float] = time.time,
     ) -> None:
+        self._db = db or SqliteDatabase()
         self._ttl = ttl_seconds
         self._clock = clock
-        self._lock = Lock()
-        self._pending: dict[str, PendingAction] = {}
-        # Confirmed ids, with when to forget them
-        self._used: dict[str, float] = {}
 
-    def add(self, session_key: str, application: NewApplication, summary: str) -> PendingAction:
+    async def add(
+        self, session_key: str, application: NewApplication, summary: str
+    ) -> PendingAction:
         action = PendingAction(
             # 128 random bits: an id can't be guessed, only read from the conversation
             id=secrets.token_urlsafe(16),
@@ -80,35 +84,63 @@ class PendingActionStore:
             summary=summary,
             expires_at=self._clock() + self._ttl,
         )
-        with self._lock:
-            self._forget_old()
-            self._pending[action.id] = action
+        await self._forget_old()
+        await self._db.execute(
+            "INSERT INTO agent_pending_actions (id, session_key, application, summary, expires_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (
+                action.id,
+                session_key,
+                application.model_dump_json(),
+                summary,
+                action.expires_at,
+            ),
+        )
         return action
 
-    def take(self, action_id: str, session_key: str) -> PendingAction:
-        """Remove the action and return it, once: a second call for the same id fails.
+    async def take(self, action_id: str, session_key: str) -> PendingAction:
+        """Mark the action used and return it, once: a second call for the same id fails.
 
         Another session's id reads as unknown (and stays pending for its owner), so an id that
         leaked into someone else's hands can neither be confirmed nor probed by them."""
-        with self._lock:
-            self._forget_old()
-            if action_id in self._used:
-                raise PendingActionUsed()
-            action = self._pending.get(action_id)
-            if action is None or not secrets.compare_digest(action.session_key, session_key):
-                raise PendingActionNotFound()
-            del self._pending[action_id]
-            if action.expires_at <= self._clock():
-                raise PendingActionExpired()
-            self._used[action_id] = self._clock() + USED_MEMORY_SECONDS
-            return action
-
-    def _forget_old(self) -> None:
-        # Expired actions stay until a take() reports them; an hour later they are dropped
+        await self._forget_old()
+        found = await self._db.execute(
+            "SELECT session_key, application, summary, expires_at, used_at"
+            " FROM agent_pending_actions WHERE id = ?",
+            (action_id,),
+        )
+        if not found.rows:
+            raise PendingActionNotFound()
+        owner, application, summary, expires_at, used_at = found.rows[0]
+        if not secrets.compare_digest(str(owner), session_key):
+            raise PendingActionNotFound()
+        if used_at is not None:
+            raise PendingActionUsed()
         now = self._clock()
-        for action_id in [
-            i for i, a in self._pending.items() if a.expires_at + USED_MEMORY_SECONDS <= now
-        ]:
-            del self._pending[action_id]
-        for action_id in [i for i, until in self._used.items() if until <= now]:
-            del self._used[action_id]
+        if float(expires_at or 0) <= now:
+            await self._db.execute("DELETE FROM agent_pending_actions WHERE id = ?", (action_id,))
+            raise PendingActionExpired()
+        # Two confirms at once: only the one whose update finds the row unused goes on
+        claimed = await self._db.execute(
+            "UPDATE agent_pending_actions SET used_at = ? WHERE id = ? AND used_at IS NULL",
+            (now, action_id),
+        )
+        if claimed.rows_affected != 1:
+            raise PendingActionUsed()
+        return PendingAction(
+            id=action_id,
+            session_key=session_key,
+            application=NewApplication.model_validate_json(str(application)),
+            summary=str(summary),
+            expires_at=float(expires_at or 0),
+        )
+
+    async def _forget_old(self) -> None:
+        # An expired action stays until a take() reports it, a confirmed one is remembered so a
+        # second confirm says "already confirmed"; an hour later both are dropped
+        now = self._clock()
+        await self._db.execute(
+            "DELETE FROM agent_pending_actions WHERE expires_at + ? <= ?"
+            " OR (used_at IS NOT NULL AND used_at + ? <= ?)",
+            (USED_MEMORY_SECONDS, now, USED_MEMORY_SECONDS, now),
+        )

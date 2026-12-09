@@ -48,7 +48,9 @@ The API's AI job summaries (#19) stay on Gemini Flash: the API reads its own `AG
 at 15 a day. Keep the keys apart on your machine: `GEMINI_API_KEY` and `GROQ_API_KEY` as user
 environment variables, and set `AGENT_API_KEY` per process (in `apps/agent/.env`, or by the
 evaluation launcher) to the key of the endpoint in `AGENT_BASE_URL`. A key set globally as
-`AGENT_API_KEY` would be sent to whichever endpoint `AGENT_BASE_URL` names.
+`AGENT_API_KEY` would be sent to whichever endpoint `AGENT_BASE_URL` names. For the same reason the
+hosted demo on Vercel reads its Groq key from `GROQ_API_KEY` and ignores the `AGENT_*` model
+settings, which there belong to the API's summaries (see [The hosted demo](#the-hosted-demo-127)).
 
 Claude is not called through the paid API. It reaches the same tools through the MCP server
 (`uv run codehired-mcp`) in Claude Desktop or Claude Code, which needs no model quota at all.
@@ -145,8 +147,10 @@ Tool errors, unknown tools, invalid JSON arguments and timeouts go back to the m
 results, so it can correct itself. A model error ends the request with `stop_reason: provider_error`
 and a readable answer.
 
-The rate limit and the pending actions live in memory, for one process. Behind a proxy, run uvicorn
-with `--forwarded-allow-ips` so the client IP is the user's, not the proxy's.
+The rate limit lives in memory, for one process. Pending actions and cached fit checks live in the
+agent's database (`codehired_agent/db.py`): in memory for one process locally, in CodeHired's
+Turso database when hosted. Behind a proxy, run uvicorn with `--forwarded-allow-ips` so the client
+IP is the user's, not the proxy's.
 
 ## The fit check: "Am I a good fit?" (#132)
 
@@ -215,25 +219,59 @@ Node/TypeScript/PostgreSQL profile against "Senior Backend Engineer (Node.js)"):
 | The model's `429` | `429` | "The AI model is busy right now..." |
 | Two unreadable answers, or a model error | `502` | |
 
-- **Cache:** answers are kept in memory per session (its hash, never the token), job (its whole
-  record, so an edited posting gets a fresh check), profile, prompt version and model, for 7 days
-  and up to 1,000 entries. Reopening a job page costs no model call, and a cached answer doesn't
+- **Cache:** answers are kept in the agent's database per session (its hash, never the token), job
+  (its whole record, so an edited posting gets a fresh check), profile, prompt version and model,
+  for 7 days. Reopening a job page costs no model call, and a cached answer doesn't
   count against the rate limit (`cached: true`).
 - **Budget:** one check is one model call of about 2,000 to 3,000 tokens (about 4,000 with the
   retry), well under the issue's estimate of 10,000. The retry is skipped when it would pass
-  `AGENT_FIT_CHECK_TOKEN_BUDGET` (16,000). The daily budget and per-user cap of the hosted demo
-  are #127's.
+  `AGENT_FIT_CHECK_TOKEN_BUDGET` (16,000). On the hosted demo each check also counts against the
+  day's token budget (cached ones cost nothing): see [The hosted demo](#the-hosted-demo-127).
 - **Privacy:** the model sees the profile's skills, desired level and desired workplace, never the
   resume file, the user's name or email.
 
 **Web:** `apps/web/src/components/FitCheck.tsx`, above the AI summary on the job page. Signed out,
 it links to the sign-in page. In development Vite forwards `/agent/*` to `pnpm dev:agent` on port
-8000, so the session cookie reaches it. In production the panel is hidden until the agent is
-hosted (#127) and `VITE_AGENT_URL` names its origin (`''` when it is served under the web app's own
-origin, which the cookie needs).
+8000, so the session cookie reaches it. On Vercel the agent is hosted under the web app's own
+origin (#127), and the build sets `VITE_AGENT_URL` to `''`. Elsewhere (Docker, a plain build) the
+panel is hidden unless `VITE_AGENT_URL` names the agent's origin.
 
 The evaluation (24 postings with known deal-breakers, `uv run fit-eval`) is in
 [agent_eval.md](agent_eval.md#fit-check-evaluation-132).
+
+## The hosted demo (#127)
+
+On Vercel the agent runs as a Python function in the web app's own project:
+`codehired_agent/hosted.py`, served by `api/agent.py` under `/agent/*`. How it is built and
+deployed, and its variables: [deploy.md](deploy.md#the-agent-demo). What it changes:
+
+- **Who:** signed-in users only. `POST /agent/chat` asks the API (`GET /auth/me`) whose session the
+  cookie is, and answers `401` without one (`AGENT_REQUIRE_SIGN_IN`). The fit check already
+  needed a session.
+- **The model:** Groq `openai/gpt-oss-120b`, its key in `GROQ_API_KEY`. Without the key every
+  model endpoint answers `503` with "The agent isn't set up on this server yet", and
+  `GET /agent/health` says `"model_configured": false`.
+- **The daily limits** (`codehired_agent/usage.py`), per UTC day, in the database so every
+  instance shares them:
+
+  | Limit | Hosted default | Setting | When it runs out |
+  | --- | --- | --- | --- |
+  | Model tokens, chats and fit checks together | 160,000 | `AGENT_DAILY_TOKEN_BUDGET` | `429`, "The demo has used today's free model budget; it resets at 00:00 UTC", with `Retry-After` until midnight |
+  | Chat messages per account | 5 | `AGENT_CHATS_PER_USER_PER_DAY` | `429` naming the cap |
+  | Tokens left to start a request | 10,000 | `AGENT_MIN_TOKENS_TO_START` | the same `429` as the budget |
+
+  A request runs with the smaller of its own budget (`AGENT_TOKEN_BUDGET`) and what the day has
+  left, so the loop's check before each model call keeps it inside the day. The tokens it used
+  are added when it ends. Outside the hosted demo both limits are 0: off.
+- **Groq's own 429** (8,000 tokens a minute on the free plan, which one chat can pass):
+  `providers/retry.py` waits once when `retry-after` is 20 seconds or less, then calls again. A
+  longer wait or a second 429 ends the chat with a readable answer ("The language model's free
+  limit is used up for now..."), never a `500`. The fit check answers `429`.
+- **The reply** lists the tools the agent ran (`tool_calls`: name, arguments, whether it worked)
+  and `chats_left_today`, for the assistant page (`apps/web/src/pages/Assistant.tsx`), which also
+  shows the confirm button of each pending save.
+- **Logs:** no trajectory file (the file system is read-only); the log line of each request, and
+  one with the day's token total, go to the function's log.
 
 ## Trajectory log
 

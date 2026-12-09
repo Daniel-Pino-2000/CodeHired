@@ -214,9 +214,9 @@ def test_quotes_match_despite_typography_and_case() -> None:
     assert not quote_in("You'll need 10+ years", description)
 
 
-def test_the_cache_answers_the_same_user_job_and_profile_only() -> None:
+async def test_the_cache_answers_the_same_user_job_and_profile_only() -> None:
     now = [0.0]
-    cache = FitCheckCache(max_entries=2, ttl_seconds=60, clock=lambda: now[0])
+    cache = FitCheckCache(ttl_seconds=60, clock=lambda: now[0])
     job, candidate = make_job(), make_candidate()
     key = FitCheckCache.key("session-a", job, candidate, "model")
     check = FitCheck.model_validate(
@@ -245,14 +245,14 @@ def test_the_cache_answers_the_same_user_job_and_profile_only() -> None:
             "checked_at": "2026-12-07T00:00:00+00:00",
         }
     )
-    cache.put(key, check)
+    await cache.put(key, check)
 
-    hit = cache.get(key)
+    hit = await cache.get(key)
     assert hit is not None and hit.cached
-    assert cache.get(FitCheckCache.key("session-b", job, candidate, "model")) is None
+    assert await cache.get(FitCheckCache.key("session-b", job, candidate, "model")) is None
     other_profile = make_candidate(skills=["python"])
-    assert cache.get(FitCheckCache.key("session-a", job, other_profile, "model")) is None
+    assert await cache.get(FitCheckCache.key("session-a", job, other_profile, "model")) is None
     edited = make_job(description=DESCRIPTION + " Now hybrid.")
-    assert cache.get(FitCheckCache.key("session-a", edited, candidate, "model")) is None
+    assert await cache.get(FitCheckCache.key("session-a", edited, candidate, "model")) is None
     now[0] = 61
-    assert cache.get(key) is None
+    assert await cache.get(key) is None

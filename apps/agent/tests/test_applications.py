@@ -98,7 +98,7 @@ async def test_save_only_stores_a_pending_action(
         'Save "Backend Engineer" at Acme as applied, with the note "Referred by Sam"'
     )
     assert "cannot confirm" in result.message
-    action = store.take(result.pending_action.id, signed_in.session_key or "")
+    action = await store.take(result.pending_action.id, signed_in.session_key or "")
     assert action.application == NewApplication(
         job_id=JOB_ID, status="applied", notes="Referred by Sam"
     )
@@ -152,58 +152,59 @@ async def test_save_without_a_session_asks_nothing_of_the_api(
 # The store
 
 
-def new_action(store: PendingActionStore, session_key: str = "owner") -> str:
+async def new_action(store: PendingActionStore, session_key: str = "owner") -> str:
     application = NewApplication(job_id=JOB_ID, status="applied")
-    return store.add(session_key, application, "Save it").id
+    return (await store.add(session_key, application, "Save it")).id
 
 
-def test_an_action_is_taken_once() -> None:
+async def test_an_action_is_taken_once() -> None:
     store = PendingActionStore()
-    action_id = new_action(store)
+    action_id = await new_action(store)
 
-    assert store.take(action_id, "owner").application.job_id == JOB_ID
+    assert (await store.take(action_id, "owner")).application.job_id == JOB_ID
     with pytest.raises(PendingActionUsed):
-        store.take(action_id, "owner")
+        await store.take(action_id, "owner")
 
 
-def test_an_expired_action_is_refused() -> None:
+async def test_an_expired_action_is_refused() -> None:
     clock = Clock()
     store = PendingActionStore(ttl_seconds=600, clock=clock)
-    action_id = new_action(store)
+    action_id = await new_action(store)
 
     clock.now += 600
     with pytest.raises(PendingActionExpired):
-        store.take(action_id, "owner")
+        await store.take(action_id, "owner")
     with pytest.raises(PendingActionNotFound):
-        store.take(action_id, "owner")
+        await store.take(action_id, "owner")
 
 
-def test_another_session_can_neither_take_nor_spoil_an_action() -> None:
+async def test_another_session_can_neither_take_nor_spoil_an_action() -> None:
     store = PendingActionStore()
-    action_id = new_action(store)
+    action_id = await new_action(store)
 
     with pytest.raises(PendingActionNotFound):
-        store.take(action_id, "someone-else")
-    assert store.take(action_id, "owner").id == action_id
+        await store.take(action_id, "someone-else")
+    assert (await store.take(action_id, "owner")).id == action_id
 
 
-def test_ids_are_random_and_unknown_ones_are_refused() -> None:
+async def test_ids_are_random_and_unknown_ones_are_refused() -> None:
     store = PendingActionStore()
-    ids = {new_action(store) for _ in range(100)}
+    ids = {await new_action(store) for _ in range(100)}
 
     assert len(ids) == 100
     assert all(len(i) >= 22 for i in ids)
     with pytest.raises(PendingActionNotFound):
-        store.take("1", "owner")
+        await store.take("1", "owner")
 
 
-def test_old_actions_are_forgotten() -> None:
+async def test_old_actions_are_forgotten() -> None:
     clock = Clock()
     store = PendingActionStore(ttl_seconds=600, clock=clock)
-    used = new_action(store)
-    store.take(used, "owner")
+    used = await new_action(store)
+    await store.take(used, "owner")
     clock.now += 2 * 3600
-    new_action(store)  # any access cleans up
+    await new_action(store)  # any access cleans up
 
-    assert store._pending.keys().isdisjoint({used})  # pyright: ignore[reportPrivateUsage]
-    assert not store._used  # pyright: ignore[reportPrivateUsage]
+    # The used one is gone: a second confirm now reads as unknown, not as "already confirmed"
+    with pytest.raises(PendingActionNotFound):
+        await store.take(used, "owner")

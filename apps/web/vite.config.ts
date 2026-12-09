@@ -15,6 +15,12 @@ const apiProxy = {
   }
 }
 
+// On Vercel the agent is hosted under this same origin (`/agent/*`, #127; docs/deploy.md), so the
+// "Am I a good fit?" check and the assistant are shown. Elsewhere (Docker, a plain `vite build`)
+// they stay hidden unless VITE_AGENT_URL names the agent's origin. `VERCEL` is set on Vercel's
+// build machines (https://vercel.com/docs/environment-variables/system-environment-variables).
+if (process.env.VERCEL && process.env.VITE_AGENT_URL === undefined) process.env.VITE_AGENT_URL = ''
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],

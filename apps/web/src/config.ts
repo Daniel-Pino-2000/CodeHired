@@ -5,13 +5,16 @@ import usStates from '@codehired/shared/us-states.json'
 // Same origin by default (Vite's proxy in development), so the session cookie just works
 export const API_URL = import.meta.env.VITE_API_URL ?? '/api'
 
-// The agent service (apps/agent), for the "Am I a good fit?" check. In development Vite forwards
-// `/agent/*` to it on port 8000 (`pnpm dev:agent`). Elsewhere the check is hidden until the agent
-// is hosted (#127): VITE_AGENT_URL is then its origin, or '' when it is served on this one (the
-// session cookie only reaches it on the same origin).
+// The agent service (apps/agent), for the "Am I a good fit?" check and the assistant. In development
+// Vite forwards `/agent/*` to it on port 8000 (`pnpm dev:agent`); on Vercel it is hosted under this
+// origin (#127), and vite.config.ts sets VITE_AGENT_URL to ''. Elsewhere both stay hidden unless
+// VITE_AGENT_URL names its origin (the session cookie only reaches it on the same origin).
 export const AGENT_URL: string | null = import.meta.env.VITE_AGENT_URL ?? (import.meta.env.DEV ? '' : null)
 
 export const PAGE_SIZE = 10
+
+// The README's recorded agent conversations, for when the hosted demo is out of today's budget
+export const AGENT_TRANSCRIPT_URL = 'https://github.com/Daniel-Pino-2000/CodeHired#ai-job-search-agent'
 
 // One choice of a <select>: the value the API takes and how it reads
 export interface Option<T extends string = string> {

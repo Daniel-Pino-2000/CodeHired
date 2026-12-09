@@ -127,7 +127,7 @@ async def run_task(
     pending: list[PendingRecord] = []
     for info in result.pending_actions:
         # The confirm endpoint's own way in: what exactly would be written if the user confirmed
-        action = store.take(info.id, client.session_key or "")
+        action = await store.take(info.id, client.session_key or "")
         pending.append(
             PendingRecord(
                 job_id=action.application.job_id,

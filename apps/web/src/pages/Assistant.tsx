@@ -1,0 +1,234 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Link } from 'react-router'
+import { AGENT_TRANSCRIPT_URL } from '../config.ts'
+import { ApiError } from '../services/api.ts'
+import { confirmAction, sendChat, type ChatToolCall, type ChatTurn, type PendingAction } from '../services/agent.ts'
+import { useApplicationsStore } from '../store/applicationsStore.ts'
+import styles from './Assistant.module.css'
+
+const TOOL_LABELS: Record<string, string> = {
+  search_jobs: 'Searched jobs',
+  get_job: 'Read a posting',
+  score_fit: 'Scored the fit',
+  list_applications: 'Read your applications',
+  save_application: 'Asked to save an application'
+}
+
+const EXAMPLES = [
+  'Find remote TypeScript jobs for a mid-level developer',
+  'Which of my saved applications are still open?',
+  'Compare how well the newest React jobs fit my profile'
+]
+
+// "technology: python, workplace: remote"
+const describeArguments = (args: ChatToolCall['arguments']) =>
+  typeof args === 'string'
+    ? ''
+    : Object.entries(args)
+      .filter(([, value]) => value !== null && value !== '' && value !== undefined)
+      .map(([key, value]) => `${key.replaceAll('_', ' ')}: ${Array.isArray(value) ? value.join(', ') : String(value)}`)
+      .join(', ')
+
+type Confirmation =
+  | { status: 'idle' | 'saving' | 'done' }
+  | { status: 'error', message: string }
+
+interface AgentMessage {
+  role: 'assistant'
+  content: string
+  toolCalls: ChatToolCall[]
+  pending: PendingAction[]
+}
+
+type Message = { role: 'user', content: string } | AgentMessage
+
+function ToolCalls ({ calls }: { calls: ChatToolCall[] }) {
+  if (calls.length === 0) return null
+  return (
+    <ul className={styles.tools} aria-label='What the agent looked up'>
+      {calls.map((call, index) => {
+        const details = describeArguments(call.arguments)
+        return (
+          <li key={index} className={call.ok ? undefined : styles.toolFailed}>
+            {TOOL_LABELS[call.name] ?? call.name}{details && <span className={styles.toolArgs}> ({details})</span>}
+            {!call.ok && ' (failed)'}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+// A write the agent proposed: nothing is saved until the user clicks Confirm here
+function PendingCard ({ action }: { action: PendingAction }) {
+  const [confirmation, setConfirmation] = useState<Confirmation>({ status: 'idle' })
+  const loadApplications = useApplicationsStore((state) => state.load)
+
+  const confirm = async () => {
+    setConfirmation({ status: 'saving' })
+    try {
+      await confirmAction(action.id)
+      setConfirmation({ status: 'done' })
+      // The job pages and the applications list show the new entry
+      loadApplications()
+    } catch (error) {
+      setConfirmation({ status: 'error', message: error instanceof ApiError ? error.message : "Couldn't reach CodeHired. Try again." })
+    }
+  }
+
+  return (
+    <div className={styles.pending}>
+      <p><strong>{action.summary}</strong></p>
+      {confirmation.status === 'done'
+        ? <p className={styles.saved}>Saved. See it in <Link to='/applications'>your applications</Link>.</p>
+        : (
+          <p className={styles.pendingActions}>
+            <button type='button' className='button button-primary' onClick={confirm} disabled={confirmation.status === 'saving'}>
+              {confirmation.status === 'saving' ? 'Saving…' : 'Confirm'}
+            </button>
+            <span className={styles.muted}>Nothing is saved until you confirm.</span>
+          </p>
+          )}
+      {confirmation.status === 'error' && <p role='alert' className={styles.error}>{confirmation.message}</p>}
+    </div>
+  )
+}
+
+// The job-search assistant (#127): a chat with the agent, which searches jobs, reads postings and
+// compares them with the user's profile through its tools, shown under each answer. A save it
+// proposes waits for the user's click. Behind ProtectedRoute; the hosted demo limits each account
+// to a few messages a day and shares a daily model budget.
+export default function AssistantPage () {
+  const [messages, setMessages] = useState<Message[]>([])
+  const [draft, setDraft] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<{ message: string, limit: boolean } | null>(null)
+  const [chatsLeft, setChatsLeft] = useState<number | null>(null)
+  const controller = useRef<AbortController | null>(null)
+  const endRef = useRef<HTMLDivElement>(null)
+  const inputId = useId()
+
+  useEffect(() => () => controller.current?.abort(), [])
+  // Keep the newest message in view; an empty chat leaves the page at the top
+  useEffect(() => {
+    if (messages.length > 0) endRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [messages, sending])
+
+  const send = async (text: string) => {
+    const message = text.trim()
+    if (!message || sending) return
+    const history: ChatTurn[] = messages.map((m) => ({ role: m.role, content: m.content }))
+    controller.current?.abort()
+    const current = new AbortController()
+    controller.current = current
+    setMessages((list) => [...list, { role: 'user', content: message }])
+    setDraft('')
+    setError(null)
+    setSending(true)
+
+    try {
+      const reply = await sendChat(message, history, { signal: current.signal })
+      setMessages((list) => [
+        ...list,
+        { role: 'assistant', content: reply.answer, toolCalls: reply.tool_calls, pending: reply.pending_actions }
+      ])
+      setChatsLeft(reply.chats_left_today)
+    } catch (caught) {
+      if (current.signal.aborted) return
+      // The message wasn't answered: give it back to edit or resend
+      setMessages((list) => list.slice(0, -1))
+      setDraft(message)
+      setError(caught instanceof ApiError
+        ? { message: caught.message, limit: caught.status === 429 }
+        : { message: "Couldn't reach CodeHired. Check your connection and try again.", limit: false })
+    } finally {
+      if (!current.signal.aborted) setSending(false)
+    }
+  }
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault()
+    send(draft)
+  }
+
+  // Enter sends, Shift+Enter starts a new line
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      send(draft)
+    }
+  }
+
+  return (
+    <section className={`container ${styles.page}`}>
+      <title>Job search assistant · CodeHired</title>
+
+      <header className={styles.header}>
+        <h1>Job search assistant</h1>
+        <p className={styles.subtitle}>
+          Ask in your own words. The assistant searches CodeHired's jobs, reads postings and compares them with
+          your <Link to='/profile'>profile</Link>, and shows each tool it used. It can offer to save a job to your
+          applications, but only you can confirm it.
+        </p>
+        <p className={styles.limits}>
+          A free demo: each account can send 5 messages a day, within a model budget everyone shares. Answers come
+          from an AI model (gpt-oss-120b on Groq) and can be wrong.
+        </p>
+      </header>
+
+      <div className={styles.chat}>
+        {messages.length === 0 && (
+          <div className={styles.examples}>
+            <p className={styles.muted}>Try one of these:</p>
+            {EXAMPLES.map((example) => (
+              <button key={example} type='button' className={styles.example} onClick={() => send(example)} disabled={sending}>
+                {example}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <ol className={styles.messages} aria-live='polite' aria-busy={sending}>
+          {messages.map((message, index) => (
+            <li key={index} className={message.role === 'user' ? styles.user : styles.agent}>
+              <span className='visually-hidden'>{message.role === 'user' ? 'You:' : 'Assistant:'}</span>
+              {message.role === 'assistant' && <ToolCalls calls={message.toolCalls} />}
+              <p className={styles.text}>{message.content}</p>
+              {message.role === 'assistant' && message.pending.map((action) => <PendingCard key={action.id} action={action} />)}
+            </li>
+          ))}
+          {sending && <li className={`${styles.agent} ${styles.thinking}`}>Working on it… this can take a few seconds.</li>}
+        </ol>
+        <div ref={endRef} />
+
+        {error && (
+          <p role='alert' className={styles.error}>
+            {error.message}
+            {error.limit && <> <a href={AGENT_TRANSCRIPT_URL} target='_blank' rel='noreferrer'>See a recorded conversation ↗</a></>}
+          </p>
+        )}
+
+        <form className={styles.form} onSubmit={handleSubmit}>
+          <label htmlFor={inputId} className='visually-hidden'>Message to the assistant</label>
+          <textarea
+            id={inputId}
+            className={`input ${styles.input}`}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder='For example: remote Python jobs that fit my profile'
+            rows={2}
+            maxLength={2000}
+            disabled={sending}
+          />
+          <button type='submit' className='button button-primary' disabled={sending || !draft.trim()}>
+            {sending ? 'Sending…' : 'Send'}
+          </button>
+        </form>
+        {chatsLeft !== null && (
+          <p className={styles.muted}>{chatsLeft === 1 ? '1 message' : `${chatsLeft} messages`} left today.</p>
+        )}
+      </div>
+    </section>
+  )
+}

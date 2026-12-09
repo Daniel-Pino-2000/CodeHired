@@ -24,6 +24,17 @@ class Settings(BaseSettings):
     # Tokens one fit check may use (fitcheck.py): one model call is about 4,000 to 6,000, and the
     # retry after an invalid answer is skipped when it would go past this
     agent_fit_check_token_budget: int = 16_000
+    # Where pending writes, cached fit checks and the daily counts live (db.py): CodeHired's Turso
+    # database when hosted; empty: in memory
+    database_url: str = ""
+    database_auth_token: str = ""
+    # The hosted demo's limits (usage.py, #127); 0: no limit
+    agent_daily_token_budget: int = 0
+    agent_chats_per_user_per_day: int = 0
+    # A request starts only while the daily budget has this many tokens left: about one chat
+    agent_min_tokens_to_start: int = 10_000
+    # POST /agent/chat answers 401 without a signed-in session (the hosted demo)
+    agent_require_sign_in: bool = False
 
 
 def get_settings() -> Settings:
