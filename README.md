@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/Daniel-Pino-2000/CodeHired/actions/workflows/ci.yml/badge.svg)](https://github.com/Daniel-Pino-2000/CodeHired/actions/workflows/ci.yml)
 
+**Live: https://codehired.vercel.app**
+
 CodeHired is a web platform that helps developers find and apply for programming jobs. It brings job listings, search, and application tracking together in one place, so candidates can go from browsing to applying without bouncing between multiple sites.
 
 ## Features
