@@ -3,7 +3,10 @@ import { beforeEach, describe, test } from 'node:test'
 import request from 'supertest'
 import { alertLabel, runAlertDigest } from '../src/alerts/digest.js'
 import { renderAlertEmail } from '../src/alerts/email.js'
-import { createResendMailer, type EmailMessage, type Mailer } from '../src/alerts/mailer.js'
+import {
+  buildMimeMessage, chooseMailer, createGmailMailer, createResendMailer, encodeHeaderWords, GMAIL_SEND_URL, GMAIL_TOKEN_URL,
+  GmailInvalidGrantError, type EmailMessage, type Mailer
+} from '../src/alerts/mailer.js'
 import { createApp } from '../src/app.js'
 import { db } from '../src/db/database.js'
 import { runMigrations } from '../src/db/migrations.js'
@@ -241,6 +244,20 @@ describe('runAlertDigest', () => {
     assert.equal(await lastChecked(search.id), iso(before))
   })
 
+  test('stops the run when the mailer cannot send anything, leaving the rest for the next run', async () => {
+    const now = new Date('2026-12-08T12:00:00Z')
+    await addJob('new', { title: 'New job', firstSeen: new Date(now.getTime() - HOUR) })
+    for (let index = 0; index < 3; index++) await addSearch({ text: 'job' }, new Date(now.getTime() - 24 * HOUR))
+
+    let attempts = 0
+    const mailer: Mailer = { async send () { attempts++; throw new GmailInvalidGrantError() } }
+    const lines: string[] = []
+    const summary = await runAlertDigest({ mailer, siteUrl: SITE, budget: unlimited(), now, log: (line) => lines.push(line) })
+    assert.deepEqual(summary, { due: 3, sent: 0, empty: 0, failed: 1, deferred: 2 })
+    assert.equal(attempts, 1)
+    assert.match(lines.join('\n'), /invalid_grant.*GMAIL_REFRESH_TOKEN/)
+  })
+
   test('stops at the email quota and leaves the rest for the next run', async () => {
     const now = new Date('2026-12-08T12:00:00Z')
     await addJob('new', { title: 'New job', firstSeen: new Date(now.getTime() - HOUR) })
@@ -308,5 +325,150 @@ describe('alert emails', () => {
       fetch: (async () => new Response(JSON.stringify({ message: 'Domain not verified' }), { status: 403 })) as unknown as typeof fetch
     })
     await assert.rejects(failing.send({ to: 'a@example.com', subject: 'x', html: 'x', text: 'x' }), /403: Domain not verified/)
+  })
+})
+
+// A fake Google: the token endpoint and Gmail's send endpoint, answering what each test tells it
+function fakeGoogle ({ token = () => json({ access_token: 'ya29.test', expires_in: 3600 }), send = () => json({ id: 'msg-1' }) }: {
+  token?: () => Response
+  send?: (call: number) => Response
+} = {}) {
+  const calls: Array<{ url: string, init: RequestInit }> = []
+  let sends = 0
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init })
+    if (url === GMAIL_TOKEN_URL) return token()
+    if (url === GMAIL_SEND_URL) return send(++sends)
+    throw new Error(`unexpected URL ${url}`)
+  }) as unknown as typeof fetch
+  return { fetchImpl, calls }
+}
+
+function json (body: object, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+const GMAIL = { clientId: 'client-id', clientSecret: 'client-secret', refreshToken: '1//refresh', from: 'CodeHired <codehired.test@gmail.com>' }
+const MESSAGE: EmailMessage = {
+  to: 'ana@example.com',
+  subject: '2 new jobs for "react", São Paulo',
+  html: '<p>Olá ✓</p>',
+  text: 'Olá ✓',
+  headers: { 'List-Unsubscribe': '<https://codehired.example/api/alerts/unsubscribe?token=t>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+}
+
+// The MIME message a send posted to Gmail, decoded from its base64url `raw`
+function postedMime (init: RequestInit) {
+  const { raw } = JSON.parse(String(init.body)) as { raw: string }
+  assert.match(raw, /^[A-Za-z0-9_-]+$/, 'raw is base64url, without padding')
+  return Buffer.from(raw, 'base64url').toString('utf8')
+}
+
+// The base64 body of the part with this content type
+function partBody (mime: string, type: string) {
+  const part = mime.split(/\r\n--codehired-\S+/).find((chunk) => chunk.includes(`Content-Type: ${type}; charset=UTF-8`))!
+  return Buffer.from(part.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8')
+}
+
+describe('Gmail mailer', () => {
+  test('trades the refresh token for an access token, then sends the raw message with it', async () => {
+    const { fetchImpl, calls } = fakeGoogle()
+    const mailer = createGmailMailer({ ...GMAIL, fetch: fetchImpl })
+    await mailer.send(MESSAGE)
+
+    assert.deepEqual(calls.map((call) => call.url), [GMAIL_TOKEN_URL, GMAIL_SEND_URL])
+    const tokenRequest = calls[0].init
+    assert.equal((tokenRequest.headers as Record<string, string>)['Content-Type'], 'application/x-www-form-urlencoded')
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(String(tokenRequest.body))), {
+      client_id: 'client-id', client_secret: 'client-secret', refresh_token: '1//refresh', grant_type: 'refresh_token'
+    })
+    assert.equal((calls[1].init.headers as Record<string, string>).Authorization, 'Bearer ya29.test')
+
+    const mime = postedMime(calls[1].init)
+    assert.match(mime, /^From: CodeHired <codehired\.test@gmail\.com>\r\n/)
+    assert.match(mime, /\r\nTo: ana@example\.com\r\n/)
+    assert.match(mime, /\r\nList-Unsubscribe: <https:\/\/codehired\.example\/api\/alerts\/unsubscribe\?token=t>\r\n/)
+    assert.match(mime, /\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n/)
+    assert.match(mime, /\r\nMIME-Version: 1\.0\r\nContent-Type: multipart\/alternative; boundary="codehired-[\w-]+"\r\n/)
+    const subject = mime.match(/\r\nSubject: ((?:.*)(?:\r\n .*)*)\r\n/)![1]
+    assert.match(subject, /^=\?UTF-8\?B\?/)
+    const decoded = subject.split('\r\n ').map((word) => Buffer.from(word.slice(10, -2), 'base64').toString('utf8')).join('')
+    assert.equal(decoded, MESSAGE.subject)
+    assert.equal(partBody(mime, 'text/plain'), 'Olá ✓')
+    assert.equal(partBody(mime, 'text/html'), '<p>Olá ✓</p>')
+    // The text part first: mail clients show the last part they can
+    assert.ok(mime.indexOf('text/plain') < mime.indexOf('text/html'))
+
+    // The access token is kept for the next email
+    await mailer.send(MESSAGE)
+    assert.deepEqual(calls.map((call) => call.url), [GMAIL_TOKEN_URL, GMAIL_SEND_URL, GMAIL_SEND_URL])
+  })
+
+  test('refreshes the access token once it has run out, or when Gmail answers 401', async () => {
+    let clock = 0
+    const { fetchImpl, calls } = fakeGoogle({ send: (call) => call === 3 ? json({ error: { message: 'Invalid Credentials' } }, 401) : json({ id: 'x' }) })
+    const mailer = createGmailMailer({ ...GMAIL, fetch: fetchImpl, now: () => clock })
+    await mailer.send(MESSAGE)
+    clock = 3600 * 1000
+    await mailer.send(MESSAGE)
+    await mailer.send(MESSAGE)
+    assert.deepEqual(calls.map((call) => call.url === GMAIL_TOKEN_URL ? 'token' : 'send'), ['token', 'send', 'token', 'send', 'send', 'token', 'send'])
+  })
+
+  test('fails with Gmail\'s reason on a 4xx or 5xx, without the token', async () => {
+    for (const status of [403, 500]) {
+      const { fetchImpl } = fakeGoogle({ send: () => json({ error: { code: status, message: 'Daily user sending limit exceeded.' } }, status) })
+      const error = await createGmailMailer({ ...GMAIL, fetch: fetchImpl }).send(MESSAGE).then(() => null, (caught: Error) => caught)
+      assert.match(error!.message, new RegExp(`^Gmail answered ${status}: Daily user sending limit exceeded\\.$`))
+      assert.doesNotMatch(error!.message, /ya29|refresh|ana@/)
+    }
+    const { fetchImpl } = fakeGoogle({ token: () => json({ error: 'invalid_client' }, 401) })
+    await assert.rejects(createGmailMailer({ ...GMAIL, fetch: fetchImpl }).send(MESSAGE), /^Error: Google's token endpoint answered 401: invalid_client$/)
+  })
+
+  test('says clearly when the refresh token stopped working, and asks Google only once', async () => {
+    const { fetchImpl, calls } = fakeGoogle({ token: () => json({ error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, 400) })
+    const mailer = createGmailMailer({ ...GMAIL, fetch: fetchImpl })
+    await assert.rejects(mailer.send(MESSAGE), (error: Error & { fatal?: boolean }) => {
+      assert.ok(error instanceof GmailInvalidGrantError)
+      assert.equal(error.fatal, true)
+      assert.match(error.message, /invalid_grant/)
+      assert.match(error.message, /GMAIL_REFRESH_TOKEN/)
+      return true
+    })
+    await assert.rejects(mailer.send(MESSAGE), GmailInvalidGrantError)
+    assert.equal(calls.length, 1)
+  })
+
+  test('refuses a line break in a header, which could add headers of its own', () => {
+    assert.throws(() => buildMimeMessage(GMAIL.from, { ...MESSAGE, to: 'a@example.com\r\nBcc: b@example.com' }), /line break/)
+    assert.throws(() => buildMimeMessage(GMAIL.from, { ...MESSAGE, subject: 'Hi\nBcc: b@example.com' }), /line break/)
+  })
+
+  test('keeps ASCII subjects as they are and splits long UTF-8 ones into short encoded words', () => {
+    assert.equal(encodeHeaderWords('3 new jobs for react'), '3 new jobs for react')
+    const long = 'Développeur '.repeat(12)
+    const words = encodeHeaderWords(long).split('\r\n ')
+    assert.ok(words.length > 1)
+    for (const word of words) assert.ok(word.length <= 75, word)
+    assert.equal(words.map((word) => Buffer.from(word.slice(10, -2), 'base64').toString('utf8')).join(''), long)
+  })
+})
+
+describe('chooseMailer', () => {
+  const gmail = { GMAIL_CLIENT_ID: 'id', GMAIL_CLIENT_SECRET: 'secret', GMAIL_REFRESH_TOKEN: 'token' }
+
+  test('picks Gmail when its three settings are set, else Resend', () => {
+    assert.equal(chooseMailer({ ...gmail, RESEND_API_KEY: 're_x', FROM: 'x' }).provider, 'gmail')
+    assert.equal(chooseMailer({ RESEND_API_KEY: 're_x', FROM: 'x' }).provider, 'resend')
+    assert.equal(chooseMailer({ GMAIL_CLIENT_ID: 'id', RESEND_API_KEY: 're_x', FROM: 'x' }).provider, 'resend')
+  })
+
+  test('names what is missing', () => {
+    assert.deepEqual(chooseMailer({}), {
+      provider: null, missing: ['GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN (or RESEND_API_KEY)', 'ALERTS_FROM']
+    })
+    assert.deepEqual(chooseMailer({ GMAIL_CLIENT_ID: 'id', FROM: 'x' }), { provider: null, missing: ['GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN'] })
+    assert.deepEqual(chooseMailer(gmail), { provider: null, missing: ['ALERTS_FROM'] })
   })
 })

@@ -120,6 +120,12 @@ export async function runAlertDigest ({ mailer, siteUrl, budget, now = new Date(
     } catch (error) {
       summary.failed++
       log(`alert ${search.id}: failed, ${(error as Error).message}`)
+      // The mailer can't send anything this run (Gmail's refresh token was revoked): the rest wait
+      if ((error as { fatal?: boolean }).fatal) {
+        summary.deferred = due.length - summary.sent - summary.empty - summary.failed
+        if (summary.deferred > 0) log(`Stopped: ${summary.deferred} alerts left for the next run`)
+        break
+      }
     }
   }
 

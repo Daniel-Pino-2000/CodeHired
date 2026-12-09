@@ -109,13 +109,17 @@ jobs:
           pnpm ingest "${args[@]}"
 
       # Job alerts (#22): one email per saved search that is due, listing the jobs first seen since
-      # its last email. Runs after a failed source too (the others were still ingested). Skipped
-      # until the three secrets are set.
+      # its last email. Runs after a failed source too (the others were still ingested). Sent
+      # through Gmail when the GMAIL_* secrets are set (#144), else Resend; skipped until one of
+      # them, ALERTS_FROM and SITE_URL are set.
       - name: Send job alerts
         if: ${{ !cancelled() && inputs.dry_run != true }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ALERTS_FROM: ${{ secrets.ALERTS_FROM }}
           SITE_URL: ${{ secrets.SITE_URL }}
