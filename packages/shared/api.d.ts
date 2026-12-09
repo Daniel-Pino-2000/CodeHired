@@ -233,6 +233,39 @@ export interface ProfileLinks {
   portfolio: string | null
 }
 
+export type ResumeContentType =
+  | 'application/pdf'
+  | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+// An uploaded resume file (#114). Private: only its owner downloads it, through GET /me/resume/file.
+export interface ResumeFile {
+  fileName: string
+  contentType: ResumeContentType
+  sizeBytes: number
+  uploadedAt: string
+  // False when no text could be read from it (a scanned PDF): the agent can't score fit from it
+  hasText: boolean
+  // Technologies its text mentions that the saved profile's skills don't list yet
+  suggestedSkills: string[]
+}
+
+// GET /me/resume. `uploadsEnabled` is false until file storage is set up: the link still works.
+export interface ResumeStatus {
+  uploadsEnabled: boolean
+  // The largest file accepted, in bytes
+  maxSizeBytes: number
+  file: ResumeFile | null
+}
+
+// GET /me/resume/text: what the agent scores fit from, and a structured-resume step can parse
+export interface ResumeText {
+  fileName: string
+  uploadedAt: string
+  // Plain text, paragraphs on their own lines, capped at a length a resume never reaches
+  text: string
+  truncated: boolean
+}
+
 // Every error answer. A 400 adds the field errors (`{ email: ['Invalid email address'] }`); the
 // profile names nested fields by path (`links.github`).
 export interface ApiErrorBody {

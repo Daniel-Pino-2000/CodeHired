@@ -73,6 +73,13 @@ class Profile(ApiModel):
     desired_workplaces: list[Workplace] = []
 
 
+class ResumeText(ApiModel):
+    """GET /me/resume/text: the plain text of the resume file the user uploaded (#114)."""
+
+    text: str = ""
+    truncated: bool = False
+
+
 class Application(ApiModel):
     """An application the signed-in user tracks (GET/POST /me/applications)."""
 

@@ -9,10 +9,16 @@ import { createAuthRouter } from './routes/auth.js'
 import { companiesRouter } from './routes/companies.js'
 import { jobsRouter } from './routes/jobs.js'
 import { meRouter } from './routes/me.js'
+import { createResumeRouter, type ResumeRouterOptions } from './routes/resume.js'
+import { createResumeStorage } from './resume/storage.js'
 import { sourcesRouter } from './routes/sources.js'
 
 // The app is created separately from `listen()` so tests can import it without opening a port
-export function createApp ({ authRateLimit, ai }: { authRateLimit?: RateLimitOptions, ai?: AiRouterOptions } = {}) {
+export function createApp ({ authRateLimit, ai, resume }: {
+  authRateLimit?: RateLimitOptions
+  ai?: AiRouterOptions
+  resume?: Partial<ResumeRouterOptions>
+} = {}) {
   const app = express()
 
   app.disable('x-powered-by')
@@ -28,6 +34,7 @@ export function createApp ({ authRateLimit, ai }: { authRateLimit?: RateLimitOpt
   app.use('/companies', companiesRouter)
   app.use('/sources', sourcesRouter)
   app.use('/auth', createAuthRouter({ rateLimit: authRateLimit }))
+  app.use('/me/resume', createResumeRouter({ storage: createResumeStorage(), ...resume }))
   app.use('/me', meRouter)
   app.use('/ai', createAiRouter(ai))
   app.use('/alerts', alertsRouter)

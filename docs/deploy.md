@@ -123,6 +123,7 @@ Add them on the import screen, or later in the project: **Settings > Environment
 | `AGENT_API_KEY` | No | Production | A Google AI Studio key for the AI job summaries (Gemini Flash, free tier). Without it the job page says summaries are not set up. `AGENT_BASE_URL`, `AGENT_MODEL` and `AI_SUMMARY_DAILY_LIMIT` are optional: see "AI summaries" in the README. The agent never reads these three |
 | `GROQ_API_KEY` | No | Production | A Groq key for the agent demo (the fit check and the assistant). Without it both say the agent isn't set up. See [The agent demo](#the-agent-demo) |
 | `AGENT_DAILY_TOKEN_BUDGET`, `AGENT_CHATS_PER_USER_PER_DAY` | No | Production | The agent demo's limits; leave them unset for the defaults, 160000 and 5 |
+| `BLOB_STORE_ID` | No | Production, Preview | Not typed in: Vercel adds it when you connect the resume store (see [Resume uploads](#resume-uploads-vercel-blob)). Without it the profile says uploads aren't set up and the resume link still works |
 
 Generate `JWT_SECRET` in PowerShell (it prints the value once; paste it straight into Vercel and don't save it anywhere else):
 
@@ -238,6 +239,25 @@ A request starts only while 10,000 tokens (about one chat) are left, and runs wi
 **Logs.** Each request logs one line with its tokens and the day's total so far (**Logs** tab, filter on `agent`).
 
 **Previews.** The key is set for Production only, so previews say the agent isn't set up. A preview's agent would call its own deployment's `/api`, which Vercel Authentication protects; to try the agent on a preview, set `CODEHIRED_API_URL` to the production API for Preview, or turn the protection off.
+
+## Resume uploads (Vercel Blob)
+
+Candidates can upload a PDF or Word (.docx) resume on their profile, up to 5 MB, one each (#114). The files live in a **private** [Vercel Blob](https://vercel.com/docs/vercel-blob/private-storage) store: nothing in it has a public URL.
+
+**Connect it** (once, in the Vercel dashboard; no card needed on Hobby):
+
+1. Open the `codehired` project, then the **Storage** tab, and select **Create Storage** (or **Create Database**), then **Blob**, then **Continue**.
+2. Name it `codehired-resumes`, set **Access** to **Private** (it can't be changed later), pick the region **Washington, D.C., USA (iad1)** (the functions run there) and create it.
+3. When it asks which environments to connect, tick **Production** and **Preview** (previews share the production database, so they should see the same files). Leave **Add a read-write token env var** unticked: on Vercel the API signs in with the deployment's OIDC token and the `BLOB_STORE_ID` the connection adds.
+4. Redeploy production (**Deployments**, the **...** menu on the latest one, **Redeploy**). The profile page's **Resume file** section then shows **Upload your resume**.
+
+**How it works.** A 5 MB file is more than a Vercel Function accepts in a request body (4.5 MB), so the browser sends the file straight to the store: the API hands out a presigned upload URL for one pathname, `resumes/<user id>/<random>.pdf`, valid for 5 minutes, limited to PDF and DOCX and to 5 MB. Then the API reads the file back, checks its type by its first bytes (`%PDF-`, or a ZIP holding `word/document.xml`), extracts its text (up to 30 pages and 50,000 characters) and saves it in the `resumes` table (migration `017_resumes.sql`) with the file name, size and date. A file that fails a check is deleted. Downloads go through the API (`GET /api/me/resume/file`): only the owner gets it, as an attachment, with `Cache-Control: private, no-store`. Replacing the file deletes the old one; removing it deletes every file under the user's folder.
+
+**Text.** The agent's fit check and `score_fit` use the stored text (`GET /api/me/resume/text`) when the profile has no skills, and the profile offers the technologies it mentions as skills. No file contents or text are logged.
+
+**Limits** (Hobby, a month, shared by the project): 1 GB stored, 10,000 simple and 2,000 advanced operations. An upload costs one advanced operation (removing a resume another one, for listing its folder); reading files is simple operations. Past a limit, Vercel stops Blob for the rest of the 30 days rather than charging. The API allows 20 uploads, confirmations and removals per visitor address every 15 minutes.
+
+Locally (and in Docker) there is no store, so uploads are off; set `BLOB_READ_WRITE_TOKEN` to a store's read-write token in `apps/api/.env` to try them against a real store.
 
 ## Running the production build locally
 

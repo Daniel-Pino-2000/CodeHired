@@ -113,7 +113,7 @@ describe('FitCheck', () => {
   })
 
   test("shows the agent's message and lets you try again", async () => {
-    const message = 'Add your skills to your profile first: the check compares them with the job.'
+    const message = 'Add your skills to your profile or upload your resume first: the check compares them with the job.'
     vi.stubGlobal('fetch', vi.fn(async () => json({ detail: message }, 422)))
     renderCheck()
 

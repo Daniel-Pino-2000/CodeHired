@@ -212,7 +212,7 @@ Node/TypeScript/PostgreSQL profile against "Senior Backend Engineer (Node.js)"):
 | Case | Status | Message |
 | --- | --- | --- |
 | No session cookie, or an expired one | `401` | "Sign in to check how well this job fits you." |
-| No skills in the profile (and no `AGENT_RESUME_PATH`) | `422` | "Add your skills to your profile first..." |
+| No skills in the profile, no uploaded resume (and no `AGENT_RESUME_PATH`) | `422` | "Add your skills to your profile or upload your resume first..." |
 | Unknown job | `404` | |
 | No model configured | `503` | |
 | Over the per-IP limit (`AGENT_RATE_LIMIT_PER_MINUTE`, shared with the chat) | `429` | with `Retry-After` |
@@ -227,8 +227,9 @@ Node/TypeScript/PostgreSQL profile against "Senior Backend Engineer (Node.js)"):
   retry), well under the issue's estimate of 10,000. The retry is skipped when it would pass
   `AGENT_FIT_CHECK_TOKEN_BUDGET` (16,000). On the hosted demo each check also counts against the
   day's token budget (cached ones cost nothing): see [The hosted demo](#the-hosted-demo-127).
-- **Privacy:** the model sees the profile's skills, desired level and desired workplace, never the
-  resume file, the user's name or email.
+- **Privacy:** the model sees the candidate's skills (the profile's, or without them the ones tagged in
+  their uploaded resume's text, read from `GET /me/resume/text`), desired level and desired
+  workplace, never the resume itself, the user's name or email.
 
 **Web:** `apps/web/src/components/FitCheck.tsx`, above the AI summary on the job page. Signed out,
 it links to the sign-in page. In development Vite forwards `/agent/*` to `pnpm dev:agent` on port

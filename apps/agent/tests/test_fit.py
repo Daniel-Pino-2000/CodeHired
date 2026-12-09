@@ -138,11 +138,55 @@ async def test_profile_skills_win_over_the_resume(api: respx.MockRouter) -> None
 async def test_empty_profile_falls_back_to_the_resume(api: respx.MockRouter) -> None:
     api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json())
     api.get("/me/profile").respond(json={"skills": [], "desiredLevels": ["mid"]})
+    api.get("/me/resume/text").respond(404, json={"error": "No resume file"})
 
     result = await score_fit(ApiClient(API_URL, session_token="t"), JOB_ID, str(RESUME))
 
     assert result.skills_source == "resume"
     assert result.level_match == "close"
+
+
+async def test_uploaded_resume_is_read_through_the_api(api: respx.MockRouter) -> None:
+    api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json())
+    api.get("/me/profile").respond(json={"skills": [], "desiredLevels": ["senior"]})
+    api.get("/me/resume/text").respond(
+        json={
+            "fileName": "cv.pdf",
+            "uploadedAt": "2026-12-09T10:00:00Z",
+            "text": "Ana Smith\nBackend developer: Python, Kafka and AWS",
+            "truncated": False,
+        }
+    )
+
+    # The uploaded resume wins over the local file
+    result = await score_fit(ApiClient(API_URL, session_token="t"), JOB_ID, str(RESUME))
+
+    assert result.skills_source == "resume"
+    assert result.matched_skills == ["python", "aws", "kafka"]
+    assert result.level_match == "match"
+
+
+async def test_uploaded_resume_without_text_falls_back_to_the_file(
+    api: respx.MockRouter,
+) -> None:
+    api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json())
+    api.get("/me/profile").respond(json={"skills": []})
+    api.get("/me/resume/text").respond(json={"text": "", "truncated": False})
+
+    result = await score_fit(ApiClient(API_URL, session_token="t"), JOB_ID, str(RESUME))
+
+    assert result.matched_skills == ["python", "django", "postgresql", "docker"]
+
+
+async def test_signed_in_without_skills_or_resume_is_a_readable_error(
+    api: respx.MockRouter,
+) -> None:
+    api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json())
+    api.get("/me/profile").respond(json={"skills": []})
+    api.get("/me/resume/text").respond(404, json={"error": "No resume file"})
+
+    with pytest.raises(ApiError, match="upload their resume"):
+        await score_fit(ApiClient(API_URL, session_token="t"), JOB_ID)
 
 
 async def test_no_profile_and_no_resume_is_a_readable_error(
