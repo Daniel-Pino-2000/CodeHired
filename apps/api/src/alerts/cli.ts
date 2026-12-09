@@ -6,7 +6,7 @@ import { db } from '../db/database.js'
 import { runMigrations } from '../db/migrations.js'
 import { createCallBudget } from '../ingest/budget.js'
 import { runAlertDigest } from './digest.js'
-import { createResendMailer, type Mailer } from './mailer.js'
+import { chooseMailer, type Mailer } from './mailer.js'
 
 const USAGE = `Usage: pnpm alerts [--dry-run]
 
@@ -33,12 +33,9 @@ try {
   process.exit(2)
 }
 
-const { RESEND_API_KEY, FROM, SITE_URL, DAILY_LIMIT, MONTHLY_LIMIT } = CONFIG.ALERTS
-const missing = [
-  ...(RESEND_API_KEY ? [] : ['RESEND_API_KEY']),
-  ...(FROM ? [] : ['ALERTS_FROM']),
-  ...(SITE_URL ? [] : ['SITE_URL'])
-]
+const { SITE_URL, DAILY_LIMIT, MONTHLY_LIMIT } = CONFIG.ALERTS
+const choice = chooseMailer(CONFIG.ALERTS)
+const missing = [...(choice.provider ? [] : choice.missing), ...(SITE_URL ? [] : ['SITE_URL'])]
 // A dry run sends nothing, so it needs only the site's address (and falls back to localhost)
 if (missing.length > 0 && !dryRun) {
   console.log(`Job alerts skipped: set ${missing.join(', ')} to send them`)
@@ -48,14 +45,15 @@ if (missing.length > 0 && !dryRun) {
 const applied = await runMigrations()
 if (applied.length > 0) console.log(`Applied migrations: ${applied.join(', ')}`)
 
-const mailer: Mailer = dryRun
-  ? { send: async () => {} }
-  : createResendMailer({ apiKey: RESEND_API_KEY!, from: FROM! })
+const mailer: Mailer = dryRun || !choice.provider ? { send: async () => {} } : choice.mailer
+const provider = choice.provider ?? 'resend'
+if (!dryRun) console.log(`Sending through ${provider === 'gmail' ? 'Gmail' : 'Resend'}`)
 
 const summary = await runAlertDigest({
   mailer,
   siteUrl: SITE_URL ?? 'http://localhost:5173',
-  budget: createCallBudget('resend', { day: DAILY_LIMIT, month: MONTHLY_LIMIT }),
+  // Each provider's sends are counted on their own in `api_usage`, under the same caps
+  budget: createCallBudget(provider, { day: DAILY_LIMIT, month: MONTHLY_LIMIT }),
   dryRun,
   log: console.log
 })

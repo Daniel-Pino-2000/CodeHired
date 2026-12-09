@@ -50,12 +50,19 @@ export const CONFIG = {
   // Job alert emails (#22), sent by `pnpm alerts` through Resend. Without the key, the sender and
   // the site's address, the digest is skipped.
   ALERTS: {
+    // The Gmail API, from a Gmail account made for CodeHired (#144): its OAuth client and the
+    // refresh token from authorizing it with the `gmail.send` scope. Used when all three are set
+    GMAIL_CLIENT_ID: process.env.GMAIL_CLIENT_ID || undefined,
+    GMAIL_CLIENT_SECRET: process.env.GMAIL_CLIENT_SECRET || undefined,
+    GMAIL_REFRESH_TOKEN: process.env.GMAIL_REFRESH_TOKEN || undefined,
+    // Resend, when the Gmail settings aren't set
     RESEND_API_KEY: process.env.RESEND_API_KEY || undefined,
-    // `CodeHired <alerts@your-domain>`, on a domain verified on Resend
+    // `CodeHired <name@gmail.com>` (the Gmail account itself), or for Resend
+    // `CodeHired <alerts@your-domain>` on a domain verified there
     FROM: process.env.ALERTS_FROM || undefined,
     // The web app's public address, for the links in the emails
     SITE_URL: process.env.SITE_URL?.replace(/\/+$/, '') || undefined,
-    // Resend's free tier: 100 emails a day and 3,000 a month, with room for other mail
+    // Under Resend's free tier (100 emails a day, 3,000 a month) and far under Gmail's (about 500 a day)
     DAILY_LIMIT: Number(process.env.ALERTS_DAILY_LIMIT || 90),
     MONTHLY_LIMIT: Number(process.env.ALERTS_MONTHLY_LIMIT || 2900)
   },

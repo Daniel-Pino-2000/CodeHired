@@ -247,7 +247,7 @@ Sources that need a key run once their secrets are added too, and are skipped un
 - **Run it by hand:** Actions → Ingest jobs → Run workflow. Leave "Source ids" empty for the sources that are due, or name some (`remoteok,jobicy`) to run them now whatever their last run. Naming the company boards more than once a day breaks our own rule for them, so don't. "Dry run" fetches and validates without writing.
 - **Overlaps:** runs never overlap (a `concurrency` group queues them) and each one is stopped after 30 minutes.
 - **Failures:** a source that fails fails the run, and GitHub emails the repository owner; the other sources are still ingested.
-- **Job alerts:** after ingesting, the run sends the alert emails that are due (`pnpm alerts`, see [Job alerts](#job-alerts)), once the `RESEND_API_KEY`, `ALERTS_FROM` and `SITE_URL` secrets are set.
+- **Job alerts:** after ingesting, the run sends the alert emails that are due (`pnpm alerts`, see [Job alerts](#job-alerts)), once a sender (the `GMAIL_*` secrets, or `RESEND_API_KEY`), `ALERTS_FROM` and `SITE_URL` are set.
 - **After 60 days without activity** (no commit) in a public repository, GitHub disables scheduled workflows and emails the owner. Turn it back on under Actions → Ingest jobs → **Enable workflow**, or with `gh workflow enable ingest.yml`.
 
 ### Job tools over MCP
@@ -359,8 +359,34 @@ The job page's **Summarize with AI** button streams a short summary from `GET /a
 - **New jobs** are the listed jobs that match the filters and that CodeHired first saw since the alert's last check (`jobs.first_seen_at`, set once when a job is inserted; an update never makes a job new again). An alert with nothing new gets no email.
 - **One email per alert**, listing the 10 newest matches and linking to the search for the rest, in HTML with a text version. Everything a job or user wrote is escaped.
 - **Unsubscribe:** each alert has a random token. The email's link opens `/unsubscribe?token=…`, which asks before deleting the alert; the `List-Unsubscribe` and `List-Unsubscribe-Post` headers let mail clients unsubscribe in one click (`POST /api/alerts/unsubscribe`).
-- **Quota:** emails go through [Resend](https://resend.com) (free tier: 100 a day, 3,000 a month). Each send is counted in `api_usage`, and a run stops at 90 a day and 2,900 a month (`ALERTS_DAILY_LIMIT`, `ALERTS_MONTHLY_LIMIT`); the alerts left over are sent on the next run. An alert's check moves forward only once its email is sent, so a failed email is retried with the same jobs.
-- **Setup:** set `RESEND_API_KEY`, `ALERTS_FROM` (`CodeHired <alerts@your-domain>`, on a domain verified on Resend) and `SITE_URL` (the web app's address, e.g. `https://codehired.vercel.app`) as repository secrets for the [`Ingest jobs`](.github/workflows/ingest.yml) workflow. Until all three are set, the step logs "Job alerts skipped" and stays green.
+- **Sender:** emails go through the [Gmail API](https://developers.google.com/gmail/api) from a Gmail account made just for CodeHired, when the three `GMAIL_*` settings are set (see [Job alerts with Gmail](#job-alerts-with-gmail)); otherwise through [Resend](https://resend.com), which delivers to other people only from a domain of your own. Gmail needs no domain and no SMTP: the refresh token buys a short-lived access token, and `users.messages.send` takes the MIME message (text and HTML parts, the unsubscribe headers) that [`mailer.ts`](apps/api/src/alerts/mailer.ts) builds itself.
+- **Quota:** each send is counted in `api_usage` (under `gmail` or `resend`), and a run stops at 90 a day and 2,900 a month (`ALERTS_DAILY_LIMIT`, `ALERTS_MONTHLY_LIMIT`), under Resend's free tier (100 a day, 3,000 a month) and far under a free Gmail account's (about 500 a day); the alerts left over are sent on the next run. An alert's check moves forward only once its email is sent, so a failed email is retried with the same jobs.
+- **Setup:** set `ALERTS_FROM`, `SITE_URL` (the web app's address, e.g. `https://codehired.vercel.app`) and either the three `GMAIL_*` secrets or `RESEND_API_KEY` as repository secrets for the [`Ingest jobs`](.github/workflows/ingest.yml) workflow. With Resend, `ALERTS_FROM` is `CodeHired <alerts@your-domain>` on a domain verified there. Until a sender, `ALERTS_FROM` and `SITE_URL` are set, the step logs "Job alerts skipped" and stays green.
+
+#### Job alerts with Gmail
+
+A one-time setup, all in a browser. Use a **Gmail account made just for CodeHired**, never your personal one: the alerts come from it, its Sent folder keeps a copy of each, and the refresh token can send mail as it.
+
+1. **Create a Gmail account for CodeHired**, e.g. `codehired.alerts@gmail.com`, and turn on 2-Step Verification for it.
+2. **Signed in as that account**, open [Google Cloud Console](https://console.cloud.google.com) and create a project of its own, e.g. "CodeHired email". No billing account is needed. Keep it apart from any other Google project (such as a sign-in project), so their consent screens stay as they are.
+3. **APIs & Services → Library → Gmail API → Enable.**
+4. **Google Auth Platform** (the OAuth consent screen): type *External*, app name "CodeHired email", support email the new Gmail account. Then **Audience → Publish app**, so it says *In production*: in *Testing*, the refresh token stops working after 7 days. No Google review is needed, since only this one account ever authorizes it.
+5. **Clients → Create client → Web application**, named e.g. "Gmail sender", with the authorized redirect URI `https://developers.google.com/oauthplayground`. Keep the client ID and secret for step 7.
+6. **Get the refresh token** in [OAuth 2.0 Playground](https://developers.google.com/oauthplayground): the gear icon → *Use your own OAuth credentials* → paste the client ID and secret. In Step 1, type `https://www.googleapis.com/auth/gmail.send` in the box and **Authorize APIs**, signing in as the CodeHired Gmail account. Google warns that the app isn't verified: **Advanced → Go to CodeHired email**, then **Continue**. In Step 2, **Exchange authorization code for tokens** and copy the **Refresh token**.
+7. **Set the repository secrets** (never commit them):
+
+   ```powershell
+   gh secret set GMAIL_CLIENT_ID
+   gh secret set GMAIL_CLIENT_SECRET
+   gh secret set GMAIL_REFRESH_TOKEN
+   gh secret set ALERTS_FROM    # CodeHired <codehired.alerts@gmail.com>, the account itself
+   gh secret set SITE_URL       # https://codehired.vercel.app
+   ```
+
+   Each command asks for the value. Gmail sends from the authorized account whatever `ALERTS_FROM` says, so make it that address.
+8. **Check it**: save a search with **Notify me** while signed in with your own email, then run the [`Ingest jobs`](.github/workflows/ingest.yml) workflow from the Actions tab. The "Send job alerts" step logs `Sending through Gmail`, and once the alert is due and has new jobs the email arrives from the CodeHired account (check spam the first time).
+
+**If alerts stop**, the step logs `Gmail refused the refresh token (invalid_grant)` and leaves the remaining alerts for the next run: the token was revoked because the account's password changed, its access was removed under *Google Account → Security → Third-party connections*, or it went unused for six months. Repeat step 6 and update `GMAIL_REFRESH_TOKEN`.
 
 ### Accounts
 
