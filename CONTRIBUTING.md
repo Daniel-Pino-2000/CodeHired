@@ -18,6 +18,13 @@ The rest of this file describes how the maintainer works on the project. The [is
 
 All code must be original. Job data comes only from official or public APIs whose terms allow it; never scrape job sites. See [docs/data-sources.md](docs/data-sources.md).
 
+## Credentials and quotas
+
+CodeHired has its own account and key for every outside service (Gmail, Google Cloud, Resend,
+Groq, Turso, Vercel). Never reuse those of another app, such as the owner's TreasuredWord: free
+tiers are counted per account or key, so CodeHired would use up the other app's limits, and
+rotating one secret would break both. See [`CLAUDE.md`](CLAUDE.md).
+
 ## How to add a company
 
 CodeHired reads the public career boards of the companies listed in [`apps/api/src/ingest/companies.json`](apps/api/src/ingest/companies.json). Each entry is:

@@ -413,6 +413,8 @@ The job page's **Summarize with AI** button streams a short summary from `GET /a
 
 A one-time setup, all in a browser. Use a **Gmail account made just for CodeHired**, never your personal one: the alerts come from it, its Sent folder keeps a copy of each, and the refresh token can send mail as it.
 
+> **Don't reuse another app's Gmail sender** (TreasuredWord's account, Google Cloud project, OAuth client or refresh token). Gmail's ~500-a-day limit is counted per account, so CodeHired's alerts would use up the other app's emails, and replacing a revoked token would break both. Every step below creates something new for CodeHired.
+
 1. **Create a Gmail account for CodeHired**, e.g. `codehired.alerts@gmail.com`, and turn on 2-Step Verification for it.
 2. **Signed in as that account**, open [Google Cloud Console](https://console.cloud.google.com) and create a project of its own, e.g. "CodeHired email". No billing account is needed. Keep it apart from any other Google project (such as a sign-in project), so their consent screens stay as they are.
 3. **APIs & Services → Library → Gmail API → Enable.**
