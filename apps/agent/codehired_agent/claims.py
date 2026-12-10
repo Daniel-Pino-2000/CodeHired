@@ -1,0 +1,298 @@
+"""The code half of the no-invention rule (#135): what a tailored line may say, checked without a
+model.
+
+A tailored line (a cover-letter sentence, a suggested resume line) cites its sources: lines of the
+user's resume (`L3`) and their answers to the gap questions (`A1`). Code then checks the facts a
+model is most likely to invent, against the text of those sources:
+
+* numbers (`40%`, `3 years`, `2019`, `two`) and month names: every one must be in a source;
+* skills: every technology the line names (the job tagger's dictionary) must be in a source;
+* names: a capitalised word in mid-sentence (an employer, a school, a title, a certification)
+  must be in a source, or be the job's company, title or location (a cover letter names them);
+* links and email addresses: never, since sources have theirs taken out.
+
+Before anything is checked, a line that fails is linked again: a resume line that holds every
+missing fact is added to its sources (the model cited the wrong line, the fact is still the
+user's). Only what no source holds is unsupported.
+
+The model's verifier (tailor.py) then judges meaning, which code can't: "led the team" against a
+source that says "member of the team".
+"""
+
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from codehired_agent.tools.technologies import tag_technologies
+
+SourceKind = Literal["resume", "answer"]
+
+# Contact details are taken out of the resume before any model reads it: no step needs them
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_URL = re.compile(
+    r"\b(?:https?://|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|io|dev|org|net|me|co|app)/\S*", re.I
+)
+_PHONE = re.compile(r"(?<![\w.])\+?\(?\d{1,4}\)?(?:[ .-]?\(?\d{2,4}\)?){2,4}(?![\w.])")
+_HANDLE = re.compile(r"(?<![\w@])(?:linkedin|github)\.com\S*", re.I)
+
+# Words that end a resume's text early or hide another instruction: the markers the prompts use
+_MARKERS = re.compile(r"<<<\s*/?\s*[A-Z_]+\s*>>>")
+
+# An answer that says no is not a fact the user has
+_NO_ANSWERS = frozenset(
+    {"no", "nope", "never", "none", "n/a", "na", "not really", "no.", "i haven't", "i have not"}
+)
+
+MAX_LINE_CHARS = 500
+
+
+@dataclass(frozen=True)
+class Source:
+    id: str
+    kind: SourceKind
+    text: str
+
+
+def redact(text: str) -> str:
+    """The line without email addresses, links and phone numbers."""
+    text = _EMAIL.sub("[email]", text)
+    text = _HANDLE.sub("[link]", text)
+    text = _URL.sub("[link]", text)
+    # A phone number needs 7+ digits; dates such as 2019-2023 have 8 but sit between letters
+    return _PHONE.sub(_phone, text)
+
+
+def _phone(match: re.Match[str]) -> str:
+    value = match.group()
+    return "[phone]" if _digits(value) >= 7 and not _is_years(value) else value
+
+
+def _digits(text: str) -> int:
+    return sum(ch.isdigit() for ch in text)
+
+
+def _is_years(text: str) -> bool:
+    return bool(re.fullmatch(r"\s*(?:19|20)\d\d\s*[-–/]\s*(?:19|20)\d\d\s*", text))
+
+
+def resume_sources(resume_text: str, max_lines: int = 120) -> list[Source]:
+    """The resume's non-empty lines, redacted and numbered L1, L2..."""
+    lines = [_clean(line)[:MAX_LINE_CHARS] for line in resume_text.splitlines()]
+    kept = [line for line in lines if line]
+    return [Source(f"L{i}", "resume", line) for i, line in enumerate(kept[:max_lines], 1)]
+
+
+def _clean(text: str) -> str:
+    return redact(" ".join(_MARKERS.sub(" ", text).split()))
+
+
+def is_yes_answer(answer: str) -> bool:
+    text = " ".join(answer.split()).casefold().rstrip(".!")
+    return bool(text) and text not in _NO_ANSWERS
+
+
+def answer_sources(answers: Iterable[tuple[str, str]]) -> list[Source]:
+    """Answers as sources A1, A2...: `(topic label, answer)`. The label says what was asked
+    ("Kubernetes"), so "Two years on EKS" supports a line that names Kubernetes. Answers that
+    say no are left out."""
+    kept = [(label, answer) for label, answer in answers if is_yes_answer(answer)]
+    return [
+        Source(f"A{i}", "answer", f"{label}: {_clean(answer)}"[:MAX_LINE_CHARS])
+        for i, (label, answer) in enumerate(kept, 1)
+    ]
+
+
+# --- Facts in a line ---------------------------------------------------------------------------
+
+# "2M", "10x" and "64-bit" state 2, 10 and 64
+_NUMBER = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*")
+_NUMBER_WORDS = {
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+    "eleven": "11",
+    "twelve": "12",
+    "fifteen": "15",
+    "twenty": "20",
+    "thirty": "30",
+    "forty": "40",
+    "fifty": "50",
+    "hundred": "100",
+    "dozen": "12",
+    "dozens": "12",
+    "hundreds": "100",
+    "thousands": "1000",
+    "millions": "1000000",
+}
+_NUMBER_WORD = re.compile(r"\b(" + "|".join(_NUMBER_WORDS) + r")\b", re.I)
+_MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Sept",
+    "Oct",
+    "Nov",
+    "Dec",
+)
+# "May" is a month only next to a year
+_MONTH = re.compile(r"\b(" + "|".join(_MONTHS) + r")\b\.?|\bMay(?=\s+(?:19|20)\d\d)")
+_WORD = re.compile(r"[A-Za-z][A-Za-z0-9&'’.+#-]*")
+# A link, an email address, a domain, or one of the placeholders `redact` leaves
+_LINK = re.compile(
+    r"https?://\S+|www\.\S+|\[(?:link|email|phone)\]|[\w.+-]+@[\w-]+\.\w+"
+    r"|\b[\w-]+\.(?:com|io|dev|org|net|ai|co)\b",
+    re.I,
+)
+
+# Capitalised words that name nobody: pronouns, letter phrases, headings, sentence glue
+_COMMON = frozenset(
+    w.casefold()
+    for w in """
+    I I'm I've I'd I'll Dear Hiring Manager Team Sincerely Regards Best Thank Thanks Hello
+    Hi Mr Ms Mrs Dr Engineer Engineering Developer Software Senior Junior Mid Lead Staff
+    Principal Intern Internship Role Position Company Resume CV Cover Letter Summary
+    Experience Education Skills Projects Certifications Professional Technical Work Remote
+    Hybrid Onsite On-site Bachelor Bachelor's Master Master's BS BA MS MSc BSc PhD Degree
+    University College The A An And Or But With For In On At By As To Of My Your Our Their
+    This That These Those Led Built Designed Developed Implemented Managed Created Improved
+    Reduced Increased Migrated Maintained Wrote Delivered Owned Shipped Launched Mentored
+    Automated Collaborated Worked English Spanish US USA UK EU API APIs REST UI UX QA CI CD
+    CI/CD SaaS B2B B2C
+    """.split()  # noqa: SIM905
+)
+
+
+def numbers(text: str) -> set[str]:
+    """Every number the text states, normalized: `1,200` and `1200` are one number, `two` is 2."""
+    found = {n.replace(",", "") for n in _NUMBER.findall(text)}
+    found |= {_NUMBER_WORDS[w.casefold()] for w in _NUMBER_WORD.findall(text)}
+    return {n.rstrip("0").rstrip(".") if "." in n else n for n in found}
+
+
+def months(text: str) -> set[str]:
+    return {m.group(0).rstrip(".")[:3].casefold() for m in _MONTH.finditer(text)}
+
+
+def names(text: str) -> list[str]:
+    """Capitalised words in mid-sentence that may name an employer, school, title or
+    certification. The first word of each sentence is left out: it is capitalised anyway."""
+    found: list[str] = []
+    for sentence in split_sentences(text):
+        words = _WORD.findall(sentence)
+        for word in words[1:]:
+            clean = word.strip(".'’-")
+            if not clean or not clean[0].isupper() or clean.casefold() in _COMMON:
+                continue
+            if tag_technologies(clean) or _MONTH.fullmatch(clean):
+                continue
+            found.append(clean)
+    return found
+
+
+_SENTENCE_END = re.compile(r"(?<=[.!?])[\"”’)]?\s+(?=[A-Z\"“(])")
+
+
+def split_sentences(text: str) -> list[str]:
+    text = " ".join(text.split())
+    return [s for s in _SENTENCE_END.split(text) if s.strip()]
+
+
+@dataclass(frozen=True)
+class Problem:
+    kind: Literal["number", "date", "skill", "name", "link"]
+    value: str
+
+    def describe(self) -> str:
+        what = {
+            "number": "the number",
+            "date": "the month",
+            "skill": "the skill",
+            "name": "the name",
+            "link": "a link or email address",
+        }[self.kind]
+        return what if self.kind == "link" else f"{what} {self.value!r}"
+
+
+def problems(text: str, sources: Sequence[str], extra: Sequence[str] = ()) -> list[Problem]:
+    """The facts in `text` that no text in `sources` states. `extra` is text whose names and
+    numbers may be repeated but that is not a source of skills: the job's company and title."""
+    joined = "\n".join(sources)
+    allowed = "\n".join([joined, *extra])
+    found: list[Problem] = []
+    # A domain the sources name is a project or a library (Socket.io); a placeholder never is
+    for link in _LINK.findall(text):
+        if link.startswith("[") or link.casefold() not in allowed.casefold():
+            found.append(Problem("link", ""))
+            break
+    have_numbers = numbers(allowed)
+    found += [Problem("number", n) for n in sorted(numbers(text) - have_numbers)]
+    found += [Problem("date", m) for m in sorted(months(text) - months(allowed))]
+    have_skills = set(tag_technologies(joined))
+    found += [Problem("skill", s) for s in tag_technologies(text) if s not in have_skills]
+    words = {w.casefold().strip(".'’-") for w in _WORD.findall(allowed)}
+    seen: set[str] = set()
+    for name in names(text):
+        key = name.casefold()
+        if key not in words and key.rstrip("s") not in words and key not in seen:
+            seen.add(key)
+            found.append(Problem("name", name))
+    return found
+
+
+def relink(
+    text: str, cited: Sequence[Source], every: Sequence[Source], extra: Sequence[str] = ()
+) -> tuple[list[Source], list[Problem]]:
+    """The sources that support `text`, and what none of them supports. Starts from the cited
+    ones; when they miss a fact, adds the first other source that states it."""
+    linked = list(cited)
+    missing = problems(text, [s.text for s in linked], extra)
+    if not missing:
+        return linked, []
+    for problem in missing:
+        if problem.kind == "link":
+            continue
+        for source in every:
+            if source in linked:
+                continue
+            if not problems_of_kind(problem, source.text):
+                linked.append(source)
+                break
+    return linked, problems(text, [s.text for s in linked], extra)
+
+
+def problems_of_kind(problem: Problem, text: str) -> bool:
+    """True when `text` does not state `problem`'s fact."""
+    if problem.kind == "number":
+        return problem.value not in numbers(text)
+    if problem.kind == "date":
+        return problem.value not in months(text)
+    if problem.kind == "skill":
+        return problem.value not in tag_technologies(text)
+    if problem.kind == "name":
+        words = {w.casefold().strip(".'’-") for w in _WORD.findall(text)}
+        key = problem.value.casefold()
+        return key not in words and key.rstrip("s") not in words
+    return True

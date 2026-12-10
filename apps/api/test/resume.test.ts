@@ -249,3 +249,50 @@ describe('/me/resume', () => {
     assert.equal((await request(appWithoutStorage).delete('/me/resume').set('Cookie', fresh.cookie)).status, 204)
   })
 })
+
+describe('/me/resume/facts', () => {
+  const kubernetes = { question: 'The posting requires Kubernetes. Have you used it? Where?', answer: 'At Acme I ran our staging cluster on Kubernetes.' }
+
+  test('answers 401 without a session', async () => {
+    assert.equal((await request(app).get('/me/resume/facts')).status, 401)
+    assert.equal((await request(app).put('/me/resume/facts/kubernetes').send(kubernetes)).status, 401)
+    assert.equal((await request(app).delete('/me/resume/facts/kubernetes')).status, 401)
+  })
+
+  test('saves, replaces, lists and deletes the answers, each user only their own', async () => {
+    const { cookie } = await signUp()
+    const other = await signUp()
+
+    const saved = await request(app).put('/me/resume/facts/kubernetes').set('Cookie', cookie).send(kubernetes)
+    assert.equal(saved.status, 200)
+    assert.equal(saved.body.answer, kubernetes.answer)
+    await request(app).put('/me/resume/facts/req-0123456789ab').set('Cookie', cookie)
+      .send({ question: 'Payments experience?', answer: 'Built refunds at Shopco.' })
+    const replaced = await request(app).put('/me/resume/facts/kubernetes').set('Cookie', cookie)
+      .send({ ...kubernetes, answer: '  Two years on EKS.  ' })
+    assert.equal(replaced.body.answer, 'Two years on EKS.')
+
+    const list = await request(app).get('/me/resume/facts').set('Cookie', cookie)
+    assert.equal(list.headers['cache-control'], 'private, no-store')
+    assert.deepEqual(list.body.facts.map((f: { topic: string }) => f.topic).sort(), ['kubernetes', 'req-0123456789ab'])
+    assert.deepEqual((await request(app).get('/me/resume/facts').set('Cookie', other.cookie)).body.facts, [])
+
+    assert.equal((await request(app).delete('/me/resume/facts/kubernetes').set('Cookie', other.cookie)).status, 404)
+    assert.equal((await request(app).delete('/me/resume/facts/kubernetes').set('Cookie', cookie)).status, 204)
+    assert.equal((await request(app).get('/me/resume/facts').set('Cookie', cookie)).body.facts.length, 1)
+  })
+
+  test('refuses a bad topic or an empty answer', async () => {
+    const { cookie } = await signUp()
+    for (const [topic, body] of [
+      ['../profile', kubernetes],
+      ['Kubernetes', kubernetes],
+      ['kubernetes', { ...kubernetes, answer: '   ' }],
+      ['kubernetes', { question: kubernetes.question }],
+      ['kubernetes', { ...kubernetes, answer: 'x'.repeat(1001) }]
+    ] as const) {
+      const res = await request(app).put(`/me/resume/facts/${encodeURIComponent(topic)}`).set('Cookie', cookie).send(body)
+      assert.equal(res.status, 400, topic)
+    }
+  })
+})

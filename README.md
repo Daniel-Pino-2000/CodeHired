@@ -369,6 +369,9 @@ By default the API runs with `NODE_ENV=development`: an empty database is filled
 | `GET` | `/me/resume/file` | Download the file, as an attachment with `Cache-Control: private, no-store`. `404` without one |
 | `GET` | `/me/resume/text` | `{ fileName, uploadedAt, text, truncated }`: the plain text read from the file, which the agent scores fit from. `404` without one |
 | `DELETE` | `/me/resume` | Remove the resume: every file in the user's folder, then its text. `204` |
+| `GET` | `/me/resume/facts` | The user's answers to the agent's gap questions (#135): `{ facts }`, each `{ topic, question, answer, updatedAt }`. Tailoring uses them like resume lines; nothing else reads them |
+| `PUT` | `/me/resume/facts/:topic` | Save the answer to one gap question: `{ question, answer }` (answer 1 to 1,000 characters). `topic` is a technology slug or `req-<12 hex>`. `200` with the fact; `400` for a bad topic or empty answer; `409` past 200 answers |
+| `DELETE` | `/me/resume/facts/:topic` | Delete one answer. `204`; `404` if there is none |
 | `GET` | `/me/saved-searches` | The user's job alerts, newest first: `{ data, total }`. Each is `{ id, filters, frequency, createdAt, lastCheckedAt }` |
 | `POST` | `/me/saved-searches` | Save a search as a job alert. Body: `{ filters, frequency? }`: `filters` are `GET /jobs` filters as the search page's URL holds them (`sort`, `limit` and `offset` are dropped, at least one is required), `frequency` is `daily` (default) or `weekly`. `201` with the alert; `200` when the same filters were already saved (the frequency is updated); `409` past 10 alerts |
 | `DELETE` | `/me/saved-searches/:id` | Delete a job alert. `204`; `404` if it isn't the user's |

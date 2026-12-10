@@ -16,6 +16,7 @@ dependencies = [
 codehired-mcp = "codehired_agent.mcp_server:main"
 agent-eval = "codehired_agent.evals.runner:main"
 fit-eval = "codehired_agent.evals.fit_eval:main"
+tailor-eval = "codehired_agent.evals.tailor_eval:main"
 
 [dependency-groups]
 dev = [

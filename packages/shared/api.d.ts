@@ -266,6 +266,20 @@ export interface ResumeText {
   truncated: boolean
 }
 
+// One answer to the agent's gap questions (#135), kept as a fact the user added to their resume.
+// `topic` is a technology slug (`kubernetes`) or `req-<hash>` for another requirement.
+export interface ResumeFact {
+  topic: string
+  question: string
+  answer: string
+  updatedAt: string
+}
+
+// GET /me/resume/facts
+export interface ResumeFacts {
+  facts: ResumeFact[]
+}
+
 // Every error answer. A 400 adds the field errors (`{ email: ['Invalid email address'] }`); the
 // profile names nested fields by path (`links.github`).
 export interface ApiErrorBody {

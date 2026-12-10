@@ -1,6 +1,6 @@
-import type { ResumeContentType, ResumeFile, ResumeStatus } from '@codehired/shared/api'
+import type { ResumeContentType, ResumeFact, ResumeFile, ResumeStatus } from '@codehired/shared/api'
 import { API_URL } from '../config.ts'
-import { deleteJson, getJson, postJson } from './api.ts'
+import { deleteJson, getJson, postJson, putJson } from './api.ts'
 
 // The uploaded resume file (#114). The file goes straight from the browser to a private Vercel
 // Blob store, through a presigned URL the API hands out for one pathname; then the API reads it
@@ -52,3 +52,9 @@ export function formatFileSize (bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`
 }
+
+// Answers to the agent's gap questions (#135), kept as facts the user added to their resume.
+// A topic is a technology slug or `req-<hash>`: both are URL-safe.
+export const saveResumeFact = (topic: string, question: string, answer: string) =>
+  putJson<ResumeFact>(`${RESUME_PATH}/facts/${encodeURIComponent(topic)}`, { question, answer })
+export const removeResumeFact = (topic: string) => deleteJson(`${RESUME_PATH}/facts/${encodeURIComponent(topic)}`)

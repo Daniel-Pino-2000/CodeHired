@@ -94,7 +94,7 @@ async def load_candidate(client: ApiClient, resume_path: str) -> Candidate:
         )
     resume_text = await client.get_resume_text() if client.has_session else None
     if not resume_text and resume_path:
-        resume_text = _read_resume(resume_path)
+        resume_text = read_resume_file(resume_path)
     if resume_text:
         skills = tag_technologies(resume_text)
         return Candidate(
@@ -110,7 +110,8 @@ async def load_candidate(client: ApiClient, resume_path: str) -> Candidate:
     )
 
 
-def _read_resume(path: str) -> str:
+def read_resume_file(path: str) -> str:
+    """A local resume file's text (`AGENT_RESUME_PATH`), for development without uploads."""
     try:
         with open(path, "rb") as file:
             raw = file.read(MAX_RESUME_BYTES)

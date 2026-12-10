@@ -3,7 +3,8 @@ the fit check.
 
 `POST /agent/chat` builds an MCP server bound to the caller's own session (cookie forwarded to the
 CodeHired API), connects to it in process as an MCP client and runs the agent loop over it.
-`POST /agent/fit-check` runs a short fixed workflow instead (fitcheck.py) and answers with JSON.
+`POST /agent/fit-check` runs a short fixed workflow instead (fitcheck.py) and answers with JSON, as
+do `POST /agent/tailor/questions` and `POST /agent/tailor` (tailor.py, #135).
 
 State that must outlive a request (pending writes, cached fit checks, the daily counts) lives in
 the agent's database (db.py), so the hosted demo can run as a serverless function (hosted.py).
@@ -31,7 +32,7 @@ from codehired_agent.db import Database, DatabaseError, database_from_url
 from codehired_agent.fitcheck import FitCheck, FitCheckCache, FitCheckError, check_fit
 from codehired_agent.loop import Guards, run_agent
 from codehired_agent.mcp_server import build_server
-from codehired_agent.models import Application
+from codehired_agent.models import Application, JobDetail, ResumeFact
 from codehired_agent.pending import (
     PendingActionExpired,
     PendingActionNotFound,
@@ -47,8 +48,14 @@ from codehired_agent.providers.base import (
 )
 from codehired_agent.providers.retry import RetryOnceOnRateLimit
 from codehired_agent.ratelimit import RateLimiter
+from codehired_agent.tailor import GapQuestion, TailorError, Tailoring, gap_questions, tailor
 from codehired_agent.tools.applications import PendingActionInfo
-from codehired_agent.tools.fit import CandidateError, load_candidate
+from codehired_agent.tools.fit import (
+    Candidate,
+    CandidateError,
+    load_candidate,
+    read_resume_file,
+)
 from codehired_agent.trajectory import StopReason, Trajectory, TrajectoryLog
 from codehired_agent.usage import BUDGET_USED_MESSAGE, ChatsUsedUp, DailyUsage
 
@@ -63,6 +70,17 @@ FIT_CHECK_NOT_SET_UP_MESSAGE = (
 )
 SIGN_IN_TO_CHAT_MESSAGE = "Sign in to chat with the agent."
 SIGN_IN_TO_CHECK_MESSAGE = "Sign in to check how well this job fits you."
+SIGN_IN_TO_TAILOR_MESSAGE = "Sign in to tailor your application."
+TAILOR_NOT_SET_UP_MESSAGE = (
+    "Tailoring isn't set up on this server yet: it has no language model key."
+)
+NO_RESUME_MESSAGE = (
+    "Upload your resume on your profile first: tailoring works only from what your resume says."
+)
+TAILORS_USED_MESSAGE = (
+    "Tailoring counts as {units} of your {limit} daily agent messages, and you have fewer left "
+    "today. They reset at 00:00 UTC."
+)
 DATABASE_DOWN_MESSAGE = "The agent can't reach its database right now. Try again in a minute."
 
 
@@ -100,6 +118,22 @@ class ChatReply(BaseModel):
 
 class FitCheckRequest(BaseModel):
     job_id: str = Field(min_length=1, max_length=100)
+
+
+class TailorRequest(BaseModel):
+    job_id: str = Field(min_length=1, max_length=100)
+
+
+class GapQuestions(BaseModel):
+    """POST /agent/tailor/questions' answer: the fit check's verdict and the questions to ask."""
+
+    job_id: str
+    verdict: str
+    verdict_label: str
+    score: int | None
+    questions: list[GapQuestion]
+    # True when the fit check came from the cache, with no model call
+    fit_cached: bool
 
 
 class ConfirmedAction(BaseModel):
@@ -272,6 +306,31 @@ def create_app(
             raise HTTPException(502, str(exc)) from exc
         return ConfirmedAction(summary=action.summary, application=application)
 
+    async def run_fit_check(
+        request: Request, client: ApiClient, job: JobDetail, candidate: Candidate
+    ) -> FitCheck:
+        """The fit check from the cache, or one model call that the limits count."""
+        assert model is not None
+        key = cache.key(client.session_key or "", job, candidate, model.model)
+        cached = await cache.get(key)
+        if cached is not None:
+            return cached
+        # Only a check that calls the model counts against the limits
+        rate_limit(request)
+        tokens_left = await tokens_left_or_stop()
+        budget = settings.agent_fit_check_token_budget
+        if tokens_left is not None:
+            budget = min(budget, tokens_left)
+        try:
+            check = await check_fit(model, job, candidate, token_budget=budget)
+        except ProviderRateLimited as exc:
+            raise model_busy(exc) from exc
+        except (ProviderError, FitCheckError) as exc:
+            raise HTTPException(502, str(exc)) from exc
+        await count_tokens("fit check", check.input_tokens + check.output_tokens)
+        await cache.put(key, check)
+        return check
+
     @app.post("/agent/fit-check")
     async def fit_check(  # pyright: ignore[reportUnusedFunction]
         body: FitCheckRequest,
@@ -302,30 +361,112 @@ def create_app(
         except ApiError as exc:
             raise HTTPException(502, str(exc)) from exc
 
-        key = cache.key(client.session_key or "", job, candidate, model.model)
-        cached = await cache.get(key)
-        if cached is not None:
-            return cached
-        # Only a check that calls the model counts against the limits
+        return await run_fit_check(request, client, job, candidate)
+
+    async def tailoring_inputs(
+        session: str | None, job_id: str
+    ) -> tuple[ApiClient, JobDetail, str, list[ResumeFact]]:
+        """The job, the resume's text and the saved answers, or the HTTP error that says why
+        not."""
+        if not session:
+            raise HTTPException(401, SIGN_IN_TO_TAILOR_MESSAGE)
+        if model is None:
+            raise HTTPException(503, TAILOR_NOT_SET_UP_MESSAGE)
+        client = ApiClient(settings.codehired_api_url, session_token=session)
+        try:
+            job = await client.get_job(job_id.strip())
+            resume_text = await client.get_resume_text()
+            facts = await client.get_resume_facts()
+        except JobNotFoundError as exc:
+            raise HTTPException(404, "That job is no longer on CodeHired.") from exc
+        except NotSignedInError as exc:
+            raise HTTPException(401, SIGN_IN_TO_TAILOR_MESSAGE) from exc
+        except ApiError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        if not resume_text and settings.agent_resume_path:
+            # Development without file uploads: the local resume file, as the fit check reads it
+            try:
+                resume_text = read_resume_file(settings.agent_resume_path)
+            except CandidateError as exc:
+                raise HTTPException(422, NO_RESUME_MESSAGE) from exc
+        if not resume_text or not resume_text.strip():
+            raise HTTPException(422, NO_RESUME_MESSAGE)
+        return client, job, resume_text, facts
+
+    @app.post("/agent/tailor/questions")
+    async def tailor_questions(  # pyright: ignore[reportUnusedFunction]
+        body: TailorRequest,
+        request: Request,
+        session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> GapQuestions:
+        """Step one of tailoring: the fit check (cached when the job page already ran it), and a
+        question for each skill the posting asks for that the resume doesn't show."""
+        client, job, resume_text, facts = await tailoring_inputs(session, body.job_id)
+        try:
+            candidate = await load_candidate(client, settings.agent_resume_path)
+        except CandidateError as exc:
+            raise HTTPException(422, NO_RESUME_MESSAGE) from exc
+        except ApiError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        check = await run_fit_check(request, client, job, candidate)
+        return GapQuestions(
+            job_id=job.id,
+            verdict=check.verdict,
+            verdict_label=check.verdict_label,
+            score=check.score,
+            questions=gap_questions(job, resume_text, check, facts),
+            fit_cached=check.cached,
+        )
+
+    @app.post("/agent/tailor")
+    async def tailor_application(  # pyright: ignore[reportUnusedFunction]
+        body: TailorRequest,
+        request: Request,
+        session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> Tailoring:
+        """A cover letter and suggested resume changes for one job, from the user's resume and
+        saved answers only, each part linked to its source lines and checked twice (tailor.py).
+        Nothing is stored."""
+        client, job, resume_text, facts = await tailoring_inputs(session, body.job_id)
         rate_limit(request)
         tokens_left = await tokens_left_or_stop()
-        budget = settings.agent_fit_check_token_budget
+        if usage.chats_per_user > 0:
+            try:
+                user_id = await client.current_user_id()
+            except ApiError as exc:
+                raise HTTPException(502, str(exc)) from exc
+            if user_id is None:
+                raise HTTPException(401, SIGN_IN_TO_TAILOR_MESSAGE)
+            units = settings.agent_tailor_chat_units
+            try:
+                await usage.take_chat(user_id, units)
+            except ChatsUsedUp as exc:
+                raise HTTPException(
+                    429,
+                    TAILORS_USED_MESSAGE.format(units=units, limit=exc.limit),
+                    headers={"Retry-After": str(usage.seconds_until_reset())},
+                ) from exc
+        budget = settings.agent_tailor_token_budget
         if tokens_left is not None:
             budget = min(budget, tokens_left)
+        assert model is not None
         try:
-            check = await check_fit(model, job, candidate, token_budget=budget)
+            result = await tailor(model, job, resume_text, facts, token_budget=budget)
         except ProviderRateLimited as exc:
-            headers = {"Retry-After": str(math.ceil(exc.retry_after))} if exc.retry_after else None
-            raise HTTPException(
-                429, "The AI model is busy right now. Try again in a minute.", headers=headers
-            ) from exc
-        except (ProviderError, FitCheckError) as exc:
+            raise model_busy(exc) from exc
+        except (ProviderError, TailorError) as exc:
             raise HTTPException(502, str(exc)) from exc
-        await count_tokens("fit check", check.input_tokens + check.output_tokens)
-        await cache.put(key, check)
-        return check
+        await count_tokens("tailoring", result.input_tokens + result.output_tokens)
+        return result
 
     return app
+
+
+def model_busy(exc: ProviderRateLimited) -> HTTPException:
+    headers = {"Retry-After": str(math.ceil(exc.retry_after))} if exc.retry_after else None
+    return HTTPException(
+        429, "The AI model is busy right now. Try again in a minute.", headers=headers
+    )
 
 
 def _tool_calls(trajectory: Trajectory) -> list[ToolCallInfo]:

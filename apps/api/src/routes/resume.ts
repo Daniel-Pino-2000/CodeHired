@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { CONFIG } from '../config.js'
 import { createResumeController } from '../controllers/resume.js'
+import { ResumeFactController } from '../controllers/resume-fact.js'
 import { requireAuth } from '../middlewares/auth.js'
 import { ipRateLimit, type RateLimitOptions } from '../middlewares/rate-limit.js'
 import type { ResumeStorage } from '../resume/storage.js'
@@ -25,6 +26,10 @@ export function createResumeRouter ({ storage, rateLimit = CONFIG.RESUME.RATE_LI
   router.get('/file', controller.download)
   router.get('/text', controller.text)
   router.delete('/', limit, controller.remove)
+  // Answers to the agent's gap questions (#135)
+  router.get('/facts', ResumeFactController.list)
+  router.put('/facts/:topic', ResumeFactController.put)
+  router.delete('/facts/:topic', ResumeFactController.remove)
 
   return router
 }

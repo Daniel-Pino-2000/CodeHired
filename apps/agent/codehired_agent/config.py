@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     # Tokens one fit check may use (fitcheck.py): one model call is about 4,000 to 6,000, and the
     # retry after an invalid answer is skipped when it would go past this
     agent_fit_check_token_budget: int = 16_000
+    # Tokens one tailoring may use (tailor.py, #135): the generation call is about 5,000 to 8,000
+    # and the verifier about 3,000 to 5,000; a retry is skipped when it would go past this
+    agent_tailor_token_budget: int = 24_000
+    # A tailoring counts as this many chat messages against AGENT_CHATS_PER_USER_PER_DAY
+    agent_tailor_chat_units: int = 2
     # Where pending writes, cached fit checks and the daily counts live (db.py): CodeHired's Turso
     # database when hosted; empty: in memory
     database_url: str = ""

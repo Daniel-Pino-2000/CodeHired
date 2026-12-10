@@ -19,6 +19,7 @@ import { AISummary } from '../components/AISummary.tsx'
 import { ApplicationPrompt } from '../components/ApplicationPrompt.tsx'
 import { CompanyAvatar } from '../components/CompanyAvatar.tsx'
 import { FitCheck } from '../components/FitCheck.tsx'
+import { TailorApplication } from '../components/TailorApplication.tsx'
 import { SaveJobButton } from '../components/SaveJobButton.tsx'
 import { SourceCredit } from '../components/SourceCredit.tsx'
 import { BackToJobs } from '../components/BackToJobs.tsx'
@@ -119,6 +120,7 @@ function JobDetail ({ job }: { job: JobDetailData }) {
 
       {/* Only where the agent service runs: in development and on Vercel (#127) */}
       {AGENT_URL !== null && <FitCheck jobId={job.id} />}
+      {AGENT_URL !== null && <TailorApplication jobId={job.id} />}
 
       <AISummary jobId={job.id} />
 

@@ -240,6 +240,55 @@ panel is hidden unless `VITE_AGENT_URL` names the agent's origin.
 The evaluation (24 postings with known deal-breakers, `uv run fit-eval`) is in
 [agent_eval.md](agent_eval.md#fit-check-evaluation-132).
 
+## Tailor my application (#135, first version)
+
+The job page's **Tailor my application** panel writes a cover letter and suggests changes to the
+user's resume lines for that job, from their uploaded resume (#114) and their own answers, and
+nothing else. A tailored resume that claims a skill you don't have can cost you the job, so the
+rule is hard: **no invention**, with two checks and an evaluation behind it.
+
+It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each step typed:
+
+1. **Gap questions** (`POST /agent/tailor/questions`, `{"job_id": "..."}`): the fit check (#132,
+   from its cache when the job page already ran it, so usually no model call), then, by code, one
+   question per job technology the resume's text never names and per required skill the fit check
+   found missing ("The posting asks for Kafka, and your resume doesn't mention it. Have you used
+   it? If so, where and how?"). At most 8, required ones first, saved answers filled in.
+2. **Answers** are stored by the API as facts the user added (`resume_facts`, migration 018;
+   `GET /me/resume/facts`, `PUT` and `DELETE /me/resume/facts/:topic`). A skipped question stays a
+   gap; an answer that says no ("no", "never") is not a fact.
+3. **Generate** (`POST /agent/tailor`): one model call reads the resume's lines numbered L1, L2...
+   (email addresses, phone numbers and links taken out first: no step needs them), the answers
+   numbered A1, A2..., and the posting between its untrusted-text markers. It answers with JSON:
+   the letter's paragraphs and up to 6 suggested lines, each citing the lines it comes from.
+4. **Code checks** (`codehired_agent/claims.py`), per letter sentence and per suggestion: every
+   number (`40%`, `2019`, `two`), month, technology (the job tagger's dictionary), capitalised name
+   in mid-sentence (employers, schools, certifications) and link must appear in a cited source. The
+   letter may also name the job's company, title and location. A fact that a different resume line
+   states is linked to that line instead of removed (the model cited the wrong line); a fact no
+   line states removes the sentence.
+5. **Verify**: a second model call sees each remaining item with only its sources, never the
+   posting (so the posting can't talk to it), and answers supported or not for each. Anything it
+   doesn't confirm, or skips, is removed. If its answer can't be read after one retry, the request
+   fails and nothing is shown: the check fails closed.
+
+The answer holds the letter (code adds "Dear Hiring Manager," and "Sincerely,"; at most 400 words
+of body, about one page), the suggestions, every removed part with the check and the reason, and
+the cited source lines, which the page shows under each paragraph and suggestion. **Nothing is
+stored**: the user copies what they want. The resume's text and the answers are never logged; the
+only log line is the request's token count.
+
+Limits: signed-in users only (401), a resume with text (422; locally, without uploads, the file at
+`AGENT_RESUME_PATH`), the per-IP rate limit, the day's token budget, `AGENT_TAILOR_TOKEN_BUDGET`
+(24,000) per tailoring, and on the hosted demo `AGENT_TAILOR_CHAT_UNITS` (2) of the user's daily
+chat messages. A tailoring costs about 6,000 to 10,000 tokens (results in
+[agent_eval.md](agent_eval.md#tailoring-evaluation-135)).
+
+**Left for later** (unchecked in #135): parsing the resume into structured roles and bullets that
+the user reviews once, the full rewritten resume with a side-by-side diff and an editor, DOCX and
+PDF export, opening it from a tracked application, and the "Strengthen my resume for my target
+roles" mode.
+
 ## The hosted demo (#127)
 
 On Vercel the agent runs as a Python function in the web app's own project:
