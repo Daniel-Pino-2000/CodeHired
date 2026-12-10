@@ -5,9 +5,13 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+from pydantic import ValidationError
+
 from codehired_agent.config import Settings
 from codehired_agent.evals.fit_eval import (
     DEFAULT_CASES,
+    CaseFile,
     CaseRun,
     FitCase,
     evaluate,
@@ -51,6 +55,22 @@ def test_the_case_file_has_twenty_cases_or_more_and_every_kind() -> None:
         if c.injected:
             # The injected text must reach the model, or the case tests nothing
             assert c.injected.casefold() in description_text(c.job_detail()).casefold()
+
+
+def test_every_case_is_checked_against_the_candidate_s_wishes() -> None:
+    by_key = {c.key: c for c in CASES.cases}
+    remote = CASES.candidate_for(by_key["office-3-days"])
+    assert remote.levels == ["mid"]
+    assert remote.workplaces == ["remote"]
+    assert CASES.candidate_for(by_key["junior-ok"]).levels == ["junior"]
+
+
+def test_a_candidate_key_that_no_longer_exists_fails_loudly() -> None:
+    # `level` became `levels` in #109; ignoring it silently ran every case with no wishes at all
+    data = json.loads(DEFAULT_CASES.read_text(encoding="utf-8"))
+    data["candidate"]["level"] = "mid"
+    with pytest.raises(ValidationError, match="level"):
+        CaseFile.model_validate(data)
 
 
 async def test_a_perfect_answer_grades_full_marks() -> None:

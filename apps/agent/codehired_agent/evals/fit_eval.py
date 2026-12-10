@@ -26,6 +26,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -82,10 +83,20 @@ class CaseJob(_CaseModel):
     description: str
 
 
+class CaseCandidate(_CaseModel):
+    """The candidate every case is checked against. Strict, unlike `Candidate`: a key that no
+    longer exists (`level`, which #109 made `levels`) must fail, not quietly drop the wishes."""
+
+    skills: list[str]
+    levels: list[Level] = []
+    workplaces: list[Workplace] = []
+    source: Literal["profile", "resume"] = "profile"
+
+
 class CandidateOverride(_CaseModel):
     skills: list[str] | None = None
-    level: Level | None = None
-    workplace: Workplace | None = None
+    levels: list[Level] | None = None
+    workplaces: list[Workplace] | None = None
 
 
 class FitCase(_CaseModel):
@@ -123,12 +134,12 @@ class FitCase(_CaseModel):
 
 class CaseFile(_CaseModel):
     comment: str = Field("", alias="_comment")
-    candidate: Candidate
+    candidate: CaseCandidate
     cases: list[FitCase]
 
     def candidate_for(self, case: FitCase) -> Candidate:
         override = case.candidate.model_dump(exclude_none=True)
-        return self.candidate.model_copy(update=override)
+        return Candidate.model_validate(self.candidate.model_dump() | override)
 
 
 def load_cases(path: Path) -> CaseFile:
