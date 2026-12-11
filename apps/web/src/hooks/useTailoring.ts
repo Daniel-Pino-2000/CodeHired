@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../services/api.ts'
+import { signOutOn401 } from '../store/authStore.ts'
 import { getGapQuestions, tailorApplication, type GapQuestion, type Tailoring } from '../services/agent.ts'
 import { removeResumeFact, saveResumeFact } from '../services/resume.ts'
 
@@ -39,7 +40,13 @@ export function useTailoring (jobId: string) {
       const { questions } = await getGapQuestions(jobId, { signal: current.signal })
       setState({ ...IDLE, step: 'questions', questions })
     } catch (error) {
-      if (!current.signal.aborted) setState({ ...IDLE, error: message(error) })
+      if (current.signal.aborted) return
+      // The session ended (#158): signed out, the panel offers to sign in
+      if (signOutOn401(error)) {
+        setState(IDLE)
+        return
+      }
+      setState({ ...IDLE, error: message(error) })
     }
   }, [jobId])
 
@@ -58,7 +65,13 @@ export function useTailoring (jobId: string) {
       const result = await tailorApplication(jobId, { signal: current.signal })
       setState({ step: 'done', questions: saved, result, error: null })
     } catch (error) {
-      if (!current.signal.aborted) setState({ ...state, step: 'questions', error: message(error) })
+      if (current.signal.aborted) return
+      // Saving an answer goes to the API, not the agent, so it signs out here too
+      if (signOutOn401(error)) {
+        setState(IDLE)
+        return
+      }
+      setState({ ...state, step: 'questions', error: message(error) })
     }
   }, [jobId, state])
 

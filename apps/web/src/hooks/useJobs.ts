@@ -1,6 +1,8 @@
 import type { Company, Job, JobDetail, Paginated, RecommendationsResponse, SourcesResponse } from '@codehired/shared/api'
 import { companiesPath, companyPath, jobPath, jobsPath, recommendationsPath, SOURCES_PATH } from '../services/api.ts'
 import type { JobsQuery } from '../services/api.ts'
+import { useEffect } from 'react'
+import { signOutOn401 } from '../store/authStore.ts'
 import { useFetch } from './useFetch.ts'
 
 export function useJobs (filters: JobsQuery) {
@@ -18,6 +20,11 @@ export function useJobs (filters: JobsQuery) {
 // says the profile has no skills to rank by.
 export function useRecommendations (filters: JobsQuery) {
   const { data, error, loading } = useFetch<RecommendationsResponse>(recommendationsPath(filters))
+
+  // The session ended (#158): signed out, ProtectedRoute sends the page to the login page
+  useEffect(() => {
+    signOutOn401(error)
+  }, [error])
 
   return {
     jobs: data?.data ?? [],

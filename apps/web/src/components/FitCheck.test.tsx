@@ -132,6 +132,18 @@ describe('FitCheck', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("The fit check isn't available right now")
   })
 
+  test('a session that ended signs out and shows the sign-in link, not an error (#158)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ detail: 'Sign in to check how well this job fits you.' }, 401)))
+    renderCheck()
+
+    await clickCheck()
+
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login?next=%2Fjobs%2Fjob-1')
+    expect(useAuthStore.getState().user).toBeNull()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
   test('asks a signed-out visitor to sign in, and calls nothing', () => {
     useAuthStore.setState({ user: null, status: 'ready' })
     const fetch = vi.fn()

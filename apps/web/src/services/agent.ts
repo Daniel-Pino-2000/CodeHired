@@ -1,5 +1,6 @@
 import type { Level, Workplace } from '@codehired/shared/api'
 import { AGENT_URL } from '../config.ts'
+import { signOutLocally } from '../store/authStore.ts'
 import { ApiError } from './api.ts'
 
 // The agent service (apps/agent/codehired_agent/app.py): POST /agent/fit-check (fitcheck.py), and
@@ -64,7 +65,10 @@ const FALLBACK_MESSAGES: Record<number, string> = {
 }
 const UNAVAILABLE = "The fit check isn't available right now. Try again later."
 
+// Every agent route needs the session, so a 401 means it ended (#158): the page shows the
+// signed-out state, with its sign-in link, instead of a "Sign in" error under a signed-in header.
 async function agentError (response: Response) {
+  if (response.status === 401) signOutLocally()
   const data: { detail?: unknown } = await response.json().catch(() => ({}))
   const message = typeof data.detail === 'string' ? data.detail : FALLBACK_MESSAGES[response.status] ?? UNAVAILABLE
   return new ApiError(message, response.status)
