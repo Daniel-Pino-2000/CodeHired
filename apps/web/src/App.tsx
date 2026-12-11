@@ -31,6 +31,7 @@ const NotFoundPage = lazy(() => import('./pages/NotFound.tsx'))
 
 export default function App () {
   const fetchMe = useAuthStore((state) => state.fetchMe)
+  const refreshSession = useAuthStore((state) => state.refreshSession)
   const userId = useAuthStore((state) => state.user?.id)
   const loadFavorites = useFavoritesStore((state) => state.load)
   const resetFavorites = useFavoritesStore((state) => state.reset)
@@ -61,6 +62,15 @@ export default function App () {
   useEffect(() => {
     fetchMe()
   }, [fetchMe])
+
+  // A tab left open for hours checks the session again when it comes back into view (#158)
+  useEffect(() => {
+    const recheck = () => {
+      if (document.visibilityState === 'visible') refreshSession()
+    }
+    document.addEventListener('visibilitychange', recheck)
+    return () => document.removeEventListener('visibilitychange', recheck)
+  }, [refreshSession])
 
   // Saved jobs, applications and the profile belong to whoever is signed in: load them on sign-in, forget
   // them on sign-out

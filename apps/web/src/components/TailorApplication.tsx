@@ -274,7 +274,8 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
         {step === 'done' && result && <Result result={result} onEdit={edit} />}
       </div>
 
-      {error && <p role='alert' className={styles.error}>{error}</p>}
+      {/* Signed out, the "Sign in" hint above says it all */}
+      {user && error && <p role='alert' className={styles.error}>{error}</p>}
     </section>
   )
 }

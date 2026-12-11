@@ -1,6 +1,6 @@
 import type { Level, Workplace } from '@codehired/shared/api'
 import { AGENT_URL } from '../config.ts'
-import { ApiError } from './api.ts'
+import { ApiError, reportSessionEnded } from './api.ts'
 
 // The agent service (apps/agent/codehired_agent/app.py): POST /agent/fit-check (fitcheck.py), and
 // the assistant's POST /agent/chat and POST /agent/actions/:id/confirm. The agent speaks snake_case.
@@ -64,7 +64,9 @@ const FALLBACK_MESSAGES: Record<number, string> = {
 }
 const UNAVAILABLE = "The fit check isn't available right now. Try again later."
 
+// Every agent call fails through here. Its 401 means the session ended, as the API's does (#158).
 async function agentError (response: Response) {
+  if (response.status === 401) reportSessionEnded()
   const data: { detail?: unknown } = await response.json().catch(() => ({}))
   const message = typeof data.detail === 'string' ? data.detail : FALLBACK_MESSAGES[response.status] ?? UNAVAILABLE
   return new ApiError(message, response.status)

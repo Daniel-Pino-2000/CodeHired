@@ -1,6 +1,6 @@
 import type { AuthResponse, DeleteAccountRequest, MeResponse, User } from '@codehired/shared/api'
 import { create } from 'zustand'
-import { deleteJson, getJson, postJson } from '../services/api.ts'
+import { deleteJson, getJson, onSessionEnded, postJson } from '../services/api.ts'
 
 export interface Credentials {
   email: string
@@ -19,7 +19,12 @@ interface AuthState {
   login: (credentials: Credentials) => Promise<User>
   register: (registration: Registration) => Promise<User>
   logout: () => Promise<void>
+  // Asks GET /auth/me again (when the tab comes back into view), at most once a minute
+  refreshSession: () => Promise<void>
 }
+
+const REFRESH_INTERVAL_MS = 60_000
+let lastRefresh = 0
 
 // The signed-in user. The session itself is an httpOnly cookie the browser sends on its own; this
 // store only remembers who it belongs to. `status` is 'loading' until GET /auth/me has answered
@@ -57,6 +62,23 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     } finally {
       set({ user: null, status: 'ready' })
     }
+  },
+
+  // A tab left open finds out the session ended, or that another tab signed in as someone else,
+  // before the user clicks something that needs it (#158)
+  refreshSession: async () => {
+    const { user, status } = get()
+    if (status !== 'ready' || !user || Date.now() - lastRefresh < REFRESH_INTERVAL_MS) return
+    lastRefresh = Date.now()
+    let current: User | null
+    try {
+      ;({ user: current } = await getJson<MeResponse>('/auth/me'))
+    } catch {
+      // The API is down: keep the user, the next request will tell
+      return
+    }
+    // A login or logout that finished meanwhile wins over this answer
+    if (get().user === user && current?.id !== user.id) set({ user: current })
   }
 }))
 
@@ -70,3 +92,6 @@ export async function deleteAccount (password: string) {
 // Shows the signed-out state after a 401 (the session expired). App.tsx then resets the stores
 // that belong to the user.
 export const signOutLocally = () => useAuthStore.setState({ user: null, status: 'ready' })
+
+// Any request that finds the session gone signs out here, so the page shows the signed-out state
+onSessionEnded(signOutLocally)

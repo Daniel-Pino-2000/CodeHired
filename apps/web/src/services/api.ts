@@ -21,6 +21,20 @@ export const errorStatus = (error: unknown): number | undefined => (error instan
 // What a `catch` caught, as an Error to keep in state and show its message
 export const asError = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)))
 
+// Told when a request that needs a session gets a 401: the session ended (it expired, the account
+// signed out in another tab, or the token predates #152's session check). The page loaded signed in
+// and only checks GET /auth/me on load, so without this it keeps showing a user the server no
+// longer knows (#158). authStore registers signOutLocally; a listener set from outside keeps this
+// file from importing the store, which imports it.
+let sessionEndedListener = () => {}
+export const onSessionEnded = (listener: () => void) => { sessionEndedListener = listener }
+export const reportSessionEnded = () => sessionEndedListener()
+
+// The auth routes answer 401 for a wrong email or password, which ends no session
+function checkSession (path: string, status: number) {
+  if (status === 401 && !path.startsWith('/auth/')) reportSessionEnded()
+}
+
 interface RequestOptions {
   body?: unknown
   signal?: AbortSignal
@@ -39,7 +53,10 @@ async function request<T> (method: string, path: string, { body, signal }: Reque
     body: body === undefined ? undefined : JSON.stringify(body)
   })
 
-  if (!response.ok) throw await apiError(response)
+  if (!response.ok) {
+    checkSession(path, response.status)
+    throw await apiError(response)
+  }
 
   // A 204 has no body: those routes are called with `T` = `null`
   return (response.status === 204 ? null : await response.json()) as T
@@ -55,7 +72,10 @@ async function apiError (response: Response) {
 // the whole text is in; an API error throws an ApiError, and a connection cut halfway a TypeError.
 export async function streamText (path: string, onText: (text: string) => void, { signal }: Signal = {}) {
   const response = await fetch(`${API_URL}${path}`, { signal, credentials: 'include' })
-  if (!response.ok) throw await apiError(response)
+  if (!response.ok) {
+    checkSession(path, response.status)
+    throw await apiError(response)
+  }
 
   if (!response.body) return onText(await response.text())
 

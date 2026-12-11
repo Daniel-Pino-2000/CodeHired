@@ -158,7 +158,7 @@ export function FitCheck ({ jobId }: { jobId: string }) {
         {result && <Result result={result} />}
       </div>
 
-      {error && <p role='alert' className={styles.error}>{error}</p>}
+      {user && error && <p role='alert' className={styles.error}>{error}</p>}
     </section>
   )
 }
