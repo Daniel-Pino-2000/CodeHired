@@ -176,3 +176,30 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+.downloads {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.downloadLabel {
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.downloads .error {
+  flex-basis: 100%;
+  margin-top: 0;
+}
+
+.accept {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 14px;
+  cursor: pointer;
+}

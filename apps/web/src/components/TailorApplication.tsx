@@ -1,9 +1,13 @@
 import { useId, useState, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router'
 import type { Tailoring, TailorSource } from '../services/agent.ts'
+import { ApiError } from '../services/api.ts'
+import { getResumeText } from '../services/resume.ts'
 import { useTailoring } from '../hooks/useTailoring.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
+import { buildDocument, saveFile, type DocumentFormat, type PlainDocument } from '../utils/documents.ts'
+import { letterParagraphs, matchesSources, replacedLine, resumeLines, tailoredResume } from '../utils/tailorExport.ts'
 import styles from './TailorApplication.module.css'
 
 const MAX_ANSWER = 1000
@@ -27,18 +31,81 @@ function Sources ({ ids, sources }: { ids: string[], sources: Map<string, Tailor
   )
 }
 
-function letterText (result: Tailoring) {
-  return [result.greeting, ...result.cover_letter.map((p) => p.text), result.closing].join('\n\n')
+const FORMATS: DocumentFormat[] = ['docx', 'pdf']
+const RESUME_CHANGED = 'Your resume changed since this was written. Tailor your application again to download it.'
+
+// "DOCX" and "PDF" buttons that build a file and download it. `make` gives the document, or
+// throws an Error whose message is shown.
+function Downloads ({ label, fileName, make }: { label: string, fileName: string, make: () => Promise<PlainDocument> }) {
+  const [busy, setBusy] = useState<DocumentFormat | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  async function download (format: DocumentFormat) {
+    setBusy(format)
+    setError(null)
+    try {
+      saveFile(await buildDocument(format, await make()), `${fileName}.${format}`)
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message ? caught.message : "Couldn't make the file. Try again.")
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className={styles.downloads}>
+      <span className={styles.downloadLabel}>{label}</span>
+      {FORMATS.map((format) => (
+        <button
+          key={format}
+          type='button'
+          className='button button-secondary'
+          onClick={() => download(format)}
+          disabled={busy !== null}
+          aria-label={`${label} as ${format.toUpperCase()}`}
+        >
+          {busy === format ? 'Making…' : format.toUpperCase()}
+        </button>
+      ))}
+      {error && <p role='alert' className={styles.error}>{error}</p>}
+    </div>
+  )
+}
+
+// The stored resume with the accepted suggestions in place of the lines they replace. Read when
+// the user downloads it, and checked against the lines the result was written from.
+async function resumeDocument (result: Tailoring, accepted: Set<string>): Promise<PlainDocument> {
+  let resume
+  try {
+    resume = await getResumeText()
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) throw new Error(RESUME_CHANGED, { cause: error })
+    throw error
+  }
+  const lines = resumeLines(resume.text)
+  if (!matchesSources(lines, result.sources)) throw new Error(RESUME_CHANGED)
+  const suggestions = result.suggestions.filter((suggestion) => accepted.has(suggestion.id))
+  return { title: 'Resume', paragraphs: tailoredResume(lines, suggestions) }
 }
 
 function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) {
   const sources = new Map(result.sources.map((source) => [source.id, source]))
   const [copied, setCopied] = useState(false)
+  const [accepted, setAccepted] = useState<Set<string>>(new Set())
 
   async function copy () {
-    await navigator.clipboard.writeText(letterText(result))
+    await navigator.clipboard.writeText(letterParagraphs(result).join('\n\n'))
     setCopied(true)
   }
+
+  function toggle (id: string) {
+    const next = new Set(accepted)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setAccepted(next)
+  }
+
+  const letter = async () => ({ title: 'Cover letter', paragraphs: letterParagraphs(result) })
 
   return (
     <div className={styles.result}>
@@ -65,20 +132,35 @@ function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) 
               <p>{result.closing}</p>
             </div>
             )}
+        {result.cover_letter.length > 0 && <Downloads label='Download the letter' fileName='cover-letter' make={letter} />}
       </section>
 
       {result.suggestions.length > 0 && (
         <section className={styles.section}>
           <h3 className={styles.sectionTitle}>Suggested resume changes</h3>
+          <p className={styles.hint}>Tick the changes you want, then download your resume with them in place.</p>
           <ol className={styles.suggestions}>
-            {result.suggestions.map((suggestion) => (
-              <li key={suggestion.id}>
-                <p className={styles.suggested}>{suggestion.text}</p>
-                {suggestion.why && <p className={styles.why}>{suggestion.why}</p>}
-                <Sources ids={suggestion.sources} sources={sources} />
-              </li>
-            ))}
+            {result.suggestions.map((suggestion) => {
+              const replaced = sources.get(replacedLine(suggestion) ?? '')
+              return (
+                <li key={suggestion.id}>
+                  <p className={styles.suggested}>{suggestion.text}</p>
+                  {suggestion.why && <p className={styles.why}>{suggestion.why}</p>}
+                  {replaced && <p className={styles.why}>Replaces: {replaced.text}</p>}
+                  <Sources ids={suggestion.sources} sources={sources} />
+                  <label className={styles.accept}>
+                    <input type='checkbox' checked={accepted.has(suggestion.id)} onChange={() => toggle(suggestion.id)} />
+                    Use this change
+                  </label>
+                </li>
+              )
+            })}
           </ol>
+          <Downloads
+            label={`Download my resume with ${accepted.size} ${accepted.size === 1 ? 'change' : 'changes'}`}
+            fileName='resume-tailored'
+            make={() => resumeDocument(result, accepted)}
+          />
         </section>
       )}
 
@@ -99,8 +181,8 @@ function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) 
 
       <p className={styles.hint}>
         Written by AI from your resume and your answers only; every part shows the lines it came from, and two checks
-        removed anything they couldn't trace. Nothing is saved or sent: copy what you want to keep, and read it before
-        you use it. <button type='button' className={styles.link} onClick={onEdit}>Change my answers</button>
+        removed anything they couldn't trace. Nothing is saved or sent: copy or download what you want to keep, and read it
+        before you use it. <button type='button' className={styles.link} onClick={onEdit}>Change my answers</button>
       </p>
     </div>
   )

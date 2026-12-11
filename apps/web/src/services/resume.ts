@@ -1,4 +1,4 @@
-import type { ResumeContentType, ResumeFact, ResumeFile, ResumeStatus } from '@codehired/shared/api'
+import type { ResumeContentType, ResumeFact, ResumeFile, ResumeStatus, ResumeText } from '@codehired/shared/api'
 import { API_URL } from '../config.ts'
 import { deleteJson, getJson, postJson, putJson } from './api.ts'
 
@@ -29,6 +29,8 @@ export function checkResumeFile (file: File, maxSizeBytes: number) {
 
 export const getResumeStatus = (signal?: AbortSignal) => getJson<ResumeStatus>(RESUME_PATH, { signal })
 export const removeResume = () => deleteJson(RESUME_PATH)
+// The text kept from the file, which the tailored resume download (#135) is built from
+export const getResumeText = (signal?: AbortSignal) => getJson<ResumeText>(`${RESUME_PATH}/text`, { signal })
 
 export async function uploadResume (file: File, userId: number): Promise<ResumeFile> {
   const extension = extensionOf(file.name)

@@ -5,7 +5,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { User } from '@codehired/shared/api'
 import type { GapQuestions, Tailoring } from '../services/agent.ts'
 import { useAuthStore } from '../store/authStore.ts'
+import { buildDocument, saveFile } from '../utils/documents.ts'
 import { TailorApplication } from './TailorApplication.tsx'
+
+// The files themselves are tested in utils/documents.test.ts
+vi.mock('../utils/documents.ts', () => ({
+  buildDocument: vi.fn(async () => new Blob(['file'])),
+  saveFile: vi.fn()
+}))
 
 const USER: User = { id: 1, name: 'Ada', email: 'ada@example.com', role: 'candidate', createdAt: '2026-12-01T00:00:00.000Z' }
 
@@ -53,13 +60,18 @@ const RESULT: Tailoring = {
   generated_at: '2026-12-09T00:00:00+00:00'
 }
 
+const RESUME_TEXT = 'Ada Lovelace\n\nBackend Engineer, Initech, 2020 - 2024\n- Built Python APIs on AWS\n- Ran the deploys'
+
 const json = (body: unknown, status = 200) => new Response(body === null ? null : JSON.stringify(body), { status })
 
 const renderPanel = () => render(<MemoryRouter initialEntries={['/jobs/job-1']}><TailorApplication jobId='job-1' /></MemoryRouter>)
 
 describe('TailorApplication', () => {
   beforeEach(() => { useAuthStore.setState({ user: USER, status: 'ready' }) })
-  afterEach(() => { vi.unstubAllGlobals() })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.clearAllMocks()
+  })
 
   test('asks the gap questions, saves the answers, then shows the letter with its sources', async () => {
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -102,6 +114,71 @@ describe('TailorApplication', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Upload your resume on your profile first.')
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  async function showResult (resumeText: string | null = RESUME_TEXT) {
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/agent/tailor/questions')) return json({ ...QUESTIONS, questions: [] })
+      if (url.endsWith('/agent/tailor')) return json(RESULT)
+      if (url.endsWith('/me/resume/text')) {
+        return resumeText === null
+          ? json({ error: 'No resume file' }, 404)
+          : json({ fileName: 'cv.pdf', uploadedAt: 'x', text: resumeText, truncated: false })
+      }
+      return json(null, 404)
+    })
+    vi.stubGlobal('fetch', fetch)
+    renderPanel()
+    await userEvent.click(screen.getByRole('button', { name: 'Tailor my application' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Write my cover letter' }))
+    await screen.findByText('At Initech I built Python APIs on AWS.')
+    return fetch
+  }
+
+  test('downloads the cover letter as DOCX and PDF', async () => {
+    await showResult()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download the letter as DOCX' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Download the letter as PDF' }))
+
+    const letter = { title: 'Cover letter', paragraphs: ['Dear Hiring Manager,', 'At Initech I built Python APIs on AWS.', 'Sincerely,'] }
+    expect(vi.mocked(buildDocument).mock.calls).toEqual([['docx', letter], ['pdf', letter]])
+    expect(vi.mocked(saveFile).mock.calls.map(([, name]) => name)).toEqual(['cover-letter.docx', 'cover-letter.pdf'])
+  })
+
+  test('downloads the resume with the changes the user ticked, each in place of its line', async () => {
+    const fetch = await showResult()
+    expect(screen.getByText('Replaces: - Built Python APIs on AWS')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Use this change' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Download my resume with 1 change as PDF' }))
+
+    expect(fetch.mock.calls.at(-1)?.at(0)).toMatch(/\/me\/resume\/text$/)
+    expect(buildDocument).toHaveBeenCalledWith('pdf', {
+      title: 'Resume',
+      paragraphs: ['Ada Lovelace', '', 'Backend Engineer, Initech, 2020 - 2024', 'Built Python REST APIs on AWS', '- Ran the deploys']
+    })
+    expect(saveFile).toHaveBeenCalledWith(expect.any(Blob), 'resume-tailored.pdf')
+  })
+
+  test('with no change ticked, the resume downloads as it is', async () => {
+    await showResult()
+    await userEvent.click(screen.getByRole('button', { name: 'Download my resume with 0 changes as DOCX' }))
+    expect(vi.mocked(buildDocument).mock.calls.at(0)?.at(1)).toMatchObject({ paragraphs: expect.arrayContaining(['- Built Python APIs on AWS']) })
+  })
+
+  test("won't download a resume that changed since the result was written", async () => {
+    await showResult('Grace Hopper\nCompiler Engineer, Remington Rand\n- Wrote the A-0 compiler')
+    await userEvent.click(screen.getByRole('button', { name: 'Download my resume with 0 changes as DOCX' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your resume changed since this was written.')
+    expect(buildDocument).not.toHaveBeenCalled()
+  })
+
+  test("won't download a resume that was removed", async () => {
+    await showResult(null)
+    await userEvent.click(screen.getByRole('button', { name: 'Download my resume with 0 changes as PDF' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your resume changed since this was written.')
   })
 
   test('signed out, links to sign in', () => {
