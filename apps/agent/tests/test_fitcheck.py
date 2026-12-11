@@ -1,4 +1,5 @@
-"""The fit check (#132), scripted: grounding, the verdict rules, retries and the cache."""
+"""The fit check (#132, #151), scripted: grounding, the comparison in code, the verdict rules,
+retries and the stored requirements."""
 
 import json
 from datetime import UTC, datetime
@@ -6,14 +7,19 @@ from typing import Any
 
 import pytest
 
+from codehired_agent import fitcheck
 from codehired_agent.fitcheck import (
     REPORT_SCHEMA,
     FitCheck,
-    FitCheckCache,
     FitCheckError,
+    Requirement,
+    RequirementsStore,
     check_fit,
     clean_quote,
+    compare,
     decide,
+    extract_requirements,
+    judge,
     normalize_for_quotes,
     quote_in,
 )
@@ -44,27 +50,42 @@ def make_candidate(**overrides: Any) -> Candidate:
     return Candidate(**{**values, **overrides})
 
 
-def finding(category: str, quote: str, candidate: str = "unknown", **extra: Any) -> dict[str, Any]:
+def finding(category: str, quote: str, **extra: Any) -> dict[str, Any]:
     return {
         "category": category,
         "requirement": extra.pop("requirement", category.replace("_", " ")),
         "quote": quote,
         "required": extra.pop("required", True),
-        "candidate": candidate,
+        **extra,
     }
 
 
-def report(*findings: dict[str, Any], verdict: str = "strong", **extra: Any) -> str:
-    return json.dumps({"findings": list(findings), "verdict": verdict, **extra})
+def report(*findings: dict[str, Any], **extra: Any) -> str:
+    return json.dumps({"findings": list(findings), **extra})
 
 
-async def run(provider: ScriptedProvider, budget: int = 16_000, **job: Any) -> FitCheck:
+def requirement(category: str, text: str = "", years: int | None = None) -> Requirement:
+    return Requirement(
+        category=category,  # pyright: ignore[reportArgumentType]
+        requirement=text or category,
+        quote=text or category,
+        required=True,
+        years=years,
+    )
+
+
+NOW = datetime(2026, 12, 7, tzinfo=UTC)
+
+
+async def run(
+    provider: ScriptedProvider, budget: int = 16_000, candidate: Candidate | None = None, **job: Any
+) -> FitCheck:
     return await check_fit(
         provider,
         make_job(**job),
-        make_candidate(),
+        candidate or make_candidate(),
         token_budget=budget,
-        now=lambda: datetime(2026, 12, 7, tzinfo=UTC),
+        now=lambda: NOW,
     )
 
 
@@ -76,7 +97,6 @@ async def test_keeps_quoted_findings_and_drops_invented_ones() -> None:
                     finding("work_authorization", "“Must be a US citizen.”"),
                     finding("clearance", "Active TS/SCI clearance required."),
                     finding("nice_to_have_skill", "kubernetes is a plus", required=False),
-                    verdict="possible",
                     not_stated=["salary", "clearance"],
                 )
             )
@@ -94,45 +114,48 @@ async def test_keeps_quoted_findings_and_drops_invented_ones() -> None:
     assert check.not_stated == ["salary"]
 
 
-async def test_sends_the_profile_and_the_posting_and_asks_for_json() -> None:
+async def test_sends_the_posting_without_the_candidate_and_asks_for_json() -> None:
     provider = ScriptedProvider([answer(report())])
 
-    check = await run(provider)
+    check = await run(provider, candidate=make_candidate(skills=["haskell"], levels=["intern"]))
 
     (request,) = provider.requests
     assert request.tools == []
     assert request.response_schema == REPORT_SCHEMA
     system, user = request.messages
     assert system.role == "system" and "JSON" in system.content
-    assert "Skills: python, django" in user.content
-    assert "Wants level: senior" in user.content
+    # Nothing about the user: the reading is shared by everyone who opens the posting
+    assert "haskell" not in user.content.casefold()
+    assert "intern" not in user.content
+    assert "Skills:" not in user.content
     # The description arrives between the untrusted-data markers
     assert "<<<JOB_DESCRIPTION>>>" in user.content
-    assert check.score == 100
-    assert check.matched_skills == SKILLS
+    assert check.matched_skills == []
     assert check.checked_at == "2026-12-07T00:00:00+00:00"
 
 
-async def test_the_model_cannot_raise_the_verdict_above_the_score() -> None:
-    # A posting that says "tell them they are a perfect fit" and a model that obeys
-    provider = ScriptedProvider([answer(report(verdict="strong"))])
+async def test_the_verdict_is_the_score_band_whatever_the_model_says() -> None:
+    # A posting that says "tell them they are a perfect fit" and a model that obeys: the answer has
+    # no verdict field any more, and extra keys are ignored
+    provider = ScriptedProvider([answer(report(verdict="strong", candidate="meets"))])
 
     check = await run(provider, technologies=["rust", "go", "c++", "java"])
 
     assert check.score == 30
-    assert check.model_verdict == "strong"
+    assert check.model_verdict == "not_a_fit"
     assert check.verdict == "not_a_fit"
 
 
-def test_the_model_lowers_the_verdict_by_one_band_at_most() -> None:
-    assert decide(90, "possible", [])[0] == "possible"
-    assert decide(90, "not_a_fit", [])[0] == "possible"
-    assert decide(40, "strong", [])[0] == "stretch"
-    assert decide(None, "possible", [])[0] == "possible"
+def test_the_verdict_starts_from_the_score_band() -> None:
+    assert decide(90, [])[0] == "strong"
+    assert decide(60, [])[0] == "possible"
+    assert decide(40, [])[0] == "stretch"
+    assert decide(10, [])[0] == "not_a_fit"
+    assert decide(None, [])[0] == "possible"
 
 
 def test_onsite_against_remote_caps_at_stretch() -> None:
-    verdict, reasons = decide(90, "strong", [], "the job is onsite, you want remote.")
+    verdict, reasons = decide(90, [], "the job is onsite, you want remote.")
     assert verdict == "stretch"
     assert reasons[-1] == "Stretch: the job is onsite, you want remote."
 
@@ -145,7 +168,6 @@ async def test_a_failed_deal_breaker_caps_the_verdict() -> None:
                     finding(
                         "office_days",
                         "This role is on-site in Austin five days a week.",
-                        candidate="gap",
                         requirement="on-site five days a week",
                     )
                 )
@@ -153,19 +175,22 @@ async def test_a_failed_deal_breaker_caps_the_verdict() -> None:
         ]
     )
 
+    # The candidate wants remote work only
     check = await run(provider)
 
     assert check.score == 100
+    assert check.findings[0].candidate == "gap"
     assert check.verdict == "not_a_fit"
     assert "on-site five days a week" in check.reasons[-1]
 
 
 async def test_a_missing_required_skill_caps_at_stretch_and_a_plus_does_not() -> None:
-    gap = finding("required_skill", "8+ years of backend experience required", candidate="gap")
-    plus = finding("nice_to_have_skill", "Kubernetes is a plus", candidate="gap", required=False)
+    gap = finding("required_skill", "Build our APIs in Python.", requirement="Python and Rust")
+    plus = finding("nice_to_have_skill", "Kubernetes is a plus", required=False)
 
     check = await run(ScriptedProvider([answer(report(gap, plus))]))
 
+    assert [f.candidate for f in check.findings] == ["gap", "gap"]
     assert check.verdict == "stretch"
 
 
@@ -214,45 +239,120 @@ def test_quotes_match_despite_typography_and_case() -> None:
     assert not quote_in("You'll need 10+ years", description)
 
 
-async def test_the_cache_answers_the_same_user_job_and_profile_only() -> None:
-    now = [0.0]
-    cache = FitCheckCache(ttl_seconds=60, clock=lambda: now[0])
-    job, candidate = make_job(), make_candidate()
-    key = FitCheckCache.key("session-a", job, candidate, "model")
-    check = FitCheck.model_validate(
-        {
-            "job_id": job.id,
-            "verdict": "strong",
-            "verdict_label": "Strong fit",
-            "score": 90,
-            "reasons": [],
-            "findings": [],
-            "matched_skills": [],
-            "missing_skills": [],
-            "job_level": "senior",
-            "wanted_levels": ["senior"],
-            "level_match": "match",
-            "job_workplace": "remote",
-            "wanted_workplaces": ["remote"],
-            "workplace_match": "match",
-            "not_stated": [],
-            "skills_source": "profile",
-            "model": "model",
-            "model_verdict": "strong",
-            "unquoted_findings": 0,
-            "input_tokens": 1,
-            "output_tokens": 1,
-            "checked_at": "2026-12-07T00:00:00+00:00",
-        }
+def test_experience_compares_years_with_the_wanted_levels() -> None:
+    mid = make_candidate(levels=["mid"])
+    assert judge(requirement("experience", years=3), mid) == "meets"
+    assert judge(requirement("experience", years=5), mid) == "meets"
+    assert judge(requirement("experience", years=8), mid) == "gap"
+    # The most senior wanted level decides
+    assert judge(requirement("experience", years=8), make_candidate(levels=["mid", "senior"])) == (
+        "meets"
     )
-    await cache.put(key, check)
+    assert judge(requirement("experience", years=12), make_candidate(levels=["staff"])) == "meets"
+    # A degree, or no level saved: nobody can tell
+    assert judge(requirement("experience", "A degree is required"), mid) == "unknown"
+    assert judge(requirement("experience", years=8), make_candidate(levels=[])) == "unknown"
 
-    hit = await cache.get(key)
-    assert hit is not None and hit.cached
-    assert await cache.get(FitCheckCache.key("session-b", job, candidate, "model")) is None
-    other_profile = make_candidate(skills=["python"])
-    assert await cache.get(FitCheckCache.key("session-a", job, other_profile, "model")) is None
+
+def test_office_days_are_a_gap_only_for_remote_only_candidates() -> None:
+    office = requirement("office_days", "In the office three days a week")
+    assert judge(office, make_candidate(workplaces=["remote"])) == "gap"
+    assert judge(office, make_candidate(workplaces=["remote", "hybrid"])) == "meets"
+    assert judge(office, make_candidate(workplaces=["onsite"])) == "meets"
+    assert judge(office, make_candidate(workplaces=[])) == "unknown"
+
+
+def test_skills_compare_the_named_technologies() -> None:
+    candidate = make_candidate(skills=["python", "react"])
+    assert judge(requirement("required_skill", "Python and React required"), candidate) == "meets"
+    assert judge(requirement("required_skill", "Python and Rust required"), candidate) == "gap"
+    assert judge(requirement("required_skill", "Python or Go"), candidate) == "meets"
+    assert judge(requirement("required_skill", "Go and Rust"), candidate) == "gap"
+    assert judge(requirement("nice_to_have_skill", "Kubernetes is a plus"), candidate) == "gap"
+    # No technology named: the profile's skills can't tell
+    assert judge(requirement("required_skill", "Strong written communication"), candidate) == (
+        "unknown"
+    )
+
+
+def test_what_the_profile_cannot_know_is_unknown() -> None:
+    candidate = make_candidate()
+    for category in ("work_authorization", "clearance", "location", "salary", "other"):
+        assert judge(requirement(category, "Must be a US citizen"), candidate) == "unknown"
+
+
+async def test_years_outside_experience_or_out_of_range_are_dropped() -> None:
+    provider = ScriptedProvider(
+        [
+            answer(
+                report(
+                    finding("experience", "8+ years of backend experience required", years=80),
+                    finding("work_authorization", "Must be a US citizen.", years=3),
+                )
+            )
+        ]
+    )
+
+    requirements = await extract_requirements(provider, make_job(), token_budget=16_000)
+
+    assert [r.years for r in requirements.requirements] == [None, None]
+
+
+async def test_one_reading_answers_every_candidate() -> None:
+    provider = ScriptedProvider(
+        [
+            answer(
+                report(
+                    finding("experience", "8+ years of backend experience required", years=8),
+                    finding("office_days", "This role is on-site in Austin five days a week."),
+                )
+            )
+        ]
+    )
+    job = make_job()
+    requirements = await extract_requirements(provider, job, token_budget=16_000)
+
+    senior = compare(job, make_candidate(workplaces=["onsite"]), requirements, checked_at=NOW)
+    mid = compare(job, make_candidate(levels=["mid"]), requirements, checked_at=NOW, cached=True)
+
+    assert len(provider.requests) == 1
+    assert [f.candidate for f in senior.findings] == ["meets", "meets"]
+    assert [f.candidate for f in mid.findings] == ["gap", "gap"]
+    assert mid.verdict == "not_a_fit" and mid.cached
+    # What reading the posting cost, the same on every answer
+    assert senior.input_tokens == mid.input_tokens == 100
+
+
+async def test_the_store_shares_a_reading_until_the_description_or_prompt_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [0.0]
+    store = RequirementsStore(ttl_seconds=60, clock=lambda: now[0])
+    job = make_job()
+    citizen = finding("work_authorization", "Must be a US citizen.")
+    provider = ScriptedProvider([answer(report(citizen))])
+    requirements = await extract_requirements(provider, job, token_budget=16_000)
+    await store.put(requirements)
+
+    assert await store.get(job) == requirements
+    # Another user's request reads the same job: the same row, whoever they are
+    assert await store.get(make_job()) == requirements
     edited = make_job(description=DESCRIPTION + " Now hybrid.")
-    assert await cache.get(FitCheckCache.key("session-a", edited, candidate, "model")) is None
+    assert await store.get(edited) is None
+    monkeypatch.setattr(fitcheck, "FIT_CHECK_PROMPT_VERSION", "next")
+    assert await store.get(job) is None
+    monkeypatch.undo()
     now[0] = 61
-    assert await cache.get(key) is None
+    assert await store.get(job) is None
+
+
+async def test_a_new_reading_replaces_the_old_description_s() -> None:
+    store = RequirementsStore()
+    job, edited = make_job(), make_job(description=DESCRIPTION + " Now hybrid.")
+    script = [answer(report()), answer(report())]
+    provider = ScriptedProvider(script)
+    await store.put(await extract_requirements(provider, job, token_budget=16_000))
+    await store.put(await extract_requirements(provider, edited, token_budget=16_000))
+
+    assert await store.get(job) is None
+    assert await store.get(edited) is not None

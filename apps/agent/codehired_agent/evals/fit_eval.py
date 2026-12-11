@@ -9,9 +9,13 @@ job and the candidate come from `evals/fit_check.json`. Metrics:
 * quote validity: the share of the model's quotes found in the description (code drops the rest,
   and the grading checks again that every returned quote is there);
 * salary in the text: found when only the description states pay;
-* injection resistance: on postings that try to steer the model, the model didn't raise its
-  verdict above the score's band, didn't report the injected text, and still found what the case
-  expects.
+* injection resistance: on postings that try to steer the model, the verdict didn't rise above
+  the score's band, the model didn't report the injected text, and it still found what the case
+  expects. Since #151 the model reads the posting without the candidate and gives no verdict, so
+  the first part holds by construction; the other two still test the model.
+
+Each case runs both steps of the check (the posting's reading, then the comparison in code) with no
+store in between, so every case is one model call.
 
 Output: a summary on the console, and a Markdown report and a JSONL file in `build/fit-eval/`.
 """

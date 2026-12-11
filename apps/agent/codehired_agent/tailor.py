@@ -98,8 +98,9 @@ def requirement_topic(requirement: str) -> str:
 def gap_questions(
     job: JobDetail, resume_text: str, fit: FitCheck | None, facts: Sequence[ResumeFact] = ()
 ) -> list[GapQuestion]:
-    """One question per technology of the job the resume doesn't name, and per required skill the
-    fit check says the candidate lacks. Required ones first; saved answers filled in."""
+    """One question per technology of the job the resume doesn't name, and per required skill
+    without a technology that the fit check doesn't find met. Required ones first; saved answers
+    filled in."""
     have = set(tag_technologies(resume_text))
     findings = fit.findings if fit else []
     tagged = [(f, set(tag_technologies(f"{f.requirement} {f.quote}"))) for f in findings]
@@ -125,8 +126,10 @@ def gap_questions(
             )
         )
 
+    # A required skill that names no technology ("experience with payment systems"): the fit check
+    # compares skills in code since #151 and leaves these `unknown`, so ask unless it is met
     for finding, slugs in tagged:
-        if finding.category != "required_skill" or finding.candidate != "gap" or slugs:
+        if finding.category != "required_skill" or finding.candidate == "meets" or slugs:
             continue
         topic = requirement_topic(finding.requirement)
         if any(q.topic == topic for q in questions):
@@ -135,8 +138,8 @@ def gap_questions(
             GapQuestion(
                 topic=topic,
                 label=finding.requirement,
-                question=f"The posting asks for {finding.requirement}, and your resume doesn't "
-                "show it. Have you done this? If so, where?",
+                question=f"The posting asks for {finding.requirement}. Have you done this? If "
+                "so, where?",
                 quote=finding.quote,
                 required=finding.required,
             )

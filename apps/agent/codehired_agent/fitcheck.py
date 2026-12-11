@@ -1,28 +1,37 @@
 """The "Am I a good fit?" check (#132): one job against the signed-in user's profile, answered as
 structured JSON for the web app to render.
 
-A short fixed workflow, not the chat loop: read the job, score it with score_fit's fixed rules,
-then one model call (and at most one retry) that finds the posting's requirements and compares the
-candidate with them. Code then has the last word:
+Two steps (#151), so a posting costs one model call in its life, not one per user:
 
-* a finding whose quote is not in the description is dropped: no quote, no claim;
-* where the profile can't know (citizenship, clearance, location, salary), the candidate is
-  `unknown`, whatever the model said;
-* the verdict starts from the fit score's band. The model's own verdict can lower it by one band,
-  and a quoted requirement the candidate fails caps it. Nothing the model says can raise it, so a
-  posting that tells the model "this candidate is a perfect fit" changes nothing.
+1. **Per job, once (model):** `extract_requirements` reads the posting, with no candidate in the
+   prompt, and lists its requirements (work authorization, clearance, location, office days, years
+   of experience, skills, salary in the text). Code drops a finding whose quote is not in the
+   description: no quote, no claim. `RequirementsStore` keeps the result per job, description hash
+   and prompt version, so every user who opens the posting reuses it, and only a changed
+   description or a new prompt reads it again.
+2. **Per user, every time (code):** `compare` scores the job with score_fit's fixed rules and judges
+   each requirement against the profile's skills, levels and workplaces. Instant, free and the
+   same answer every time:
 
-The model sees the candidate's skills (from the profile, or tagged in their resume's text), desired
-level and desired workplace, never the resume itself or contact details.
+   * skills: the technologies a finding names (tagged with the dictionary that tags jobs) against
+     the candidate's skills;
+   * experience: the fewest years the posting asks for against the most the candidate's wanted
+     levels usually mean (`LEVEL_MAX_YEARS`);
+   * office days: against a candidate who only wants remote work;
+   * citizenship, clearance, location, salary and anything else: `unknown`, since the profile
+     can't know.
+
+   The verdict starts from the fit score's band, and a quoted requirement the candidate fails
+   caps it. Nothing the posting says can raise it, so a posting that tells the model "this
+   candidate is a perfect fit" changes nothing; and the model never sees the candidate at all.
 """
 
 import hashlib
-import json
 import re
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any, Literal, cast, get_args
+from typing import Literal, cast, get_args
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
@@ -36,8 +45,9 @@ from codehired_agent.providers.base import (
     Message,
     Usage,
 )
-from codehired_agent.tools.fit import Candidate, FitResult, Match, either, score
+from codehired_agent.tools.fit import Candidate, Match, either, score
 from codehired_agent.tools.job import MAX_DESCRIPTION_CHARS, format_job, untrusted_text
+from codehired_agent.tools.technologies import tag_technologies
 
 Verdict = Literal["strong", "possible", "stretch", "not_a_fit"]
 # Worst first: a lower index is a worse fit
@@ -71,6 +81,22 @@ DEAL_BREAKERS: frozenset[str] = frozenset(
 # The profile holds skills, level and workplace only: nobody can tell how the candidate compares
 UNKNOWABLE: frozenset[str] = frozenset({"work_authorization", "clearance", "location", "salary"})
 
+# The most years of experience each level usually means (the prompt's guide before #151): a
+# posting that asks for more than the candidate's most senior wanted level is a gap. Staff and lead
+# have no ceiling
+LEVEL_MAX_YEARS: dict[Level, int | None] = {
+    "intern": 2,
+    "junior": 2,
+    "mid": 5,
+    "senior": 8,
+    "staff": None,
+    "lead": None,
+}
+# Workplaces where office days are no obstacle
+OFFICE_OK: frozenset[str] = frozenset({"hybrid", "onsite"})
+# "Python or Go", "React/Vue": having one of the skills a finding names is enough
+ALTERNATIVES = re.compile(r"\bor\b|/", re.IGNORECASE)
+
 # The fit score's lower bound for each verdict; below the last one, not a fit
 SCORE_BANDS: tuple[tuple[int, Verdict], ...] = ((75, "strong"), (55, "possible"), (35, "stretch"))
 # With no score (nothing to compare), the verdict starts here
@@ -83,6 +109,8 @@ MAX_FINDINGS = 12
 MIN_QUOTE_CHARS = 12
 MAX_QUOTE_CHARS = 400
 MAX_REQUIREMENT_CHARS = 160
+# More than any posting asks for: a bigger number is a misread
+MAX_YEARS = 30
 
 
 class ModelFinding(BaseModel):
@@ -90,15 +118,16 @@ class ModelFinding(BaseModel):
     requirement: str
     quote: str
     required: bool = True
-    candidate: CandidateFit = "unknown"
+    # Experience only: the fewest years the posting asks for
+    years: int | None = None
 
 
 class ModelReport(BaseModel):
-    """What the model must answer with."""
+    """What the model must answer with: the posting's requirements, with no candidate in sight."""
 
-    findings: list[ModelFinding] = Field(default_factory=lambda: [])
+    # Required: an answer without it ("{}") would be stored as "no requirements" for every user
+    findings: list[ModelFinding]
     not_stated: list[Topic] = Field(default_factory=lambda: [])
-    verdict: Verdict
 
     @field_validator("not_stated", mode="before")
     @classmethod
@@ -110,6 +139,34 @@ class ModelReport(BaseModel):
 
 
 REPORT_SCHEMA = JsonSchema(name="fit_check", schema=ModelReport.model_json_schema())
+
+
+class Requirement(BaseModel):
+    """One requirement of the posting, quoted from its description: the same for every user."""
+
+    category: Category
+    requirement: str
+    # Exactly as it appears in the description: checked before it is stored
+    quote: str
+    required: bool
+    years: int | None = None
+
+
+class JobRequirements(BaseModel):
+    """What the model read in one posting, stored per job, description and prompt version."""
+
+    job_id: str
+    description_hash: str
+    prompt_version: str
+    model: str
+    requirements: list[Requirement]
+    # What the description doesn't mention, by the model's reading
+    not_stated: list[Topic]
+    # Findings dropped because their quote is not in the description
+    unquoted_findings: int
+    input_tokens: int
+    output_tokens: int
+    extracted_at: str
 
 
 class Finding(BaseModel):
@@ -145,15 +202,18 @@ class FitCheck(BaseModel):
     # What the description doesn't mention
     not_stated: list[Topic]
     skills_source: Literal["profile", "resume"]
+    # The model that read the posting
     model: str
-    # The model's verdict before code combined it with the score and the findings
+    # Kept for the answer's shape: since #151 the model gives no verdict (it never sees the
+    # candidate), so this is the fit score's band, before the requirements capped it
     model_verdict: Verdict
     # Findings dropped because their quote is not in the description
     unquoted_findings: int
+    # What reading the posting cost, once for every user: nothing more is spent per user
     input_tokens: int
     output_tokens: int
     checked_at: str
-    # True when this answer came from the cache, with no model call
+    # True when the posting's requirements came from the store, with no model call
     cached: bool = False
 
 
@@ -169,12 +229,24 @@ async def check_fit(
     token_budget: int,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> FitCheck:
-    """The model call (with one retry on an answer that isn't valid) and the code that checks it.
-    Raises `FitCheckError`, or the provider's `ProviderError`."""
-    fit = score(job, candidate)
+    """Both steps with no store in between, as the evaluations run them. Raises `FitCheckError`,
+    or the provider's `ProviderError`."""
+    requirements = await extract_requirements(provider, job, token_budget=token_budget, now=now)
+    return compare(job, candidate, requirements, checked_at=now())
+
+
+async def extract_requirements(
+    provider: ChatProvider,
+    job: JobDetail,
+    *,
+    token_budget: int,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> JobRequirements:
+    """The model call (with one retry on an answer that isn't valid) and the quote check. Raises
+    `FitCheckError`, or the provider's `ProviderError`."""
     messages = [
         Message(role="system", content=fit_check_prompt()),
-        Message(role="user", content=_request_text(job, candidate, fit)),
+        Message(role="user", content=_request_text(job)),
     ]
     usage = Usage()
     report: ModelReport | None = None
@@ -195,7 +267,7 @@ async def check_fit(
                 ) from exc
             messages += _correction(response, exc)
     assert report is not None
-    return build_check(job, fit, candidate, report, provider.model, usage, now())
+    return build_requirements(job, report, provider.model, usage, now())
 
 
 def parse_report(text: str) -> ModelReport:
@@ -227,28 +299,72 @@ def _correction(response: ChatResponse, error: ValueError) -> list[Message]:
     ]
 
 
-def build_check(
-    job: JobDetail,
-    fit: FitResult,
-    candidate: Candidate,
-    report: ModelReport,
-    model: str,
-    usage: Usage,
-    checked_at: datetime,
-) -> FitCheck:
+def build_requirements(
+    job: JobDetail, report: ModelReport, model: str, usage: Usage, extracted_at: datetime
+) -> JobRequirements:
+    """The model's findings whose quote is in the description, cleaned up: what gets stored."""
     description = normalize_for_quotes(description_text(job))
-    findings: list[Finding] = []
+    requirements: list[Requirement] = []
     unquoted = 0
     for raw in report.findings:
         quote = clean_quote(raw.quote)
         if not quote_in(quote, description):
             unquoted += 1
             continue
-        if len(findings) < MAX_FINDINGS:
-            findings.append(_finding(raw, quote))
+        if len(requirements) < MAX_FINDINGS:
+            requirements.append(_requirement(raw, quote))
+    return JobRequirements(
+        job_id=job.id,
+        description_hash=description_hash(job),
+        prompt_version=FIT_CHECK_PROMPT_VERSION,
+        model=model,
+        requirements=requirements,
+        not_stated=list(dict.fromkeys(report.not_stated)),
+        unquoted_findings=unquoted,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        extracted_at=extracted_at.isoformat(timespec="seconds"),
+    )
+
+
+def _requirement(raw: ModelFinding, quote: str) -> Requirement:
+    requirement = " ".join(raw.requirement.split())[:MAX_REQUIREMENT_CHARS] or raw.category
+    years = raw.years if raw.category == "experience" else None
+    if years is not None and not 0 <= years <= MAX_YEARS:
+        years = None
+    return Requirement(
+        category=raw.category,
+        requirement=requirement,
+        quote=quote,
+        required=raw.required,
+        years=years,
+    )
+
+
+def compare(
+    job: JobDetail,
+    candidate: Candidate,
+    requirements: JobRequirements,
+    *,
+    checked_at: datetime,
+    cached: bool = False,
+) -> FitCheck:
+    """The posting's stored requirements against one candidate, in code: no model call."""
+    fit = score(job, candidate)
+    findings = [
+        Finding(
+            category=r.category,
+            requirement=r.requirement,
+            quote=r.quote,
+            required=r.required,
+            candidate=judge(r, candidate),
+            deal_breaker=r.required and r.category in DEAL_BREAKERS,
+        )
+        for r in requirements.requirements
+    ]
 
     found: set[str] = {f.category for f in findings}
-    not_stated: list[Topic] = [t for t in dict.fromkeys(report.not_stated) if t not in found]
+    not_stated: list[Topic] = [t for t in requirements.not_stated if t not in found]
     if job.salary_min is not None or job.salary_max is not None:
         # The structured salary is on the page, whatever the text says
         not_stated = [t for t in not_stated if t != "salary"]
@@ -256,7 +372,7 @@ def build_check(
     mismatch = None
     if fit.workplace_match == "mismatch":
         mismatch = f"the job is {job.workplace}, you want {either(candidate.workplaces)}."
-    verdict, reasons = decide(fit.score, report.verdict, findings, mismatch)
+    verdict, reasons = decide(fit.score, findings, mismatch)
     return FitCheck(
         job_id=job.id,
         verdict=verdict,
@@ -274,26 +390,44 @@ def build_check(
         workplace_match=fit.workplace_match,
         not_stated=not_stated,
         skills_source=fit.skills_source,
-        model=model,
-        model_verdict=report.verdict,
-        unquoted_findings=unquoted,
-        input_tokens=usage.input_tokens,
-        output_tokens=usage.output_tokens,
+        model=requirements.model,
+        model_verdict=score_verdict(fit.score),
+        unquoted_findings=requirements.unquoted_findings,
+        input_tokens=requirements.input_tokens,
+        output_tokens=requirements.output_tokens,
         checked_at=checked_at.isoformat(timespec="seconds"),
+        cached=cached,
     )
 
 
-def _finding(raw: ModelFinding, quote: str) -> Finding:
-    candidate: CandidateFit = "unknown" if raw.category in UNKNOWABLE else raw.candidate
-    requirement = " ".join(raw.requirement.split())[:MAX_REQUIREMENT_CHARS] or raw.category
-    return Finding(
-        category=raw.category,
-        requirement=requirement,
-        quote=quote,
-        required=raw.required,
-        candidate=candidate,
-        deal_breaker=raw.required and raw.category in DEAL_BREAKERS,
-    )
+def judge(requirement: Requirement, candidate: Candidate) -> CandidateFit:
+    """How the candidate compares with one requirement, from their skills, levels and workplaces
+    only: `unknown` wherever those can't tell."""
+    category = requirement.category
+    if category == "office_days":
+        if not candidate.workplaces:
+            return "unknown"
+        return "meets" if OFFICE_OK & set(candidate.workplaces) else "gap"
+    if category == "experience":
+        if requirement.years is None or not candidate.levels:
+            # A degree, or nothing to compare with
+            return "unknown"
+        ceilings = [LEVEL_MAX_YEARS[level] for level in candidate.levels]
+        if any(ceiling is None for ceiling in ceilings):
+            return "meets"
+        return "meets" if requirement.years <= max(c for c in ceilings if c is not None) else "gap"
+    if category in ("required_skill", "nice_to_have_skill"):
+        text = f"{requirement.requirement} {requirement.quote}"
+        named = set(tag_technologies(text))
+        if not named:
+            # "Strong communication", "distributed systems": the profile's skills can't tell
+            return "unknown"
+        have = named & set(candidate.skills)
+        if have == named or (have and ALTERNATIVES.search(text)):
+            return "meets"
+        return "gap"
+    # Citizenship, clearance, location, salary, anything else: the profile can't know
+    return "unknown"
 
 
 def score_verdict(value: int | None) -> Verdict:
@@ -311,22 +445,16 @@ def rank(verdict: Verdict) -> int:
 
 def decide(
     fit_score: int | None,
-    model_verdict: Verdict,
     findings: list[Finding],
     workplace_mismatch: str | None = None,
 ) -> tuple[Verdict, list[str]]:
-    """The score's band, lowered by at most one band by the model, then capped by a remote job
-    against an on-site wish (or the reverse) and by the quoted requirements the candidate fails."""
+    """The score's band, capped by a remote job against an on-site wish (or the reverse) and by the
+    quoted requirements the candidate fails."""
     verdict = score_verdict(fit_score)
     if fit_score is None:
         reasons = [f"No fit score (nothing to compare), so it starts at {VERDICT_LABELS[verdict]}."]
     else:
         reasons = [f"Fit score {fit_score}/100: {VERDICT_LABELS[verdict]}."]
-
-    lowest = VERDICT_ORDER[max(rank(verdict) - 1, 0)]
-    if rank(model_verdict) < rank(verdict):
-        verdict = model_verdict if rank(model_verdict) >= rank(lowest) else lowest
-        reasons.append(f"Lowered to {VERDICT_LABELS[verdict]} after reading the posting.")
 
     # The score gives the workplace a tenth of its weight, but on-site against remote decides
     # alone whether someone can take the job
@@ -353,6 +481,11 @@ def description_text(job: JobDetail) -> str:
     return untrusted_text(job.description_html or job.description)[:MAX_DESCRIPTION_CHARS]
 
 
+def description_hash(job: JobDetail) -> str:
+    """What the stored requirements were read from: every quote comes from this text."""
+    return hashlib.sha256(description_text(job).encode()).hexdigest()
+
+
 _QUOTE_CHARS = str.maketrans(
     {
         "‘": "'",
@@ -362,7 +495,7 @@ _QUOTE_CHARS = str.maketrans(
         "–": "-",
         "—": "-",
         "•": "-",
-        " ": " ",
+        "\u00a0": " ",
     }
 )
 
@@ -386,78 +519,70 @@ def quote_in(quote: str, normalized_description: str) -> bool:
     return text in normalized_description
 
 
-def _request_text(job: JobDetail, candidate: Candidate, fit: FitResult) -> str:
-    skills = ", ".join(candidate.skills) or "none saved"
-    return "\n".join(
-        [
-            "The candidate:",
-            f"- Skills: {skills}",
-            f"- Wants level: {either(candidate.levels) or 'not set'}",
-            f"- Wants workplace: {either(candidate.workplaces) or 'not set'}",
-            "",
-            f"The fit score, by fixed rules: {fit.reason}",
-            f"Job technologies the candidate has: {', '.join(fit.matched_skills) or 'none'}",
-            f"Job technologies the candidate lacks: {', '.join(fit.missing_skills) or 'none'}",
-            "",
-            "The posting:",
-            format_job(job),
-            "",
-            "Answer with the JSON object only.",
-        ]
-    )
+def _request_text(job: JobDetail) -> str:
+    # No candidate: what the model reads is the same for every user, so its answer can be shared
+    return "\n".join(["The posting:", format_job(job), "", "Answer with the JSON object only."])
 
 
-class FitCheckCache:
-    """Answers per user, job and profile, so reopening a job page costs no model call.
+class RequirementsStore:
+    """The posting's requirements, read once and shared by every user who checks it (#151).
 
     In the agent's database (db.py), like the pending actions: in memory for one process locally,
-    in CodeHired's database when hosted, so every instance of the function shares it. The key
-    holds the session's hash (never the token), the job's text, the candidate, the prompt version
-    and the model, so a changed posting, profile, prompt or model gets a fresh check."""
+    in CodeHired's database when hosted, so every instance of the function shares it. A row is
+    found by the job, the hash of its description and the prompt version, so an edited posting or
+    a new prompt gets a fresh reading. Any configured model's reading is reused: the model is
+    stored for the record, not part of the key."""
 
     def __init__(
         self,
         db: Database | None = None,
-        ttl_seconds: float = 7 * 24 * 3600,
+        ttl_seconds: float = 30 * 24 * 3600,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._db = db or SqliteDatabase()
         self._ttl = ttl_seconds
         self._clock = clock
 
-    @staticmethod
-    def key(session_key: str, job: JobDetail, candidate: Candidate, model: str) -> str:
-        parts: dict[str, Any] = {
-            "session": session_key,
-            "job": job.model_dump(mode="json"),
-            "candidate": candidate.model_dump(mode="json"),
-            "prompt": FIT_CHECK_PROMPT_VERSION,
-            "model": model,
-        }
-        return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
-
-    async def get(self, key: str) -> FitCheck | None:
+    async def get(self, job: JobDetail) -> JobRequirements | None:
         found = await self._db.execute(
-            "SELECT result FROM agent_fit_checks WHERE key = ? AND stored_at >= ?",
-            (key, self._clock() - self._ttl),
+            "SELECT findings FROM agent_job_requirements WHERE job_id = ?"
+            " AND description_hash = ? AND prompt_version = ? AND extracted_at >= ?",
+            (job.id, description_hash(job), FIT_CHECK_PROMPT_VERSION, self._clock() - self._ttl),
         )
         if not found.rows:
             return None
         try:
-            check = FitCheck.model_validate_json(str(found.rows[0][0]))
+            return JobRequirements.model_validate_json(str(found.rows[0][0]))
         except ValidationError:
-            # Stored by an older version whose answer no longer reads: check again
+            # Stored by an older version whose shape no longer reads: read the posting again
             return None
-        return check.model_copy(update={"cached": True})
 
-    async def put(self, key: str, check: FitCheck) -> None:
+    async def put(self, requirements: JobRequirements) -> None:
         now = self._clock()
+        # Expired rows, and this job's readings of an older description or prompt
         await self._db.execute(
-            "DELETE FROM agent_fit_checks WHERE stored_at < ?", (now - self._ttl,)
+            "DELETE FROM agent_job_requirements WHERE extracted_at < ?"
+            " OR (job_id = ? AND (description_hash != ? OR prompt_version != ?))",
+            (
+                now - self._ttl,
+                requirements.job_id,
+                requirements.description_hash,
+                requirements.prompt_version,
+            ),
         )
         await self._db.execute(
-            "INSERT INTO agent_fit_checks (key, result, stored_at) VALUES (?, ?, ?)"
-            " ON CONFLICT (key) DO UPDATE SET result = excluded.result,"
-            " stored_at = excluded.stored_at",
-            (key, check.model_dump_json(), now),
+            "INSERT INTO agent_job_requirements"
+            " (job_id, description_hash, prompt_version, model, findings, extracted_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (job_id, description_hash, prompt_version) DO UPDATE SET"
+            " model = excluded.model, findings = excluded.findings,"
+            " extracted_at = excluded.extracted_at",
+            (
+                requirements.job_id,
+                requirements.description_hash,
+                requirements.prompt_version,
+                requirements.model,
+                requirements.model_dump_json(),
+                now,
+            ),
         )

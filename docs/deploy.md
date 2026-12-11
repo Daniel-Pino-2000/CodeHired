@@ -228,13 +228,13 @@ The agent (`apps/agent`, FastAPI) runs as a [Python function](https://vercel.com
 
 | Limit | Default | Variable | When it runs out |
 | --- | --- | --- | --- |
-| Model tokens for everyone, chats and fit checks together (cached fit checks are free) | 160,000 (80% of the free plan's ~200,000) | `AGENT_DAILY_TOKEN_BUDGET` | `429`: "The demo has used today's free model budget; it resets at 00:00 UTC", with a link to the README's recorded conversations |
+| Model tokens for everyone, chats and fit checks together (a fit check spends tokens only the first time anyone checks a posting, #151) | 160,000 (80% of the free plan's ~200,000) | `AGENT_DAILY_TOKEN_BUDGET` | `429`: "The demo has used today's free model budget; it resets at 00:00 UTC", with a link to the README's recorded conversations |
 | Chat messages per account | 5 | `AGENT_CHATS_PER_USER_PER_DAY` | `429` naming the cap |
 | Requests per visitor address | 10 a minute | `AGENT_RATE_LIMIT_PER_MINUTE` | `429` with `Retry-After` |
 
 A request starts only while 10,000 tokens (about one chat) are left, and runs with what is left as its own budget, which the loop checks before each model call. Requests running at the same moment can each take what is left, so a day can end a few thousand tokens over: the budget sits 40,000 under Groq's limit for that. When Groq itself answers `429` (its per-minute limit), the agent waits once if Groq asks for 20 seconds or less, then answers with a clear message instead of an error.
 
-**State.** A serverless function keeps nothing between requests, and each request may reach another instance. So what must outlive a request lives in the Turso database, in four tables the migration `016_agent.sql` creates: the day's token count, each account's message count, the saves waiting for the user's confirmation, and cached fit checks (7 days). The agent reaches them over Turso's HTTP API with the same `DATABASE_URL` and `DATABASE_AUTH_TOKEN` as the API. The per-address rate limit stays in memory per instance, like the API's login limit.
+**State.** A serverless function keeps nothing between requests, and each request may reach another instance. So what must outlive a request lives in the Turso database, in the tables the migrations `016_agent.sql` and `019_job_requirements.sql` create: the day's token count, each account's message count, the saves waiting for the user's confirmation, and each posting's requirements as the fit check read them (30 days, shared by every user, #151; `agent_fit_checks`, the per-user cache before it, is no longer used). The agent reaches them over Turso's HTTP API with the same `DATABASE_URL` and `DATABASE_AUTH_TOKEN` as the API. The per-address rate limit stays in memory per instance, like the API's login limit.
 
 **Logs.** Each request logs one line with its tokens and the day's total so far (**Logs** tab, filter on `agent`).
 

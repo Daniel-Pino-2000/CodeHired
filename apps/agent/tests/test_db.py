@@ -18,9 +18,9 @@ from codehired_agent.db import (
 )
 from codehired_agent.usage import ChatsUsedUp, DailyUsage
 
-MIGRATION = (
-    Path(__file__).resolve().parents[2] / "api" / "src" / "db" / "migrations" / "016_agent.sql"
-)
+MIGRATIONS = Path(__file__).resolve().parents[2] / "api" / "src" / "db" / "migrations"
+# The migrations that create the agent's tables
+AGENT_MIGRATIONS = ("016_agent.sql", "019_job_requirements.sql")
 
 
 def table_shapes(script: str) -> dict[str, list[tuple[object, ...]]]:
@@ -37,7 +37,8 @@ def table_shapes(script: str) -> dict[str, list[tuple[object, ...]]]:
 
 def test_the_schema_matches_the_api_migration() -> None:
     # The API's migration creates the tables in production; the agent's copy, in memory elsewhere
-    assert table_shapes(SCHEMA) == table_shapes(MIGRATION.read_text(encoding="utf-8"))
+    script = "\n".join((MIGRATIONS / name).read_text(encoding="utf-8") for name in AGENT_MIGRATIONS)
+    assert table_shapes(SCHEMA) == table_shapes(script)
 
 
 def test_a_remote_url_means_turso_and_anything_else_memory() -> None:
