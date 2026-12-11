@@ -1,11 +1,12 @@
-"""Where the agent keeps state that must outlive one request: pending writes, cached fit checks and
-the hosted demo's daily budget (#127).
+"""Where the agent keeps state that must outlive one request: pending writes, each posting's
+requirements as the fit check read them (#151) and the hosted demo's daily budget (#127).
 
 Hosted on Vercel, every request may land on a different instance of the function, so that state
 lives in CodeHired's own database (Turso), reached over its HTTP API: `DATABASE_URL` and
 `DATABASE_AUTH_TOKEN`, the same variables the API uses. The API's migrations create the tables
-(`apps/api/src/db/migrations/016_agent.sql`). Anywhere else (development, tests, evaluations) one
-process is all there is, and an in-memory SQLite database with the same tables (`SCHEMA`) does.
+(`apps/api/src/db/migrations/016_agent.sql` and `019_job_requirements.sql`). Anywhere else
+(development, tests, evaluations) one process is all there is, and an in-memory SQLite database
+with the same tables (`SCHEMA`) does.
 
 Both run the same SQL, so the code above them is tested once, against SQLite.
 """
@@ -18,7 +19,8 @@ from typing import Any, Protocol
 
 import httpx
 
-# The tables of apps/api/src/db/migrations/016_agent.sql (tests/test_db.py checks they match)
+# The tables of apps/api/src/db/migrations/016_agent.sql and 019_job_requirements.sql
+# (tests/test_db.py checks they match)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agent_daily_usage (
   day      TEXT PRIMARY KEY,
@@ -44,6 +46,17 @@ CREATE TABLE IF NOT EXISTS agent_fit_checks (
   result    TEXT NOT NULL,
   stored_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS agent_job_requirements (
+  job_id           TEXT NOT NULL,
+  description_hash TEXT NOT NULL,
+  prompt_version   TEXT NOT NULL,
+  model            TEXT NOT NULL,
+  findings         TEXT NOT NULL,
+  extracted_at     REAL NOT NULL,
+  PRIMARY KEY (job_id, description_hash, prompt_version)
+);
+CREATE INDEX IF NOT EXISTS agent_job_requirements_extracted_at
+  ON agent_job_requirements (extracted_at);
 """
 
 Value = str | int | float | None

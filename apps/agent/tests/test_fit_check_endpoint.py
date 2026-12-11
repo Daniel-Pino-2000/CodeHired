@@ -1,4 +1,5 @@
-"""POST /agent/fit-check with a scripted model: sign-in, errors, the answer and the cache."""
+"""POST /agent/fit-check with a scripted model: sign-in, errors, the answer and the stored
+requirements (#151)."""
 
 import json
 from collections.abc import AsyncIterator, Callable
@@ -111,6 +112,35 @@ async def test_the_second_check_comes_from_the_cache(
     assert len(provider.requests) == 1
     assert second["cached"] is True
     assert second["findings"] == first["findings"]
+
+
+async def test_another_user_reuses_the_reading_and_gets_their_own_answer(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json(description=DESCRIPTION))
+    profiles = api.get("/me/profile")
+    profiles.side_effect = [
+        httpx.Response(200, json=PROFILE),
+        httpx.Response(200, json={**PROFILE, "skills": ["java"], "desiredLevels": ["intern"]}),
+    ]
+    provider = ScriptedProvider([answer(REPORT)])
+    agent = make_agent(provider)
+
+    first = (await check(agent)).json()
+    other = (
+        await agent.post(
+            "/agent/fit-check",
+            json={"job_id": JOB_ID},
+            headers={"Cookie": f"{SESSION_COOKIE}=another-user"},
+        )
+    ).json()
+
+    # One model call for both users: the posting was read once
+    assert len(provider.requests) == 1
+    assert other["cached"] is True
+    assert other["findings"] == first["findings"]
+    assert other["score"] < first["score"]
+    assert other["matched_skills"] == []
 
 
 async def test_cached_checks_do_not_count_against_the_rate_limit(

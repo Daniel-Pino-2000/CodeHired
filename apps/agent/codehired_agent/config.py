@@ -19,7 +19,8 @@ class Settings(BaseSettings):
     agent_token_budget: int = 60_000
     # One JSON line per chat request; empty: no file
     agent_log_path: str = "logs/trajectories.jsonl"
-    # POST /agent/chat requests per client IP per minute; fit checks the cache answers are free
+    # POST /agent/chat requests per client IP per minute; a fit check counts only when it reads a
+    # posting with the model (#151)
     agent_rate_limit_per_minute: int = 10
     # Tokens one fit check may use (fitcheck.py): one model call is about 4,000 to 6,000, and the
     # retry after an invalid answer is skipped when it would go past this
@@ -29,8 +30,8 @@ class Settings(BaseSettings):
     agent_tailor_token_budget: int = 24_000
     # A tailoring counts as this many chat messages against AGENT_CHATS_PER_USER_PER_DAY
     agent_tailor_chat_units: int = 2
-    # Where pending writes, cached fit checks and the daily counts live (db.py): CodeHired's Turso
-    # database when hosted; empty: in memory
+    # Where pending writes, stored job requirements and the daily counts live (db.py):
+    # CodeHired's Turso database when hosted; empty: in memory
     database_url: str = ""
     database_auth_token: str = ""
     # The hosted demo's limits (usage.py, #127); 0: no limit

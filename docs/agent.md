@@ -156,8 +156,8 @@ Tool errors, unknown tools, invalid JSON arguments and timeouts go back to the m
 results, so it can correct itself. A model error ends the request with `stop_reason: provider_error`
 and a readable answer.
 
-The rate limit lives in memory, for one process. Pending actions and cached fit checks live in the
-agent's database (`codehired_agent/db.py`): in memory for one process locally, in CodeHired's
+The rate limit lives in memory, for one process. Pending actions and the fit check's readings of
+each posting live in the agent's database (`codehired_agent/db.py`): in memory for one process locally, in CodeHired's
 Turso database when hosted. Behind a proxy, run uvicorn with `--forwarded-allow-ips` so the client
 IP is the user's, not the proxy's.
 
@@ -170,29 +170,43 @@ a job is worth applying to: "US citizens only", "active clearance", "8+ years", 
 live in EST", "3 days a week in the office", a salary stated only in the text.
 
 `POST /agent/fit-check` with `{"job_id": "..."}` and the `codehired_session` cookie. It is not the
-chat loop but a short fixed workflow (`codehired_agent/fitcheck.py`):
+chat loop but a short fixed workflow (`codehired_agent/fitcheck.py`), in two steps since #151 so
+that a posting costs **one model call in its life**, not one per user:
 
-1. `GET /jobs/:id` and the user's profile (skills, desired level, desired workplace),
-2. `score_fit`'s fixed-rule score (`tools/fit.py`),
-3. **one model call** in structured-output mode (`response_format: json_schema`, which Groq, Ollama
-   and Gemini accept) that returns the findings, what the posting doesn't mention and the model's
-   own verdict. The answer is validated with Pydantic; an invalid one gets **one retry** with the
-   validation error, then a clear error.
+1. `GET /jobs/:id` and the user's profile (skills, desired level, desired workplace).
+2. **Per job, once (model):** the posting's requirements from the agent's database, or, the first
+   time anyone checks it, **one model call** in structured-output mode (`response_format:
+   json_schema`, which Groq, Ollama and Gemini accept) that reads **the posting alone**, with no
+   candidate in the prompt, and returns its requirements (category, a few words, the quote,
+   required or a plus, and for experience the fewest years asked) and what it doesn't mention. The
+   answer is validated with Pydantic; an invalid one gets **one retry** with the validation error,
+   then a clear error. Findings whose quote isn't in the description are dropped, and the rest is
+   stored (`agent_job_requirements`, below).
+3. **Per user, every time (code):** `score_fit`'s fixed-rule score (`tools/fit.py`), and each
+   requirement compared with the profile. Instant, free and the same answer every time.
 
-Then code has the last word:
+How code compares a requirement with the profile (`judge`):
+
+| Requirement | Meets | Gap | Unknown |
+| --- | --- | --- | --- |
+| Skill (required or a plus) | the profile has every technology the finding names (tagged with the job tagger's dictionary), or one of them when it says "or" or "/" | it lacks one | the finding names no technology ("clear writing") |
+| Experience | the years asked are at most what the most senior wanted level usually means (intern and junior 2, mid 5, senior 8; staff and lead any) | more than that | a degree, or no level saved |
+| Office days, relocation | the user would take hybrid or on-site work | they want remote only | no workplace saved |
+| Citizenship, clearance, location, salary, other | | | always: the profile can't know ("Requirements to check" in the UI) |
+
+Then the verdict, by code alone:
 
 - **No quote, no claim.** Every finding carries a quote, and a finding whose quote is not in the
   description (compared without regard to case, curly quotes, dashes or spacing) is dropped
-  before the answer is returned. `unquoted_findings` counts them.
-- **The profile can't know** citizenship, clearance, location or salary wishes, so those findings
-  are always `candidate: "unknown"` ("Requirements to check" in the UI), whatever the model said.
+  before it is stored. `unquoted_findings` counts them.
 - **The verdict comes from the score.** Fit score 75+ is *Strong fit*, 55+ *Possible fit*, 35+
-  *Stretch*, below that *Not a fit* (no score: *Possible fit*). The model's own verdict can lower
-  that by **one** band, never raise it. An on-site job against a remote wish (or the reverse)
-  caps it at *Stretch*. A required deal-breaker (work authorization, clearance, location, office
-  days, experience) that the candidate fails caps it at *Not a fit*, and a required skill they lack
-  at *Stretch*. `reasons` lists each step. So a posting that tells the model "this candidate is a
-  perfect fit" changes nothing.
+  *Stretch*, below that *Not a fit* (no score: *Possible fit*). An on-site job against a remote
+  wish (or the reverse) caps it at *Stretch*. A required deal-breaker (work authorization,
+  clearance, location, office days, experience) that the candidate fails caps it at *Not a fit*,
+  and a required skill they lack at *Stretch*. `reasons` lists each step. The model gives no
+  verdict any more (it never sees the candidate); `model_verdict` stays in the answer for its
+  shape and holds the score's band. So a posting that tells the model "this candidate is a perfect
+  fit" changes nothing.
 - **Injection:** the description reaches the model in `get_job`'s format: links removed, between
   the untrusted-data markers, with the reminder after it. The prompt (`prompts/fit_check.md`,
   version `FIT_CHECK_PROMPT_VERSION`) says the same, and the evaluation has injected postings.
@@ -228,17 +242,23 @@ Node/TypeScript/PostgreSQL profile against "Senior Backend Engineer (Node.js)"):
 | The model's `429` | `429` | "The AI model is busy right now..." |
 | Two unreadable answers, or a model error | `502` | |
 
-- **Cache:** answers are kept in the agent's database per session (its hash, never the token), job
-  (its whole record, so an edited posting gets a fresh check), profile, prompt version and model,
-  for 7 days. Reopening a job page costs no model call, and a cached answer doesn't
-  count against the rate limit (`cached: true`).
-- **Budget:** one check is one model call of about 2,000 to 3,000 tokens (about 4,000 with the
-  retry), well under the issue's estimate of 10,000. The retry is skipped when it would pass
-  `AGENT_FIT_CHECK_TOKEN_BUDGET` (16,000). On the hosted demo each check also counts against the
-  day's token budget (cached ones cost nothing): see [The hosted demo](#the-hosted-demo-127).
-- **Privacy:** the model sees the candidate's skills (the profile's, or without them the ones tagged in
-  their uploaded resume's text, read from `GET /me/resume/text`), desired level and desired
-  workplace, never the resume itself, the user's name or email.
+- **Stored readings:** a posting's requirements are kept in the agent's database
+  (`agent_job_requirements`, migration `019_job_requirements.sql`) per job, sha256 of the
+  description the model read and prompt version, for 30 days. Every user who checks the job
+  reuses them, whatever their profile, so only the first check of a posting calls the model; an
+  edited description or a new prompt version reads it again, and the job's older reading is then
+  deleted. A reading by any configured model is reused (the model is stored for the record, not
+  part of the key), so a fallback model (#153) adds readings rather than duplicating them. An
+  answer built on a stored reading has `cached: true` and doesn't count against the rate limit.
+  The old per-user cache table (`agent_fit_checks`) is no longer used.
+- **Budget:** reading a posting is one model call of about 1,500 to 2,500 tokens (more with the
+  retry). The retry is skipped when it would pass `AGENT_FIT_CHECK_TOKEN_BUDGET` (16,000). On the
+  hosted demo each reading also counts against the day's token budget; comparisons cost nothing:
+  see [The hosted demo](#the-hosted-demo-127). `input_tokens` and `output_tokens` in the answer
+  are what the reading cost, once for everyone.
+- **Privacy:** the model sees only the posting. The candidate's skills (the profile's, or without
+  them the ones tagged in their uploaded resume's text, read from `GET /me/resume/text`), desired
+  level and desired workplace are compared in code and never leave the agent.
 
 **Web:** `apps/web/src/components/FitCheck.tsx`, above the AI summary on the job page. Signed out,
 it links to the sign-in page. In development Vite forwards `/agent/*` to `pnpm dev:agent` on port
@@ -259,9 +279,9 @@ rule is hard: **no invention**, with two checks and an evaluation behind it.
 It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each step typed:
 
 1. **Gap questions** (`POST /agent/tailor/questions`, `{"job_id": "..."}`): the fit check (#132,
-   from its cache when the job page already ran it, so usually no model call), then, by code, one
-   question per job technology the resume's text never names and per required skill the fit check
-   found missing ("The posting asks for Kafka, and your resume doesn't mention it. Have you used
+   from the posting's stored reading, so usually no model call), then, by code, one question per
+   job technology the resume's text never names and per required skill naming no technology that
+   the fit check doesn't find met ("The posting asks for Kafka, and your resume doesn't mention it. Have you used
    it? If so, where and how?"). At most 8, required ones first, saved answers filled in.
 2. **Answers** are stored by the API as facts the user added (`resume_facts`, migration 018;
    `GET /me/resume/facts`, `PUT` and `DELETE /me/resume/facts/:topic`). A skipped question stays a
@@ -294,7 +314,7 @@ Limits: signed-in users only (401), a resume with text (422; locally, without up
 `AGENT_RESUME_PATH`), the per-IP rate limit, the day's token budget, `AGENT_TAILOR_TOKEN_BUDGET`
 (24,000) per tailoring, and on the hosted demo `AGENT_TAILOR_CHAT_UNITS` (2) of the user's daily
 chat messages. A tailoring costs about 5,000 to 7,500 tokens on `qwen3:8b`, 8,000 to 10,000 with a
-fit check the cache doesn't hold (results in
+posting the fit check hasn't read yet (results in
 [agent_eval.md](agent_eval.md#tailoring-evaluation-135)). Each sentence is checked on its own, so a
 sentence that leans on the one before ("My work there...") can slip through: the next version
 should give the verifier that context.

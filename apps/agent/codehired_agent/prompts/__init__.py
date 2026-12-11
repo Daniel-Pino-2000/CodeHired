@@ -10,9 +10,9 @@ def system_prompt() -> str:
     return files(__package__).joinpath("system.md").read_text(encoding="utf-8").strip()
 
 
-# The fit check's prompt (fit_check.md), versioned the same way: it is part of the cache key, so a
-# new prompt never serves answers the old one gave
-FIT_CHECK_PROMPT_VERSION = "2"
+# The fit check's extraction prompt (fit_check.md), versioned the same way: it is part of the stored
+# requirements' key (#151), so a new prompt never serves what the old one read
+FIT_CHECK_PROMPT_VERSION = "3"
 
 
 def fit_check_prompt() -> str:

@@ -6,12 +6,14 @@ CodeHired API), connects to it in process as an MCP client and runs the agent lo
 `POST /agent/fit-check` runs a short fixed workflow instead (fitcheck.py) and answers with JSON, as
 do `POST /agent/tailor/questions` and `POST /agent/tailor` (tailor.py, #135).
 
-State that must outlive a request (pending writes, cached fit checks, the daily counts) lives in
-the agent's database (db.py), so the hosted demo can run as a serverless function (hosted.py).
+State that must outlive a request (pending writes, each posting's requirements, the daily counts)
+lives in the agent's database (db.py), so the hosted demo can run as a serverless function
+(hosted.py).
 """
 
 import logging
 import math
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import Cookie, FastAPI, HTTPException, Request
@@ -29,7 +31,13 @@ from codehired_agent.api_client import (
 )
 from codehired_agent.config import Settings, get_settings
 from codehired_agent.db import Database, DatabaseError, database_from_url
-from codehired_agent.fitcheck import FitCheck, FitCheckCache, FitCheckError, check_fit
+from codehired_agent.fitcheck import (
+    FitCheck,
+    FitCheckError,
+    RequirementsStore,
+    compare,
+    extract_requirements,
+)
 from codehired_agent.loop import Guards, run_agent
 from codehired_agent.mcp_server import build_server
 from codehired_agent.models import Application, JobDetail, ResumeFact
@@ -147,7 +155,7 @@ def create_app(
     pending: PendingActionStore | None = None,
     provider: ChatProvider | None = None,
     trajectory_log: TrajectoryLog | None = None,
-    fit_cache: FitCheckCache | None = None,
+    requirements_store: RequirementsStore | None = None,
     db: Database | None = None,
 ) -> FastAPI:
     """`provider` defaults to the model the settings name; tests pass a scripted one. `db`
@@ -162,7 +170,7 @@ def create_app(
     model = RetryOnceOnRateLimit(configured) if configured is not None else None
     log = trajectory_log or TrajectoryLog(settings.agent_log_path)
     limiter = RateLimiter(settings.agent_rate_limit_per_minute)
-    cache = fit_cache or FitCheckCache(db)
+    readings = requirements_store or RequirementsStore(db)
     usage = DailyUsage(
         db,
         token_budget=settings.agent_daily_token_budget,
@@ -306,30 +314,28 @@ def create_app(
             raise HTTPException(502, str(exc)) from exc
         return ConfirmedAction(summary=action.summary, application=application)
 
-    async def run_fit_check(
-        request: Request, client: ApiClient, job: JobDetail, candidate: Candidate
-    ) -> FitCheck:
-        """The fit check from the cache, or one model call that the limits count."""
+    async def run_fit_check(request: Request, job: JobDetail, candidate: Candidate) -> FitCheck:
+        """The posting's requirements from the store, or one model call that the limits count to
+        read them (#151); then the comparison with this candidate, in code."""
         assert model is not None
-        key = cache.key(client.session_key or "", job, candidate, model.model)
-        cached = await cache.get(key)
-        if cached is not None:
-            return cached
-        # Only a check that calls the model counts against the limits
-        rate_limit(request)
-        tokens_left = await tokens_left_or_stop()
-        budget = settings.agent_fit_check_token_budget
-        if tokens_left is not None:
-            budget = min(budget, tokens_left)
-        try:
-            check = await check_fit(model, job, candidate, token_budget=budget)
-        except ProviderRateLimited as exc:
-            raise model_busy(exc) from exc
-        except (ProviderError, FitCheckError) as exc:
-            raise HTTPException(502, str(exc)) from exc
-        await count_tokens("fit check", check.input_tokens + check.output_tokens)
-        await cache.put(key, check)
-        return check
+        requirements = await readings.get(job)
+        cached = requirements is not None
+        if requirements is None:
+            # Only a check that calls the model counts against the limits
+            rate_limit(request)
+            tokens_left = await tokens_left_or_stop()
+            budget = settings.agent_fit_check_token_budget
+            if tokens_left is not None:
+                budget = min(budget, tokens_left)
+            try:
+                requirements = await extract_requirements(model, job, token_budget=budget)
+            except ProviderRateLimited as exc:
+                raise model_busy(exc) from exc
+            except (ProviderError, FitCheckError) as exc:
+                raise HTTPException(502, str(exc)) from exc
+            await count_tokens("fit check", requirements.input_tokens + requirements.output_tokens)
+            await readings.put(requirements)
+        return compare(job, candidate, requirements, checked_at=datetime.now(UTC), cached=cached)
 
     @app.post("/agent/fit-check")
     async def fit_check(  # pyright: ignore[reportUnusedFunction]
@@ -361,7 +367,7 @@ def create_app(
         except ApiError as exc:
             raise HTTPException(502, str(exc)) from exc
 
-        return await run_fit_check(request, client, job, candidate)
+        return await run_fit_check(request, job, candidate)
 
     async def tailoring_inputs(
         session: str | None, job_id: str
@@ -408,7 +414,7 @@ def create_app(
             raise HTTPException(422, NO_RESUME_MESSAGE) from exc
         except ApiError as exc:
             raise HTTPException(502, str(exc)) from exc
-        check = await run_fit_check(request, client, job, candidate)
+        check = await run_fit_check(request, job, candidate)
         return GapQuestions(
             job_id=job.id,
             verdict=check.verdict,

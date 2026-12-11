@@ -217,6 +217,13 @@ def test_asks_about_each_missing_technology_and_required_skill_with_answers_fill
             "required_skill",
             "experience with payment systems",
             "Experience with payment systems is required.",
+            candidate="unknown",
+        ),
+        finding(
+            "required_skill",
+            "clear writing",
+            "Clear writing is required.",
+            candidate="meets",
         ),
         finding("required_skill", "Python", "Build our billing APIs in Python", candidate="meets"),
     )
