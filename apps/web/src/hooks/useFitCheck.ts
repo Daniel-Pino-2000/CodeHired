@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError } from '../services/api.ts'
+import { ApiError, errorStatus } from '../services/api.ts'
 import { checkFit, type FitCheckResult } from '../services/agent.ts'
 
 export type FitCheckStatus = 'idle' | 'loading' | 'done' | 'error'
@@ -32,6 +32,11 @@ export function useFitCheck (jobId: string) {
       setState({ status: 'done', result, error: null })
     } catch (error) {
       if (current.signal.aborted) return
+      // The session ended: checkFit signed out, and the panel now offers to sign in
+      if (errorStatus(error) === 401) {
+        setState(IDLE)
+        return
+      }
       setState({
         status: 'error',
         result: null,

@@ -106,6 +106,17 @@ describe('TailorApplication', () => {
     expect(JSON.parse(String(put?.body))).toEqual({ question: QUESTIONS.questions.at(0)?.question, answer: 'Ran consumers at Initech' })
   })
 
+  test('a session that ended signs out and shows the sign-in link (#158)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ detail: 'Sign in to tailor your application.' }, 401)))
+    renderPanel()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Tailor my application' }))
+
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    expect(useAuthStore.getState().user).toBeNull()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   test("shows the agent's message when there is no resume", async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ detail: 'Upload your resume on your profile first.' }, 422)))
     renderPanel()
