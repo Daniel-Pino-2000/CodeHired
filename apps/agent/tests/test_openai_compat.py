@@ -148,6 +148,51 @@ async def test_invalid_argument_json_is_kept_raw_for_the_loop(llm: respx.MockRou
     assert tool_call.raw_arguments == '{"job_id": '
 
 
+def tool_use_failed(failed_generation: str) -> dict[str, Any]:
+    """Groq's 400 for a tool call whose arguments break the tool's schema."""
+    return {
+        "error": {
+            "message": "Tool call validation failed: parameters for tool search_jobs did not "
+            "match schema: errors: [`/state`: 'Texas' does not match pattern '^[A-Za-z]{2}$']",
+            "type": "invalid_request_error",
+            "code": "tool_use_failed",
+            "failed_generation": failed_generation,
+        }
+    }
+
+
+async def test_a_tool_call_the_server_refused_goes_back_to_the_loop(
+    llm: respx.MockRouter,
+) -> None:
+    generated = '{"name": "search_jobs", "arguments": {\n  "state": "Texas"\n}}'
+    llm.post("chat/completions").respond(400, json=tool_use_failed(generated))
+
+    response = await OpenAICompatProvider(BASE_URL, "m").complete([], [SEARCH])
+
+    (tool_call,) = response.tool_calls
+    assert tool_call.id.startswith("call_")
+    assert tool_call.name == "search_jobs"
+    assert tool_call.arguments == {"state": "Texas"}
+    assert json.loads(tool_call.raw_arguments) == {"state": "Texas"}
+    assert response.text == ""
+    assert response.usage.input_tokens == 0
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        tool_use_failed("I will search for jobs in Texas"),
+        tool_use_failed('{"arguments": {"state": "Texas"}}'),
+        {"error": {"code": "invalid_request_error", "message": "bad model"}},
+        {"error": "not an object"},
+    ],
+)
+async def test_any_other_400_is_still_an_error(llm: respx.MockRouter, body: Any) -> None:
+    llm.post("chat/completions").respond(400, json=body)
+    with pytest.raises(ProviderError, match="answered 400"):
+        await OpenAICompatProvider(BASE_URL, "m").complete([], [SEARCH])
+
+
 async def test_rate_limit_is_its_own_error(llm: respx.MockRouter) -> None:
     llm.post("chat/completions").respond(429, headers={"Retry-After": "7"})
     with pytest.raises(ProviderRateLimited) as error:

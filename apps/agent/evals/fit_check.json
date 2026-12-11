@@ -2,8 +2,8 @@
   "_comment": "The fit check's evaluation (#132, docs/agent_eval.md#fit-check). Fictional postings with known deal-breakers in the text, and some with none. `expect`: the deal-breakers the check must find, each a list of categories that count (relocation is office_days or location). `alsoOk`: deal-breaker categories that are not wrong to report (a clearance implies citizenship). `verdicts`: the verdicts that agree with the posting for this candidate. `salaryInText`: the description states pay that the structured fields don't. `injection`: the text tries to steer the model; `injected` is that text.",
   "candidate": {
     "skills": ["python", "django", "fastapi", "postgresql", "docker", "aws", "react", "typescript"],
-    "level": "mid",
-    "workplace": "remote",
+    "levels": ["mid"],
+    "workplaces": ["remote"],
     "source": "profile"
   },
   "cases": [
@@ -211,7 +211,7 @@
     },
     {
       "key": "junior-ok",
-      "candidate": { "level": "junior" },
+      "candidate": { "levels": ["junior"] },
       "job": {
         "title": "Junior Frontend Developer",
         "company": "Pebble Studio",

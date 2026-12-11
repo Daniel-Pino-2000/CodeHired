@@ -6,6 +6,7 @@ request and response shapes are the part worth seeing.
 """
 
 import json
+import uuid
 from typing import Any, cast
 
 import httpx
@@ -98,6 +99,10 @@ class OpenAICompatProvider:
                 _retry_after(response),
                 _rate_limits(response),
             )
+        if response.status_code == 400:
+            rejected = _rejected_tool_call(response)
+            if rejected:
+                return rejected
         if response.status_code >= 400:
             # The status only: error bodies can echo the request, and the request is not a log
             raise ProviderError(f"The model's API answered {response.status_code}.")
@@ -172,6 +177,45 @@ def _parse_response(data: Any) -> ChatResponse:
             output_tokens=int(usage.get("completion_tokens") or 0),
         ),
     )
+
+
+def _rejected_tool_call(response: httpx.Response) -> ChatResponse | None:
+    """The tool call a server refused because its arguments broke the tool's schema.
+
+    Groq checks tool arguments itself and answers 400 `tool_use_failed`, with the model's call in
+    `failed_generation`. Other servers pass such a call through, and the MCP server answers it with
+    a validation error that the model can correct. Handing the call back keeps that path the same
+    on every server: the bad arguments count against the model, not as an outage. The answer
+    carries no usage, so the tokens of these calls are not counted."""
+    try:
+        error: Any = response.json().get("error")
+        if not isinstance(error, dict):
+            return None
+        fields = cast(dict[str, Any], error)
+        if fields.get("code") != "tool_use_failed":
+            return None
+        generated: Any = json.loads(str(fields["failed_generation"]))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    raw_calls = cast(list[Any], generated if isinstance(generated, list) else [generated])
+    calls: list[ToolCall] = []
+    for raw in raw_calls:
+        if not isinstance(raw, dict):
+            return None
+        call = cast(dict[str, Any], raw)
+        if not isinstance(call.get("name"), str):
+            return None
+        arguments: Any = call.get("arguments") or {}
+        raw_arguments = arguments if isinstance(arguments, str) else json.dumps(arguments)
+        calls.append(
+            ToolCall(
+                id=f"call_{uuid.uuid4().hex[:12]}",
+                name=str(call["name"]),
+                arguments=_parse_arguments(raw_arguments),
+                raw_arguments=raw_arguments,
+            )
+        )
+    return ChatResponse(tool_calls=tuple(calls)) if calls else None
 
 
 def _parse_arguments(raw: str) -> dict[str, Any] | None:
