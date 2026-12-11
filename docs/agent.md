@@ -83,6 +83,13 @@ Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](http
   The docs list `messages[].name` too, but Groq accepts `name` on tool-result messages: the
   first real tool round trip (TOOL-01, tools v11, 2026-12-08) passed, so the provider needs no
   change.
+- **Groq checks tool arguments itself.** When the model's arguments break a tool's schema (a
+  state spelled out where the schema wants two letters, a company name where it wants a slug),
+  Groq answers 400 `tool_use_failed`, with the call in `failed_generation`. That ended 13 of 30
+  tasks in the first evaluation run. The provider now returns that call as the model's tool call,
+  so the MCP server answers it with a validation error and the model corrects itself, as on
+  Ollama, which passes such calls through. These calls report no token usage. Any other 400 is
+  still an error.
 - **Data:** Groq keeps no inference inputs or outputs by default, except logs of up to 30 days
   when investigating abuse or reliability; Zero Data Retention can be switched on in Data Controls.
   Prompts here hold job postings and the user's skills, never cookies or keys.
