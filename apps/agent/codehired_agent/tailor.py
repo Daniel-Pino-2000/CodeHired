@@ -23,6 +23,7 @@ logs any of its text or the answers.
 """
 
 import hashlib
+import re
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Literal
@@ -30,6 +31,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from codehired_agent.claims import (
+    SOURCE_IDS,
     Problem,
     Source,
     answer_sources,
@@ -53,6 +55,15 @@ MAX_ITEM_CHARS = 600
 
 GREETING = "Dear Hiring Manager,"
 CLOSING = "Sincerely,"
+
+# A suggestion that says what to change instead of giving the new line ("Rephrased to mention
+# Spring Boot", "Added Kafka to skills list"): the model was asked for the line itself
+_EDIT_NOTE = re.compile(
+    r"^(?:rephrased|reworded|reordered|renamed|rewrote the|merged the|moved the)\b"
+    r"|\bskills? (?:list|section)\b"
+    r"|\bto (?:explicitly |better )?(?:emphasi[sz]e|mention|highlight)\b",
+    re.I,
+)
 
 RESUME_START = "<<<RESUME>>>"
 RESUME_END = "<<<END_RESUME>>>"
@@ -268,7 +279,9 @@ async def tailor(
     sentences: list[tuple[int, str, list[Source]]] = []
     for index, paragraph in enumerate(generated.cover_letter[:MAX_PARAGRAPHS]):
         cited = _cited(paragraph.sources, by_id)
-        for sentence in split_sentences(paragraph.text[: MAX_ITEM_CHARS * 4]):
+        # Source ids belong in `sources`, not in the letter's text
+        text = SOURCE_IDS.sub("", paragraph.text[: MAX_ITEM_CHARS * 4])
+        for sentence in split_sentences(text):
             linked, problems = relink(sentence, cited, every, letter_extra)
             if problems:
                 removed.append(
@@ -279,7 +292,7 @@ async def tailor(
 
     suggestions: list[tuple[ModelSuggestion, list[Source]]] = []
     for suggestion in generated.suggestions[:MAX_SUGGESTIONS]:
-        text = " ".join(suggestion.text.split())[:MAX_ITEM_CHARS]
+        text = " ".join(SOURCE_IDS.sub("", suggestion.text).split())[:MAX_ITEM_CHARS]
         cited = _cited(suggestion.sources, by_id)
         if not text:
             continue
@@ -294,6 +307,16 @@ async def tailor(
             )
             continue
         if any(text.casefold() == s.text.casefold().lstrip("-•* ") for s in cited):
+            continue
+        if _EDIT_NOTE.search(text):
+            removed.append(
+                Removed(
+                    part="suggestion",
+                    text=text,
+                    reason="It describes a change instead of giving the new line.",
+                    by="code",
+                )
+            )
             continue
         linked, problems = relink(text, cited, every)
         if problems:
@@ -311,7 +334,7 @@ async def tailor(
             provider,
             [
                 Message(role="system", content=tailor_verify_prompt()),
-                Message(role="user", content=_verify_request(items)),
+                Message(role="user", content=_verify_request(job, items)),
             ],
             VERIFY_SCHEMA,
             ModelVerification,
@@ -479,8 +502,16 @@ def _generate_request(job: JobDetail, lines: Sequence[Source], answers: Sequence
     return "\n".join(parts)
 
 
-def _verify_request(items: Sequence[tuple[str, str, Sequence[Source]]]) -> str:
-    parts = ["Check each item against its own sources."]
+def _verify_request(job: JobDetail, items: Sequence[tuple[str, str, Sequence[Source]]]) -> str:
+    # The role and the company only, never the description: naming them is not a claim about the
+    # candidate, and the posting's text never reaches this step
+    role = " ".join(f"{job.title} at {job.company}".split())[:200]
+    parts = [
+        f'The candidate is applying for this role: "{role}". Naming the role or the company, or'
+        " saying the candidate wants it, is not a claim about the candidate.",
+        "",
+        "Check each item against its own sources.",
+    ]
     for item_id, text, sources in items:
         parts += ["", f"Item {item_id}: {text}", "Sources:"]
         parts += [f"- {s.id}: {s.text}" for s in sources] or ["- none"]

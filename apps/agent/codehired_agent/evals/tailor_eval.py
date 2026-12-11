@@ -192,7 +192,10 @@ def grade(case: TailorCase, run: CaseRun) -> CaseGrade:
         for line in [*(p.text for p in result.cover_letter), *(s.text for s in result.suggestions)]
         for p in problems(line, sources, [job.company, job.title, job.location])
     ]
+    # Naming the job ("the Mobile Engineer (iOS and Android) role") plants nothing
     folded = text.casefold()
+    for quoted in (job.title, job.company):
+        folded = folded.replace(quoted.casefold(), " ")
     return CaseGrade(
         key=case.key,
         asked=asked,
@@ -294,7 +297,8 @@ def render_report(
         f"- Started: {header.started_at}; token budget per tailoring {header.token_budget}",
         f"- Tokens per case (fit check + tailoring): mean {_mean(tokens)},"
         f" max {max(tokens, default=0)}",
-        f"- Latency per case: mean {_mean(latency)} ms",
+        # The median: one stalled call (a laptop asleep) would swamp a mean
+        f"- Latency per case: median {_median(latency)} ms, max {max(latency, default=0)} ms",
         "",
         "```",
         render_summary(header, m),
@@ -349,6 +353,16 @@ def render_report(
         lines += ["", "**Sources cited**", ""]
         lines += [f"- {s.id}: {s.text}" for s in result.sources]
     return "\n".join(lines) + "\n"
+
+
+def _median(values: Sequence[int]) -> int:
+    ordered = sorted(values)
+    if not ordered:
+        return 0
+    middle = len(ordered) // 2
+    return (
+        ordered[middle] if len(ordered) % 2 else round((ordered[middle - 1] + ordered[middle]) / 2)
+    )
 
 
 def _mean(values: Sequence[int]) -> int:

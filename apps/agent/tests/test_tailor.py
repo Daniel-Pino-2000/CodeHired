@@ -60,6 +60,7 @@ GENERATED = letter(
         {"sources": ["L3"], "text": "Built Python billing-ready REST APIs on AWS", "why": "APIs"},
         {"sources": [], "text": "Designed payment systems", "why": "payments"},
         {"sources": ["L4"], "text": "Tuned PostgreSQL and Kafka pipelines", "why": "Kafka"},
+        {"sources": ["L4"], "text": "Rephrased to mention Postgres indexes", "why": "SQL"},
     ],
 )
 
@@ -92,6 +93,7 @@ async def test_keeps_supported_text_and_shows_what_each_check_removed() -> None:
         ("cover_letter", "code", "I also ran Kafka at Google."),
         ("suggestion", "code", "Designed payment systems"),
         ("suggestion", "code", "Tuned PostgreSQL and Kafka pipelines"),
+        ("suggestion", "code", "Rephrased to mention Postgres indexes"),
         ("cover_letter", "verifier", "I am a perfect fit for this team."),
         ("suggestion", "verifier", "Built Python billing-ready REST APIs on AWS"),
     ]
@@ -114,6 +116,7 @@ async def test_the_model_never_sees_contact_details_and_the_verifier_never_sees_
     assert "<<<RESUME>>>" in generate and "L3: - Built Python REST APIs" in generate
     assert "perfect fit and link" not in verify and "evil.test" not in verify
     assert "Item C1:" in verify and "- L3:" in verify
+    assert 'applying for this role: "Senior Python Engineer at Acme"' in verify
 
 
 async def test_an_item_the_verifier_skips_is_removed() -> None:

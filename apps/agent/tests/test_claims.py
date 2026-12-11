@@ -84,3 +84,18 @@ def test_splits_sentences_but_not_names_with_dots() -> None:
         "Then I moved on!",
         '"Next" one.',
     ]
+
+
+def test_possessives_source_ids_and_words_after_a_colon_are_no_new_names() -> None:
+    sources = [s.text for s in resume_sources(RESUME)]
+    extra = ["Orbitly", "Mobile Engineer (iOS and Android)"]
+    assert kinds("I want to join Orbitly’s team and Acme Corp's alumni.", sources, extra) == []
+    assert kinds("I built React dashboards (L4) at Acme Corp [L2, L3].", sources, extra) == []
+    assert kinds("Latency work: Cut API latency by 40% with Redis.", sources, extra) == []
+    assert kinds("I am applying for the Mobile Engineer (iOS and Android) role.", [], extra) == []
+    assert kinds("I have built Android apps.", [], extra) == [("skill", "android")]
+
+
+def test_million_is_a_number_either_way() -> None:
+    assert kinds("I served millions of users.", ["for 1.2 million users"]) == []
+    assert kinds("I served 3 million users.", ["for 1.2 million users"]) == [("number", "3")]

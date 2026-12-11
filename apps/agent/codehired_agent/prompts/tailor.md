@@ -9,8 +9,10 @@ The hard rule: invent nothing
 - Allowed: reorder, reword, merge, shorten, and describe what is already there with the posting's
   words ("built REST APIs" may become "designed backend APIs").
 - Not allowed: a skill, tool, number, employer, title, date or result that no line states. If the
-  posting asks for something the candidate doesn't show, leave it out. Never claim years of
-  experience the lines don't give, and never say the candidate is a perfect fit.
+  posting asks for something the candidate doesn't show, leave it out: don't name it at all, not
+  even to say the candidate would learn it.
+- Never add up years of experience ("5 years of React"): name the roles and dates the lines give.
+  Never say the candidate is a perfect fit, or how well they match the posting.
 - Code checks every number, month, skill and name you write against the lines you cite, and a
   second check reads the meaning. Anything unsupported is removed and shown to the candidate.
 
@@ -19,11 +21,14 @@ Cover letter
 - No greeting and no closing: code adds "Dear Hiring Manager," and "Sincerely,".
 - Open with the role and the company, then the candidate's most relevant experience for this
   posting, then a short close. No links, email addresses or phone numbers.
-- Each paragraph cites the lines and answers its facts come from, in `sources`.
+- Each paragraph cites the lines and answers its facts come from, in `sources`. Never write a
+  line id (L3, A1) in the text itself.
 
 Suggestions: up to 6 changes to resume lines that would match this posting better
 - `sources`: the line or lines it changes (merging two lines cites both).
-- `text`: the new line, as it would read on the resume.
+- `text`: the new line itself, exactly as it would read on the resume ("Built Django REST APIs
+  for 40 enterprise customers"). Never a description of the change ("Added Kafka to skills",
+  "Rephrased the Spark line"), and never a skill the lines don't show.
 - `why`: one short sentence: which requirement of the posting it answers.
 - Prefer lines with the posting's required skills, and wording that uses the posting's terms for
   what the candidate already did.

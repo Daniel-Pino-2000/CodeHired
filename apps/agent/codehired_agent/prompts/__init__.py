@@ -21,7 +21,7 @@ def fit_check_prompt() -> str:
 
 # Tailoring (#135): the generation prompt and the verifier's, versioned together. Evaluation reports
 # name the version they ran with
-TAILOR_PROMPT_VERSION = "1"
+TAILOR_PROMPT_VERSION = "2"
 
 
 def tailor_prompt() -> str:

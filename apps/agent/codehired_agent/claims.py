@@ -128,9 +128,14 @@ _NUMBER_WORDS = {
     "dozen": "12",
     "dozens": "12",
     "hundreds": "100",
+    "thousand": "1000",
     "thousands": "1000",
+    "million": "1000000",
     "millions": "1000000",
+    "billion": "1000000000",
 }
+_SCALES = {"k": "1000", "m": "1000000", "b": "1000000000"}
+_SCALED = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s?([kKmMbB])\b")
 _NUMBER_WORD = re.compile(r"\b(" + "|".join(_NUMBER_WORDS) + r")\b", re.I)
 _MONTHS = (
     "January",
@@ -189,6 +194,8 @@ def numbers(text: str) -> set[str]:
     """Every number the text states, normalized: `1,200` and `1200` are one number, `two` is 2."""
     found = {n.replace(",", "") for n in _NUMBER.findall(text)}
     found |= {_NUMBER_WORDS[w.casefold()] for w in _NUMBER_WORD.findall(text)}
+    # "2M users" says "million" as much as "2 million users" does
+    found |= {_SCALES[m.casefold()] for m in _SCALED.findall(text)}
     return {n.rstrip("0").rstrip(".") if "." in n else n for n in found}
 
 
@@ -196,19 +203,30 @@ def months(text: str) -> set[str]:
     return {m.group(0).rstrip(".")[:3].casefold() for m in _MONTH.finditer(text)}
 
 
+# A source id a model writes into its text: "(L5)", "[L3, A1]"
+SOURCE_IDS = re.compile(r"\s*[(\[]\s*[LA]\d{1,3}(?:\s*[,;/]\s*[LA]\d{1,3})*\s*[)\]]")
+_POSSESSIVE = re.compile(r"['’]s$")
+
+
+def name_key(word: str) -> str:
+    """How a name is compared: without its trailing punctuation or a possessive ("Acme's")."""
+    return _POSSESSIVE.sub("", word.strip(".,'’-")).casefold()
+
+
 def names(text: str) -> list[str]:
     """Capitalised words in mid-sentence that may name an employer, school, title or
-    certification. The first word of each sentence is left out: it is capitalised anyway."""
+    certification. The first word of each sentence, and of each part after a colon or a
+    semicolon, is left out: it is capitalised anyway."""
     found: list[str] = []
-    for sentence in split_sentences(text):
-        words = _WORD.findall(sentence)
-        for word in words[1:]:
-            clean = word.strip(".'’-")
-            if not clean or not clean[0].isupper() or clean.casefold() in _COMMON:
-                continue
-            if tag_technologies(clean) or _MONTH.fullmatch(clean):
-                continue
-            found.append(clean)
+    for sentence in split_sentences(SOURCE_IDS.sub("", text)):
+        for part in re.split(r"[:;]\s+", sentence):
+            for word in _WORD.findall(part)[1:]:
+                clean = _POSSESSIVE.sub("", word.strip(".'’-"))
+                if not clean or not clean[0].isupper() or clean.casefold() in _COMMON:
+                    continue
+                if tag_technologies(clean) or _MONTH.fullmatch(clean):
+                    continue
+                found.append(clean)
     return found
 
 
@@ -241,6 +259,9 @@ def problems(text: str, sources: Sequence[str], extra: Sequence[str] = ()) -> li
     numbers may be repeated but that is not a source of skills: the job's company and title."""
     joined = "\n".join(sources)
     allowed = "\n".join([joined, *extra])
+    # Naming the job ("the Mobile Engineer (iOS and Android) role") claims none of its skills
+    for quoted in sorted((e for e in extra if len(e) > 3), key=len, reverse=True):
+        text = re.sub(re.escape(quoted), " ", text, flags=re.I)
     found: list[Problem] = []
     # A domain the sources name is a project or a library (Socket.io); a placeholder never is
     for link in _LINK.findall(text):
@@ -252,10 +273,10 @@ def problems(text: str, sources: Sequence[str], extra: Sequence[str] = ()) -> li
     found += [Problem("date", m) for m in sorted(months(text) - months(allowed))]
     have_skills = set(tag_technologies(joined))
     found += [Problem("skill", s) for s in tag_technologies(text) if s not in have_skills]
-    words = {w.casefold().strip(".'’-") for w in _WORD.findall(allowed)}
+    words = {name_key(w) for w in _WORD.findall(allowed)}
     seen: set[str] = set()
     for name in names(text):
-        key = name.casefold()
+        key = name_key(name)
         if key not in words and key.rstrip("s") not in words and key not in seen:
             seen.add(key)
             found.append(Problem("name", name))
@@ -292,7 +313,7 @@ def problems_of_kind(problem: Problem, text: str) -> bool:
     if problem.kind == "skill":
         return problem.value not in tag_technologies(text)
     if problem.kind == "name":
-        words = {w.casefold().strip(".'’-") for w in _WORD.findall(text)}
-        key = problem.value.casefold()
+        words = {name_key(w) for w in _WORD.findall(text)}
+        key = name_key(problem.value)
         return key not in words and key.rstrip("s") not in words
     return True

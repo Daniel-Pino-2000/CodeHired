@@ -264,11 +264,14 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
 4. **Code checks** (`codehired_agent/claims.py`), per letter sentence and per suggestion: every
    number (`40%`, `2019`, `two`), month, technology (the job tagger's dictionary), capitalised name
    in mid-sentence (employers, schools, certifications) and link must appear in a cited source. The
-   letter may also name the job's company, title and location. A fact that a different resume line
+   letter may also name the job's company, title and location (naming the job's title claims
+   none of its skills). A suggestion that describes an edit ("Added Kafka to skills list")
+   instead of giving the new line is removed too. A fact that a different resume line
    states is linked to that line instead of removed (the model cited the wrong line); a fact no
    line states removes the sentence.
-5. **Verify**: a second model call sees each remaining item with only its sources, never the
-   posting (so the posting can't talk to it), and answers supported or not for each. Anything it
+5. **Verify**: a second model call sees each remaining item with only its sources, and the role
+   and company it is for, never the posting's description (so the posting can't talk to it), and
+   answers supported or not for each. Anything it
    doesn't confirm, or skips, is removed. If its answer can't be read after one retry, the request
    fails and nothing is shown: the check fails closed.
 
@@ -281,8 +284,11 @@ only log line is the request's token count.
 Limits: signed-in users only (401), a resume with text (422; locally, without uploads, the file at
 `AGENT_RESUME_PATH`), the per-IP rate limit, the day's token budget, `AGENT_TAILOR_TOKEN_BUDGET`
 (24,000) per tailoring, and on the hosted demo `AGENT_TAILOR_CHAT_UNITS` (2) of the user's daily
-chat messages. A tailoring costs about 6,000 to 10,000 tokens (results in
-[agent_eval.md](agent_eval.md#tailoring-evaluation-135)).
+chat messages. A tailoring costs about 5,000 to 7,500 tokens on `qwen3:8b`, 8,000 to 10,000 with a
+fit check the cache doesn't hold (results in
+[agent_eval.md](agent_eval.md#tailoring-evaluation-135)). Each sentence is checked on its own, so a
+sentence that leans on the one before ("My work there...") can slip through: the next version
+should give the verifier that context.
 
 **Left for later** (unchecked in #135): parsing the resume into structured roles and bullets that
 the user reviews once, the full rewritten resume with a side-by-side diff and an editor, DOCX and
