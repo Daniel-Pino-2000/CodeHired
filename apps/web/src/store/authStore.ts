@@ -1,6 +1,6 @@
-import type { AuthResponse, MeResponse, User } from '@codehired/shared/api'
+import type { AuthResponse, DeleteAccountRequest, MeResponse, User } from '@codehired/shared/api'
 import { create } from 'zustand'
-import { getJson, postJson } from '../services/api.ts'
+import { deleteJson, getJson, postJson } from '../services/api.ts'
 
 export interface Credentials {
   email: string
@@ -59,6 +59,13 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     }
   }
 }))
+
+// Deletes the account and all its data (DELETE /me). The caller leaves the account page first,
+// then calls signOutLocally: signed out on a protected page, it would be sent to the login page.
+export async function deleteAccount (password: string) {
+  const body: DeleteAccountRequest = { password }
+  await deleteJson<null>('/me', body)
+}
 
 // Shows the signed-out state after a 401 (the session expired). App.tsx then resets the stores
 // that belong to the user.

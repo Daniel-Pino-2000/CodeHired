@@ -17,3 +17,8 @@ export const loginSchema = z.object({
   email,
   password: z.string().min(1).max(MAX_PASSWORD)
 })
+
+// DELETE /me: the current password, typed again
+export const deleteAccountSchema = z.object({
+  password: z.string().min(1).max(MAX_PASSWORD)
+})
