@@ -84,6 +84,89 @@ export async function checkFit (jobId: string, { signal }: { signal?: AbortSigna
   return await response.json() as FitCheckResult
 }
 
+// Tailor my application (#135): POST /agent/tailor/questions, then POST /agent/tailor
+
+export interface GapQuestion {
+  // A technology slug, or `req-<hash>` for a requirement that is not a technology
+  topic: string
+  label: string
+  question: string
+  // The posting's words, when the fit check quoted them
+  quote: string | null
+  // False when the posting lists it as a plus
+  required: boolean
+  // The answer the user saved before, if any
+  answer: string | null
+}
+
+export interface GapQuestions {
+  job_id: string
+  verdict: FitVerdict
+  verdict_label: string
+  score: number | null
+  questions: GapQuestion[]
+  fit_cached: boolean
+}
+
+// A line of the user's resume (`L3`) or one of their answers (`A1`)
+export interface TailorSource {
+  id: string
+  kind: 'resume' | 'answer'
+  text: string
+}
+
+export interface TailorParagraph {
+  text: string
+  sources: string[]
+}
+
+export interface TailorSuggestion {
+  id: string
+  // The resume lines it changes, and the answers it uses
+  sources: string[]
+  text: string
+  why: string
+}
+
+export interface TailorRemoved {
+  part: 'cover_letter' | 'suggestion'
+  text: string
+  reason: string
+  by: 'code' | 'verifier'
+}
+
+export interface Tailoring {
+  job_id: string
+  greeting: string
+  cover_letter: TailorParagraph[]
+  closing: string
+  suggestions: TailorSuggestion[]
+  removed: TailorRemoved[]
+  sources: TailorSource[]
+  answers_used: number
+  model: string
+  prompt_version: string
+  generated_at: string
+}
+
+async function postAgent<T> (path: string, jobId: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`${AGENT_URL ?? ''}${path}`, {
+    method: 'POST',
+    signal,
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ job_id: jobId })
+  })
+  if (!response.ok) throw await agentError(response)
+  return await response.json() as T
+}
+
+export const getGapQuestions = (jobId: string, { signal }: { signal?: AbortSignal } = {}) =>
+  postAgent<GapQuestions>('/agent/tailor/questions', jobId, signal)
+
+export const tailorApplication = (jobId: string, { signal }: { signal?: AbortSignal } = {}) =>
+  postAgent<Tailoring>('/agent/tailor', jobId, signal)
+
 export interface ChatTurn {
   role: 'user' | 'assistant'
   content: string

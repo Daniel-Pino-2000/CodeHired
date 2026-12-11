@@ -80,6 +80,19 @@ class ResumeText(ApiModel):
     truncated: bool = False
 
 
+class ResumeFact(ApiModel):
+    """An answer to one of the agent's gap questions (#135): a fact the user added to their
+    resume (GET /me/resume/facts)."""
+
+    topic: str
+    question: str
+    answer: str
+
+
+class ResumeFacts(ApiModel):
+    facts: list[ResumeFact] = []
+
+
 class Application(ApiModel):
     """An application the signed-in user tracks (GET/POST /me/applications)."""
 

@@ -44,3 +44,14 @@ def tag_technologies(text: str) -> list[str]:
         if match:
             found.append((match.start(), slug))
     return [slug for _, slug in sorted(found)]
+
+
+@lru_cache(maxsize=1)
+def _labels() -> dict[str, str]:
+    dictionary: dict[str, dict[str, Any]] = json.loads(DICTIONARY_PATH.read_text(encoding="utf-8"))
+    return {slug: str(entry.get("label") or slug) for slug, entry in dictionary.items()}
+
+
+def technology_label(slug: str) -> str | None:
+    """The name people write ("Kubernetes" for `kubernetes`), or None for an unknown slug."""
+    return _labels().get(slug)

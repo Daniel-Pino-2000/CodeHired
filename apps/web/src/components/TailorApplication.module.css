@@ -1,0 +1,178 @@
+.panel {
+  margin-bottom: 28px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.heading,
+.sectionHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title {
+  font-size: 18px;
+}
+
+.hint {
+  margin-top: 8px;
+  max-width: 72ch;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.error {
+  margin-top: 10px;
+  color: var(--color-danger);
+}
+
+.questions {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.question {
+  display: grid;
+  gap: 6px;
+  max-width: 72ch;
+}
+
+.question textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.question textarea:focus {
+  outline: none;
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
+}
+
+.questions button[type='submit'] {
+  justify-self: start;
+}
+
+.optional {
+  margin-left: 8px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.quote {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.result {
+  margin-top: 14px;
+}
+
+.section {
+  margin-top: 18px;
+}
+
+.sectionTitle {
+  font-size: 16px;
+}
+
+.letter {
+  display: grid;
+  gap: 12px;
+  max-width: 72ch;
+  margin-top: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+}
+
+.paragraph {
+  display: grid;
+  gap: 4px;
+}
+
+.sources {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.sources summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.sources ul {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  padding-left: 0;
+  list-style: none;
+}
+
+.sourceId {
+  margin-right: 8px;
+  font-weight: 600;
+}
+
+.suggestions {
+  display: grid;
+  gap: 12px;
+  max-width: 72ch;
+  margin-top: 10px;
+  padding-left: 20px;
+}
+
+.suggested {
+  font-weight: 600;
+}
+
+.why {
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.removed {
+  max-width: 72ch;
+  margin-top: 18px;
+}
+
+.removed summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.removed ul {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding-left: 20px;
+}
+
+.removedText {
+  text-decoration: line-through;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-brand);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

@@ -86,20 +86,23 @@ class DailyUsage:
         row = found.rows[0] if found.rows else (tokens, 1)
         return DayTotal(day, int(row[0] or 0), int(row[1] or 0))
 
-    async def take_chat(self, user_id: int) -> int | None:
-        """Count one chat message for the user. Returns how many they have left today (None
-        without a cap), or raises `ChatsUsedUp` when they had none left: the check and the count
-        are one statement, so two messages at once can't both take the last one."""
+    async def take_chat(self, user_id: int, units: int = 1) -> int | None:
+        """Count one chat message for the user (`units` of them for a request that costs more,
+        such as tailoring). Returns how many they have left today (None without a cap), or raises
+        `ChatsUsedUp` when they had too few left: the check and the count are one statement, so
+        two messages at once can't both take the last one."""
         if self.chats_per_user <= 0:
             return None
+        if units > self.chats_per_user:
+            raise ChatsUsedUp(self.chats_per_user)
         day = self.today()
         await self._forget_old(day)
         found = await self._db.execute(
-            "INSERT INTO agent_user_chats (day, user_id, chats) VALUES (?, ?, 1)"
-            " ON CONFLICT (day, user_id) DO UPDATE SET chats = chats + 1"
-            " WHERE chats < ?"
+            "INSERT INTO agent_user_chats (day, user_id, chats) VALUES (?, ?, ?)"
+            " ON CONFLICT (day, user_id) DO UPDATE SET chats = chats + excluded.chats"
+            " WHERE chats + excluded.chats <= ?"
             " RETURNING chats",
-            (day, user_id, self.chats_per_user),
+            (day, user_id, units, self.chats_per_user),
         )
         if not found.rows:
             raise ChatsUsedUp(self.chats_per_user)
