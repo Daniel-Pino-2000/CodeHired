@@ -1,11 +1,13 @@
 import { Link, useNavigate } from 'react-router'
 import { AlertsList } from '../components/AlertsList.tsx'
+import { DeleteAccount } from '../components/DeleteAccount.tsx'
 import { useAuthStore } from '../store/authStore.ts'
 import { formatDate } from '../utils/format.ts'
 import styles from './Account.module.css'
 
 // The signed-in user's account. Behind ProtectedRoute, so `user` is always set here.
-// Links to the profile, the saved jobs and the applications, and the job alerts.
+// Links to the profile, the saved jobs and the applications, the job alerts, and deleting the
+// account.
 export default function AccountPage () {
   const user = useAuthStore((state) => state.user)
   const logout = useAuthStore((state) => state.logout)
@@ -49,6 +51,12 @@ export default function AccountPage () {
         <h2 id='alerts-heading'>Job alerts</h2>
         <p className={styles.hint}>An email with the new jobs that match each search, once a day or once a week.</p>
         <AlertsList />
+      </section>
+
+      <section className={styles.alerts} aria-labelledby='delete-heading'>
+        <h2 id='delete-heading'>Delete your account</h2>
+        <p className={styles.hint}>Removes your account and everything you stored here: your profile, resume, saved jobs, applications and alerts.</p>
+        <DeleteAccount />
       </section>
     </section>
   )

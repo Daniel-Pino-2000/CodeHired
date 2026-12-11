@@ -4,6 +4,20 @@ import type { User, UserRole } from '../types.js'
 
 const USER_COLUMNS = 'id, email, name, role, created_at'
 
+// Every table with a `user_id` column, children before `users`. A migration that adds one must add
+// it here: a test compares this list with the database's tables. `resumes` is emptied by
+// removeResumeFiles first, together with its files; it is listed for the rare account whose row
+// appeared in between.
+export const USER_TABLES = [
+  'saved_jobs',
+  'applications',
+  'profiles',
+  'saved_searches',
+  'resumes',
+  'resume_facts',
+  'agent_user_chats'
+] as const
+
 function toUser (row: Row): User {
   return {
     id: Number(row.id),
@@ -41,5 +55,18 @@ export class UserModel {
     })
     if (rows.length === 0) return null
     return { user: toUser(rows[0]), passwordHash: String(rows[0].password_hash) }
+  }
+
+  // Deletes the account and every row that belongs to it, in one transaction (a libSQL batch: never
+  // `transaction()`, which local and in-memory databases don't support). Each table is emptied by
+  // `user_id` rather than left to ON DELETE CASCADE, which SQLite only honors with foreign keys on.
+  // `sessionKey` (sha256 of the session token) removes the agent's pending saves for this session;
+  // other sessions' expire within 10 minutes.
+  static async delete (userId: number, { sessionKey }: { sessionKey?: string } = {}) {
+    await db.batch([
+      ...USER_TABLES.map((table) => ({ sql: `DELETE FROM ${table} WHERE user_id = ?`, args: [userId] })),
+      ...(sessionKey ? [{ sql: 'DELETE FROM agent_pending_actions WHERE session_key = ?', args: [sessionKey] }] : []),
+      { sql: 'DELETE FROM users WHERE id = ?', args: [userId] }
+    ], 'write')
   }
 }

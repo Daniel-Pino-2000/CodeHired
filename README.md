@@ -356,6 +356,7 @@ By default the API runs with `NODE_ENV=development`: an empty database is filled
 | `POST` | `/auth/logout` | Sign out (clears the session cookie). `204` |
 | `GET` | `/auth/me` | The signed-in user, `{ user }`, or `{ user: null }` when signed out |
 | any | `/me/*` | The signed-in user's own data (saved jobs, applications, profile). `401` without a valid session |
+| `DELETE` | `/me` | Delete the account and all its data (see [Your data](#your-data)). Body: `{ password }`, the current password. `204` and the session cookie cleared; `403` for a wrong password, `502` if the resume file couldn't be deleted (nothing is), `503` if a resume is stored but the file store isn't connected, `429` past 10 failed attempts per IP in 15 minutes |
 | `GET` | `/me/saved-jobs` | The user's saved jobs, most recently saved first: `{ data, total }`. Each is a job like `GET /jobs` returns, plus `savedAt` and `open` (`false` once the job closed or its deadline passed; it stays saved until ingestion deletes the job, 60 days after it closed) |
 | `PUT` | `/me/saved-jobs/:jobId` | Save a job. `204`, also when it is already saved; `404` if there is no such job |
 | `DELETE` | `/me/saved-jobs/:jobId` | Remove a saved job. `204`, also when it wasn't saved |
@@ -452,9 +453,36 @@ A one-time setup, all in a browser. Use a **Gmail account made just for CodeHire
 A `user` is `{ id, email, name, role, createdAt }`; `role` is `candidate` (`employer` is reserved). Emails are stored trimmed and lowercased, so they match in any case.
 
 - **Passwords** are hashed with argon2id ([`@node-rs/argon2`](https://github.com/napi-rs/node-rs/tree/main/packages/argon2)) and only the hash is stored. No response includes it, and the API never logs a request body: a malformed JSON body is answered with `400` and not logged.
-- **Sessions** are a JWT (HS256, [`jose`](https://github.com/panva/jose)) holding the user's id, valid for 7 days, in an `httpOnly`, `sameSite=lax` cookie named `codehired_session`, which is also `secure` everywhere except local development. It is signed with `JWT_SECRET`, which must be set outside development (`apps/api/.env.example` shows how to generate one). Logging out clears the cookie.
+- **Sessions** are a JWT (HS256, [`jose`](https://github.com/panva/jose)) holding the user's id and the account's creation time, valid for 7 days, in an `httpOnly`, `sameSite=lax` cookie named `codehired_session`, which is also `secure` everywhere except local development. It is signed with `JWT_SECRET`, which must be set outside development (`apps/api/.env.example` shows how to generate one). Logging out clears the cookie.
 - **Same origin:** the web app calls the API at `/api`. In development Vite's proxy forwards `/api/*` to <http://localhost:3000>; in production Vercel rewrites it to the API function ([docs/deploy.md](docs/deploy.md)). So the cookie is first-party and needs no CORS. For a web app on another origin, the API allows credentials to the origins in `CORS_ORIGINS` ([docs/deploy.md](docs/deploy.md) has the cookie caveat).
-- **Rate limits:** 10 failed logins and 10 registrations per IP every 15 minutes (`429` after that). The counts are kept in memory, per server instance. Behind a proxy, set `TRUST_PROXY` to the number of proxies (1 by default outside development) so the limit counts the client's IP.
+- **Deleted accounts:** SQLite gives a new account the highest id + 1, so the next sign-up after a deletion can get the deleted account's id. A session counts only while its creation time matches the account's, so a token left on another device never opens the new account. Tokens issued before this check (#152) carry no creation time: they count as signed out, and signing in again issues a new one.
+- **Rate limits:** 10 failed logins, 10 registrations and 10 failed account deletions per IP every 15 minutes (`429` after that). The counts are kept in memory, per server instance. Behind a proxy, set `TRUST_PROXY` to the number of proxies (1 by default outside development) so the limit counts the client's IP.
+
+### Your data
+
+What CodeHired stores about a signed-in user, and where:
+
+| What | Where |
+| --- | --- |
+| Account: email, name, password hash, sign-up date | `users` |
+| Profile: headline, location, bio, skills, what you're looking for, links | `profiles` |
+| Uploaded resume file | Private Vercel Blob store, under `resumes/<user id>/` |
+| Resume details and the text read from the file | `resumes` |
+| Answers to the agent's gap questions (tailoring) | `resume_facts` |
+| Saved jobs | `saved_jobs` |
+| Tracked applications and their notes | `applications` |
+| Job alerts (saved searches) | `saved_searches` |
+| Agent chat count per day, for its daily limit | `agent_user_chats` |
+| Agent saves waiting for your confirmation (10 minutes) | `agent_pending_actions`, by a hash of the session |
+| Agent fit-check answers (7 days) | `agent_fit_checks`, by a hash of the session, job and profile |
+
+**Deleting it:** *Account → Delete your account* asks for the password, then calls `DELETE /me`, which:
+
+1. Deletes every file under `resumes/<user id>/` in the Blob store, uploads never confirmed included. If the store fails, it stops there and deletes nothing else, so trying again later finishes the job.
+2. Deletes the user's rows in every table above, then the user, in one batch (one transaction). The agent's pending saves of the current session go too.
+3. Clears the session cookie. Sessions on other devices stop working at once: their account no longer exists.
+
+Two things outlive the deletion for a short while, because they are stored under a hash that can't be traced back to the user: pending agent saves from *other* sessions (gone within 10 minutes) and cached fit-check answers (gone within 7 days). Neither holds a name, email or file, though a fit-check answer can quote resume lines; keying them by user is #156. Error logs name a user only by id. A new table with a `user_id` column must be added to `USER_TABLES` in [`models/user.ts`](apps/api/src/models/user.ts): a test fails until it is.
 
 ## Project Structure
 

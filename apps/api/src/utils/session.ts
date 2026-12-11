@@ -10,25 +10,36 @@ function secretKey () {
   return new TextEncoder().encode(CONFIG.JWT_SECRET)
 }
 
+// The account a session belongs to: its id, and when it was created. SQLite gives a new user the
+// highest id + 1, so once an account is deleted (DELETE /me) the next sign-up can get its id: the
+// creation time tells the two apart, so a token of the deleted account never opens the new one.
+export interface SessionClaims {
+  userId: number
+  createdAt: string
+}
+
 // A session is a signed JWT whose subject is the user's id, valid for SESSION_DAYS
-export async function signSession (userId: number) {
-  return await new SignJWT()
+export async function signSession ({ id, createdAt }: { id: number, createdAt: string }) {
+  return await new SignJWT({ ca: createdAt })
     .setProtectedHeader({ alg: ALGORITHM })
-    .setSubject(String(userId))
+    .setSubject(String(id))
     .setIssuer(ISSUER)
     .setIssuedAt()
     .setExpirationTime(`${CONFIG.SESSION_DAYS}d`)
     .sign(secretKey())
 }
 
-// The user id of a valid session; null when the token is missing, expired, forged or malformed
-export async function verifySession (token: string | undefined): Promise<number | null> {
+// The account of a valid session; null when the token is missing, expired, forged or malformed.
+// Tokens signed before #152 carry no creation time and count as no session: signing in again
+// issues a new one.
+export async function verifySession (token: string | undefined): Promise<SessionClaims | null> {
   if (!token) return null
   const key = secretKey()
   try {
     const { payload } = await jwtVerify(token, key, { issuer: ISSUER, algorithms: [ALGORITHM] })
-    const id = Number(payload.sub)
-    return Number.isSafeInteger(id) && id > 0 ? id : null
+    const userId = Number(payload.sub)
+    if (!Number.isSafeInteger(userId) || userId <= 0 || typeof payload.ca !== 'string') return null
+    return { userId, createdAt: payload.ca }
   } catch {
     return null
   }

@@ -3,6 +3,7 @@ import { CONFIG } from './config.js'
 import type { RateLimitOptions } from './middlewares/auth.js'
 import { cors } from './middlewares/cors.js'
 import { errorHandler, notFound } from './middlewares/errors.js'
+import { createAccountRouter } from './routes/account.js'
 import { type AiRouterOptions, createAiRouter } from './routes/ai.js'
 import { alertsRouter } from './routes/alerts.js'
 import { createAuthRouter } from './routes/auth.js'
@@ -34,7 +35,9 @@ export function createApp ({ authRateLimit, ai, resume }: {
   app.use('/companies', companiesRouter)
   app.use('/sources', sourcesRouter)
   app.use('/auth', createAuthRouter({ rateLimit: authRateLimit }))
-  app.use('/me/resume', createResumeRouter({ storage: createResumeStorage(), ...resume }))
+  const resumeOptions = { storage: createResumeStorage(), ...resume }
+  app.use('/me/resume', createResumeRouter(resumeOptions))
+  app.use('/me', createAccountRouter({ storage: resumeOptions.storage, rateLimit: authRateLimit }))
   app.use('/me', meRouter)
   app.use('/ai', createAiRouter(ai))
   app.use('/alerts', alertsRouter)

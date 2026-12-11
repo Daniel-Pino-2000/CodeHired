@@ -9,13 +9,13 @@ import { hashPassword, verifyNothing, verifyPassword } from '../utils/password.j
 import { readSessionCookie, sessionCookieOptions, signSession } from '../utils/session.js'
 
 async function startSession (res: Response, user: User) {
-  res.cookie(CONFIG.SESSION_COOKIE, await signSession(user.id), {
+  res.cookie(CONFIG.SESSION_COOKIE, await signSession(user), {
     ...sessionCookieOptions(),
     maxAge: CONFIG.SESSION_DAYS * 24 * 60 * 60 * 1000
   })
 }
 
-const endSession = (res: Response) => res.clearCookie(CONFIG.SESSION_COOKIE, sessionCookieOptions())
+export const endSession = (res: Response) => res.clearCookie(CONFIG.SESSION_COOKIE, sessionCookieOptions())
 
 // The error never echoes the input: Zod's field errors name the problem, not the value
 function invalidBody (res: Response, error: z.ZodError) {

@@ -14,10 +14,13 @@ declare global {
   }
 }
 
-// The signed-in user, or null. A valid token for a deleted account counts as no session.
+// The signed-in user, or null. A valid token for a deleted account counts as no session, also once
+// a new account has been given the deleted one's id.
 export async function currentUser (req: Request): Promise<User | null> {
-  const id = await verifySession(readSessionCookie(req))
-  return id === null ? null : await UserModel.getById(id)
+  const session = await verifySession(readSessionCookie(req))
+  if (!session) return null
+  const user = await UserModel.getById(session.userId)
+  return user && user.createdAt === session.createdAt ? user : null
 }
 
 // For every route that needs a signed-in user (all of /me/*): 401 without a valid session
