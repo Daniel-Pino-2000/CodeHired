@@ -123,6 +123,11 @@ export interface MeResponse {
   user: User | null
 }
 
+// DELETE /me: deletes the account and all its data once the password is typed again
+export interface DeleteAccountRequest {
+  password: string
+}
+
 // GET /me/saved-jobs: a job the signed-in user saved
 export interface SavedJob extends Job {
   savedAt: string

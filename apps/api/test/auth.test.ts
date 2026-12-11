@@ -3,6 +3,7 @@ import { after, before, describe, test } from 'node:test'
 import { SignJWT } from 'jose'
 import request from 'supertest'
 import { createApp } from '../src/app.js'
+import { CONFIG } from '../src/config.js'
 import { db } from '../src/db/database.js'
 import { runMigrations } from '../src/db/migrations.js'
 import { sessionCookieOptions, signSession } from '../src/utils/session.js'
@@ -175,9 +176,27 @@ describe('GET /auth/me', () => {
     assert.deepEqual(res.body, { user: null })
   })
 
+  test('answers a null user for a token without the account\'s creation time, or another one', async () => {
+    const { body } = await register()
+    const sign = (claims: object) => new SignJWT({ ...claims })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(String(body.user.id))
+      .setIssuer('codehired')
+      .setExpirationTime('1d')
+      .sign(new TextEncoder().encode(CONFIG.JWT_SECRET))
+
+    // Signed before #152: no `ca`. Or for an older account that had the same id.
+    for (const token of [await sign({}), await sign({ ca: '2020-01-01T00:00:00Z' })]) {
+      const res = await request(app).get('/auth/me').set('Cookie', `${COOKIE}=${token}`)
+      assert.deepEqual(res.body, { user: null })
+    }
+    const res = await request(app).get('/auth/me').set('Cookie', `${COOKIE}=${await sign({ ca: body.user.createdAt })}`)
+    assert.equal(res.body.user.id, body.user.id)
+  })
+
   test('answers a null user and clears the cookie once the account is gone', async () => {
     const { body } = await register()
-    const token = await signSession(body.user.id)
+    const token = await signSession(body.user)
     await db.execute({ sql: 'DELETE FROM users WHERE id = ?', args: [body.user.id] })
 
     const res = await request(app).get('/auth/me').set('Cookie', `${COOKIE}=${token}`)
