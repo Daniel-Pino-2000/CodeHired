@@ -17,7 +17,7 @@ from codehired_agent.prompts import SYSTEM_PROMPT_VERSION
 from codehired_agent.providers.base import ChatResponse, Message, ToolCall
 from codehired_agent.providers.scripted import ScriptedProvider, answer, call, tools
 from codehired_agent.trajectory import Trajectory, TrajectoryLog
-from tests.conftest import API_URL, job_detail_json, job_json, page_json
+from tests.conftest import API_URL, job_detail_json, job_json, me_json, page_json
 
 TOKEN = "secret-session-token"
 JOB_IDS = ["job-a", "job-b", "job-c"]
@@ -181,6 +181,7 @@ async def test_save_application_returns_a_pending_action_and_writes_nothing(
     api: respx.MockRouter,
 ) -> None:
     mock_jobs_api(api)
+    api.get("/auth/me").respond(json=me_json())
     api.get("/me/applications").respond(json={"data": [], "total": 0})
     write = api.post("/me/applications")
     provider = ScriptedProvider(

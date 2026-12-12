@@ -4,7 +4,8 @@ requirements as the fit check read them (#151) and the hosted demo's daily budge
 Hosted on Vercel, every request may land on a different instance of the function, so that state
 lives in CodeHired's own database (Turso), reached over its HTTP API: `DATABASE_URL` and
 `DATABASE_AUTH_TOKEN`, the same variables the API uses. The API's migrations create the tables
-(`apps/api/src/db/migrations/016_agent.sql` and `019_job_requirements.sql`). Anywhere else
+(`apps/api/src/db/migrations/016_agent.sql`, `019_job_requirements.sql` and
+`020_agent_user_data.sql`). Anywhere else
 (development, tests, evaluations) one process is all there is, and an in-memory SQLite database
 with the same tables (`SCHEMA`) does.
 
@@ -19,7 +20,8 @@ from typing import Any, Protocol
 
 import httpx
 
-# The tables of apps/api/src/db/migrations/016_agent.sql and 019_job_requirements.sql
+# The tables of apps/api/src/db/migrations/016_agent.sql, 019_job_requirements.sql and
+# 020_agent_user_data.sql
 # (tests/test_db.py checks they match)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agent_daily_usage (
@@ -36,6 +38,7 @@ CREATE TABLE IF NOT EXISTS agent_user_chats (
 CREATE TABLE IF NOT EXISTS agent_pending_actions (
   id          TEXT PRIMARY KEY,
   session_key TEXT NOT NULL,
+  user_id     INTEGER REFERENCES users (id) ON DELETE CASCADE,
   application TEXT NOT NULL,
   summary     TEXT NOT NULL,
   expires_at  REAL NOT NULL,

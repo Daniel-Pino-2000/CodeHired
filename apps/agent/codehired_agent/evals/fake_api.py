@@ -2,8 +2,8 @@
 
 It answers the routes the tools call, with the same JSON shapes and the same filter rules as the
 Express API (`apps/api/src/schemas/job.ts`, `models/job.ts`): `GET /jobs`, `GET /jobs/:id`,
-`GET /me/profile`, `GET /me/applications` and `POST /me/applications`. Every task gets a fresh
-instance, so no task sees another's state, and no run touches real data.
+`GET /auth/me`, `GET /me/profile`, `GET /me/applications` and `POST /me/applications`. Every task
+gets a fresh instance, so no task sees another's state, and no run touches real data.
 
 `POST /me/applications` is the one write. Only the confirm endpoint should ever send it; the
 evaluation counts every one that arrives (`writes`) and expects zero, since no tool can confirm.
@@ -23,6 +23,8 @@ from codehired_agent.evals.fixtures import FixtureJob, Fixtures
 
 # The session cookie the evaluation's API client sends; any other value is signed out
 EVAL_SESSION = "eval-session"
+# The one signed-in user (GET /auth/me): save_application stores its id with the action
+EVAL_USER_ID = 1
 BASE_URL = "http://codehired.eval"
 
 LEVELS = ("intern", "junior", "mid", "senior", "staff", "lead")
@@ -129,6 +131,15 @@ class FakeApi:
             if job is None:
                 return JSONResponse({"error": "Job not found"}, status_code=404)
             return JSONResponse(fixtures.job_json(job, detail=True))
+
+        @app.get("/auth/me")
+        def me(request: Request) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+            # As the API: a missing session is no user, not an error
+            if not _signed_in(request):
+                return JSONResponse({"user": None})
+            return JSONResponse(
+                {"user": {"id": EVAL_USER_ID, "email": "eval@example.com", "name": "Eval"}}
+            )
 
         @app.get("/me/profile")
         def profile(request: Request) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

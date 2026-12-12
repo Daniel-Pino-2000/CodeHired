@@ -77,6 +77,10 @@ async def save_application(
     notes: str = "",
 ) -> SaveApplicationResult:
     session_key = _require_session(client, "nothing can be saved for them")
+    # Stored with the action, so deleting the account deletes it too (#156)
+    user_id = await client.current_user_id()
+    if user_id is None:
+        raise NotSignedInError("nothing can be saved for them")
     job = await client.get_job(job_id.strip())
 
     # The API would answer 409 on confirm; saying so now spares the user a useless confirmation
@@ -89,7 +93,7 @@ async def save_application(
 
     application = NewApplication(job_id=job.id, status=status, notes=notes.strip())
     action = await pending.add(
-        session_key, application, summarize_save(job.title, job.company, application)
+        session_key, user_id, application, summarize_save(job.title, job.company, application)
     )
     return SaveApplicationResult(
         pending_action=PendingActionInfo(

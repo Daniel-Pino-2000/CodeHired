@@ -69,13 +69,8 @@ async function tablesWithUserId () {
 const countRows = async (table: string, userId: number) =>
   Number((await db.execute({ sql: `SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`, args: [userId] })).rows[0].n)
 
-const pendingActions = async (token: string) => Number((await db.execute({
-  sql: 'SELECT COUNT(*) AS n FROM agent_pending_actions WHERE session_key = ?',
-  args: [createHash('sha256').update(token).digest('hex')]
-})).rows[0].n)
-
 // Fills every user-owned table for one user, through the API where there is a route
-async function fillEverything ({ cookie, token, userId }: Awaited<ReturnType<typeof signUp>>) {
+async function fillEverything ({ cookie, userId }: Awaited<ReturnType<typeof signUp>>) {
   const { rows: [job] } = await db.execute('SELECT id FROM jobs LIMIT 1')
   const as = (req: request.Test) => req.set('Cookie', cookie)
 
@@ -91,15 +86,15 @@ async function fillEverything ({ cookie, token, userId }: Awaited<ReturnType<typ
   // An upload that was never confirmed is in the store too
   store.files.set(`resumes/${userId}/${randomUUID()}.pdf`, makePdf(['draft']))
 
-  // The agent's rows: its chat count and a save waiting for confirmation (apps/agent writes them)
+  // The agent's rows: its chat count and a save waiting for confirmation (apps/agent writes them),
+  // made on another device: it goes with the account, not with the session that deletes it (#156)
   await db.execute({ sql: 'INSERT INTO agent_user_chats (day, user_id, chats) VALUES (?, ?, 1)', args: ['2026-12-11', userId] })
   await db.execute({
-    sql: 'INSERT INTO agent_pending_actions (id, session_key, application, summary, expires_at) VALUES (?, ?, ?, ?, ?)',
-    args: [randomUUID(), createHash('sha256').update(token).digest('hex'), '{}', 'Save Acme', Date.now() / 1000 + 600]
+    sql: 'INSERT INTO agent_pending_actions (id, session_key, user_id, application, summary, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+    args: [randomUUID(), createHash('sha256').update(randomUUID()).digest('hex'), userId, '{}', 'Save Acme', Date.now() / 1000 + 600]
   })
 
   for (const table of USER_TABLES) assert.ok(await countRows(table, userId) > 0, `${table} has rows for user ${userId}`)
-  assert.equal(await pendingActions(token), 1)
 }
 
 const filesOf = (userId: number) => [...store.files.keys()].filter((pathname) => pathname.startsWith(`resumes/${userId}/`))
@@ -127,7 +122,6 @@ describe('DELETE /me', () => {
 
     assert.deepEqual(filesOf(ana.userId), [])
     for (const table of await tablesWithUserId()) assert.equal(await countRows(table, ana.userId), 0, `${table} is empty for the deleted user`)
-    assert.equal(await pendingActions(ana.token), 0)
     const { rows } = await db.execute({ sql: 'SELECT id FROM users WHERE id = ?', args: [ana.userId] })
     assert.equal(rows.length, 0)
 
@@ -138,7 +132,6 @@ describe('DELETE /me', () => {
     // Ben keeps everything
     assert.equal(filesOf(ben.userId).length, 2)
     for (const table of USER_TABLES) assert.ok(await countRows(table, ben.userId) > 0, `${table} still has Ben's rows`)
-    assert.equal(await pendingActions(ben.token), 1)
     assert.equal((await request(app).get('/auth/me').set('Cookie', ben.cookie)).body.user.id, ben.userId)
   })
 

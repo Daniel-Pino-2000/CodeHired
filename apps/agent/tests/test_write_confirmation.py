@@ -20,7 +20,13 @@ from codehired_agent.app import create_app
 from codehired_agent.config import Settings
 from codehired_agent.mcp_server import build_server
 from codehired_agent.pending import PendingActionStore
-from tests.conftest import API_URL, application_json, applications_json, job_detail_json
+from tests.conftest import (
+    API_URL,
+    application_json,
+    applications_json,
+    job_detail_json,
+    me_json,
+)
 
 JOB_ID = "5f0c6a9e-1b2c-4d3e-8f90-123456789abc"
 TOKEN = "user-token"
@@ -51,6 +57,7 @@ def store(clock: Clock) -> PendingActionStore:
 
 @pytest.fixture
 def api_with_job(api: respx.MockRouter) -> respx.MockRouter:
+    api.get("/auth/me").respond(json=me_json())
     api.get(f"/jobs/{JOB_ID}").respond(
         json=job_detail_json(title="Backend Engineer", description=INJECTION)
     )
@@ -202,6 +209,7 @@ async def test_confirming_needs_the_same_session(
 async def test_a_duplicate_on_confirm_is_a_readable_409(
     api: respx.MockRouter, store: PendingActionStore, agent: httpx.AsyncClient
 ) -> None:
+    api.get("/auth/me").respond(json=me_json())
     api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json())
     api.get("/me/applications").respond(json=applications_json())
     # Tracked from another tab between the save and the confirm
@@ -217,6 +225,7 @@ async def test_a_duplicate_on_confirm_is_a_readable_409(
 async def test_api_down_on_confirm_is_a_502(
     api: respx.MockRouter, store: PendingActionStore, agent: httpx.AsyncClient
 ) -> None:
+    api.get("/auth/me").respond(json=me_json())
     api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json())
     api.get("/me/applications").respond(json=applications_json())
     api.post("/me/applications").mock(side_effect=httpx.ConnectError("refused"))
@@ -231,6 +240,7 @@ async def test_api_down_on_confirm_is_a_502(
 async def test_a_duplicate_save_is_a_readable_tool_result(
     api: respx.MockRouter, store: PendingActionStore
 ) -> None:
+    api.get("/auth/me").respond(json=me_json())
     api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json())
     api.get("/me/applications").respond(json=applications_json(application_json()))
 

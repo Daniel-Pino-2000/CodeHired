@@ -21,6 +21,7 @@ from tests.conftest import (
     applications_json,
     job_detail_json,
     job_json,
+    me_json,
     page_json,
 )
 
@@ -96,6 +97,7 @@ async def test_chat_answers_and_logs_the_trajectory(
 async def test_a_proposed_write_comes_back_for_the_user_to_confirm(
     make_agent: AgentFactory, api: respx.MockRouter
 ) -> None:
+    api.get("/auth/me").respond(json=me_json())
     api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json(title="Backend Engineer"))
     applications = api.get("/me/applications").respond(json=applications_json())
     write = api.post("/me/applications").respond(201, json=application_json())
