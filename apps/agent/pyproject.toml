@@ -18,6 +18,7 @@ agent-eval = "codehired_agent.evals.runner:main"
 fit-eval = "codehired_agent.evals.fit_eval:main"
 tailor-eval = "codehired_agent.evals.tailor_eval:main"
 digest-read = "codehired_agent.digest_reader:main"
+digest-eval = "codehired_agent.evals.digest_eval:main"
 
 [dependency-groups]
 dev = [
