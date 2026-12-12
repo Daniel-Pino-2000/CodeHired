@@ -8,6 +8,7 @@ import { type AiRouterOptions, createAiRouter } from './routes/ai.js'
 import { alertsRouter } from './routes/alerts.js'
 import { createAuthRouter } from './routes/auth.js'
 import { companiesRouter } from './routes/companies.js'
+import { digestRouter } from './routes/digest.js'
 import { jobsRouter } from './routes/jobs.js'
 import { meRouter } from './routes/me.js'
 import { createResumeRouter, type ResumeRouterOptions } from './routes/resume.js'
@@ -41,6 +42,7 @@ export function createApp ({ authRateLimit, ai, resume }: {
   app.use('/me', meRouter)
   app.use('/ai', createAiRouter(ai))
   app.use('/alerts', alertsRouter)
+  app.use('/digest', digestRouter)
 
   app.use(notFound)
   app.use(errorHandler)

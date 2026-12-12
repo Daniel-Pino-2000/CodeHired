@@ -122,3 +122,8 @@ export const SOURCES_PATH = '/sources'
 export const SAVED_SEARCHES_PATH = '/me/saved-searches'
 export const savedSearchPath = (id: number) => `${SAVED_SEARCHES_PATH}/${id}`
 export const unsubscribePath = (token: string) => `/alerts/unsubscribe?${new URLSearchParams({ token })}`
+
+// The daily digest (#134): today's new jobs, the email's setting, and its unsubscribe link
+export const todayPath = (days: 1 | 7) => `/me/today?days=${days}`
+export const DIGEST_SETTINGS_PATH = '/me/digest'
+export const digestUnsubscribePath = (token: string) => `/digest/unsubscribe?${new URLSearchParams({ token })}`

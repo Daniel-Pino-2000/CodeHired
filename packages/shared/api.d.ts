@@ -194,6 +194,56 @@ export interface RecommendationsResponse extends Paginated<RecommendedJob> {
   needsSkills: boolean
 }
 
+// The fit check's verdict (#132): the fit score's band, capped by quoted requirements the profile fails
+export type FitVerdict = 'strong' | 'possible' | 'stretch' | 'not_a_fit'
+
+// A requirement the agent quoted from a posting's description (#151)
+export interface QuotedRequirement {
+  // 'work_authorization', 'clearance', 'location', 'office_days', 'experience', 'required_skill'...
+  category: string
+  // "No visa sponsorship"
+  requirement: string
+  // The sentence, exactly as the description has it
+  quote: string
+}
+
+// A new job in the daily digest (#134)
+export interface DigestJob extends Job {
+  fit: JobFit
+  // Null while the agent hasn't read the posting yet
+  verdict: FitVerdict | null
+  // Why it's here, in one line
+  why: string
+  // "Looks good, but...": the quoted requirement that rules the profile out
+  ruledOutBy: QuotedRequirement | null
+  // Required, and the profile can't tell (citizenship, clearance, location): worth checking first
+  toCheck: QuotedRequirement[]
+}
+
+// GET /me/today: the new jobs first seen in (since, until] that use the profile's skills, in the
+// digest's sections. `needsSkills` is true (and every list empty) while the profile has no skills.
+export interface DigestResponse {
+  since: string
+  until: string
+  needsSkills: boolean
+  // New jobs that use the profile's skills, before any were left out
+  total: number
+  // Read by the agent, a strong or possible fit, and no quoted requirement rules the profile out
+  worthApplying: DigestJob[]
+  // A good fit score, ruled out by a quoted requirement
+  ruledOut: DigestJob[]
+  // Good fit scores whose posting the agent hasn't read yet
+  notChecked: DigestJob[]
+}
+
+// How often the digest email arrives; 'off' (the default) sends nothing
+export type DigestFrequency = 'daily' | 'weekly' | 'off'
+
+// GET and PUT /me/digest
+export interface DigestSettings {
+  frequency: DigestFrequency
+}
+
 // How often a saved search's alert email may arrive
 export type AlertFrequency = 'daily' | 'weekly'
 

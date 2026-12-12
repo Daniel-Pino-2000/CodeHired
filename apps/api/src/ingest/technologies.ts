@@ -14,6 +14,10 @@ const ENTRIES = Object.entries(dictionary as Record<string, DictionaryEntry>)
 
 export const TECHNOLOGY_SLUGS: ReadonlySet<string> = new Set(ENTRIES.map(([slug]) => slug))
 
+const LABELS = new Map(ENTRIES.map(([slug, { label }]) => [slug, label]))
+// 'postgresql' -> 'PostgreSQL', for text people read (emails)
+export const technologyLabel = (slug: string) => LABELS.get(slug) ?? slug
+
 // Word boundaries that also treat ".", "+" and "#" as part of a name: "Node.js", "C++", "C#",
 // ".NET". `\b` would find "SQL" in "PostgreSQL" and "C" in "C++".
 const TERM_START = '(?<![\\w.+#])'

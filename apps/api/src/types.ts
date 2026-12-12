@@ -1,6 +1,7 @@
 import type {
   AlertFrequency,
   ApplicationStatus,
+  DigestFrequency,
   EmploymentType,
   JobSort,
   Level,
@@ -32,6 +33,7 @@ export const JOB_SORTS = allOf<JobSort>()(['newest', 'salary_desc', 'relevance']
 export const USER_ROLES = allOf<UserRole>()(['candidate', 'employer'])
 
 export const ALERT_FREQUENCIES = allOf<AlertFrequency>()(['daily', 'weekly'])
+export const DIGEST_FREQUENCIES = allOf<DigestFrequency>()(['daily', 'weekly', 'off'])
 
 // /me/applications `status`, in the order an application moves through them
 export const APPLICATION_STATUSES = allOf<ApplicationStatus>()(['saved', 'applied', 'interviewing', 'offer', 'rejected', 'withdrawn'])

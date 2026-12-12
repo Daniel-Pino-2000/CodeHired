@@ -79,6 +79,12 @@ async function fillEverything ({ cookie, userId }: Awaited<ReturnType<typeof sig
   assert.equal((await as(request(app).put('/me/profile')).send({ headline: 'Frontend developer', skills: ['react'] })).status, 200)
   assert.equal((await as(request(app).post('/me/saved-searches')).send({ filters: { text: 'react' } })).status, 201)
   assert.equal((await as(request(app).put('/me/resume/facts/kubernetes')).send({ question: 'Have you used Kubernetes?', answer: 'Yes, at Acme' })).status, 200)
+  // The daily digest (#134): the subscription, and a digest the job made
+  assert.equal((await as(request(app).put('/me/digest')).send({ frequency: 'daily' })).status, 200)
+  await db.execute({
+    sql: "INSERT INTO digests (user_id, day, since, until, job_ids, status) VALUES (?, '2026-12-11', 'a', 'b', '[]', 'sent')",
+    args: [userId]
+  })
 
   const pathname = `resumes/${userId}/${randomUUID()}.pdf`
   store.files.set(pathname, makePdf(['Ana Smith', 'React developer']))

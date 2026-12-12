@@ -1,5 +1,5 @@
-import type { Company, Job, JobDetail, Paginated, RecommendationsResponse, SourcesResponse } from '@codehired/shared/api'
-import { companiesPath, companyPath, jobPath, jobsPath, recommendationsPath, SOURCES_PATH } from '../services/api.ts'
+import type { Company, DigestResponse, Job, JobDetail, Paginated, RecommendationsResponse, SourcesResponse } from '@codehired/shared/api'
+import { companiesPath, companyPath, jobPath, jobsPath, recommendationsPath, SOURCES_PATH, todayPath } from '../services/api.ts'
 import type { JobsQuery } from '../services/api.ts'
 import { useEffect } from 'react'
 import { signOutOn401 } from '../store/authStore.ts'
@@ -61,4 +61,15 @@ export function useSources () {
     error,
     loading
   }
+}
+
+// GET /me/today: the digest of the new jobs first seen in the last day (or week)
+export function useToday (days: 1 | 7) {
+  const { data, error, loading } = useFetch<DigestResponse>(todayPath(days))
+
+  useEffect(() => {
+    signOutOn401(error)
+  }, [error])
+
+  return { digest: data, error, loading }
 }

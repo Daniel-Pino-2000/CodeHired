@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router'
 import { AlertsList } from '../components/AlertsList.tsx'
+import { DigestSettings } from '../components/DigestSettings.tsx'
 import { DeleteAccount } from '../components/DeleteAccount.tsx'
 import { useAuthStore } from '../store/authStore.ts'
 import { formatDate } from '../utils/format.ts'
@@ -53,9 +54,18 @@ export default function AccountPage () {
         <AlertsList />
       </section>
 
+      <section id='digest' className={styles.alerts} aria-labelledby='digest-heading'>
+        <h2 id='digest-heading'>Daily digest</h2>
+        <p className={styles.hint}>
+          The new jobs that use your skills, checked against what each posting asks for: the ones worth applying to,
+          and the ones a requirement rules out. Also on <Link to='/today'>New for you</Link>.
+        </p>
+        <DigestSettings />
+      </section>
+
       <section className={styles.alerts} aria-labelledby='delete-heading'>
         <h2 id='delete-heading'>Delete your account</h2>
-        <p className={styles.hint}>Removes your account and everything you stored here: your profile, resume, saved jobs, applications and alerts.</p>
+        <p className={styles.hint}>Removes your account and everything you stored here: your profile, resume, saved jobs, applications, alerts and digests.</p>
         <DeleteAccount />
       </section>
     </section>

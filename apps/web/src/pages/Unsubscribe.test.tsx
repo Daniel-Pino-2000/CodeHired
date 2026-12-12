@@ -32,6 +32,19 @@ describe('UnsubscribePage', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
+  test('turns the digest off with the token of a digest link', async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetch)
+    renderPage('/unsubscribe?digest=digest_token-1')
+
+    expect(screen.getByRole('heading', { name: 'Job digest emails' })).toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Unsubscribe' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent("you won't get the job digest any more")
+    expect(fetch).toHaveBeenCalledWith('/api/digest/unsubscribe?token=digest_token-1', expect.objectContaining({ method: 'POST' }))
+  })
+
   test('has nothing to do without a token', () => {
     renderPage('/unsubscribe')
     expect(screen.getByText(/already removed, or the link is incomplete/)).toBeInTheDocument()

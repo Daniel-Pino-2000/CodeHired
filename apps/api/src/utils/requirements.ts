@@ -1,0 +1,138 @@
+// A posting's stored requirements against one profile, in code: the second step of the agent's fit
+// check (`judge`, `decide` and `score_verdict` in apps/agent/codehired_agent/fitcheck.py), ported
+// line by line so the daily digest (#134) can check many users against one reading of a job with
+// no model call and no request to the agent.
+//
+// The agent reads each posting once and stores what it found in `agent_job_requirements` (#151).
+// Both ports are tested against the same cases, packages/shared/fit-check-vectors.json: change the
+// rule in both places and add a case there, or CI fails.
+import { z } from 'zod'
+import { tagTechnologies } from '../ingest/technologies.js'
+import type { FitVerdict, Level, Workplace } from '../types.js'
+import type { FitCandidate } from './fit.js'
+
+export const VERDICT_LABELS: Record<FitVerdict, string> = {
+  strong: 'Strong fit',
+  possible: 'Possible fit',
+  stretch: 'Stretch',
+  not_a_fit: 'Not a fit'
+}
+// Worst first: a lower index is a worse fit
+const VERDICT_ORDER: readonly FitVerdict[] = ['not_a_fit', 'stretch', 'possible', 'strong']
+const rank = (verdict: FitVerdict) => VERDICT_ORDER.indexOf(verdict)
+
+// A required finding in one of these can rule the candidate out on its own
+export const DEAL_BREAKERS: ReadonlySet<string> = new Set(['work_authorization', 'clearance', 'location', 'office_days', 'experience'])
+
+// The most years of experience each level usually means; staff and lead have no ceiling
+const LEVEL_MAX_YEARS: Record<Level, number | null> = { intern: 2, junior: 2, mid: 5, senior: 8, staff: null, lead: null }
+// Workplaces where office days are no obstacle
+const OFFICE_OK: ReadonlySet<Workplace> = new Set(['hybrid', 'onsite'])
+// "Python or Go", "React/Vue": having one of the skills a finding names is enough
+const ALTERNATIVES = /\bor\b|\//i
+
+// The fit score's lower bound for each verdict; below the last one, not a fit
+const SCORE_BANDS: ReadonlyArray<[number, FitVerdict]> = [[75, 'strong'], [55, 'possible'], [35, 'stretch']]
+// With no score (nothing to compare), the verdict starts here
+const NO_SCORE_VERDICT: FitVerdict = 'possible'
+// The best verdict for an on-site job when the candidate wants remote, or the reverse
+const WORKPLACE_MISMATCH_CAP: FitVerdict = 'stretch'
+
+export type CandidateFit = 'meets' | 'gap' | 'unknown'
+
+// One requirement as the agent stores it (its `Requirement` model)
+export const requirementSchema = z.object({
+  category: z.string(),
+  requirement: z.string(),
+  quote: z.string(),
+  required: z.boolean(),
+  years: z.number().int().nullable().optional()
+})
+export type Requirement = z.infer<typeof requirementSchema>
+
+// The part of the agent's stored `JobRequirements` JSON the comparison reads
+export const jobRequirementsSchema = z.object({
+  job_id: z.string(),
+  requirements: z.array(requirementSchema)
+})
+export type JobRequirements = z.infer<typeof jobRequirementsSchema>
+
+export interface Finding extends Requirement {
+  candidate: CandidateFit
+  // Required, and of a kind that can rule the candidate out on its own
+  dealBreaker: boolean
+}
+
+// How the candidate compares with one requirement, from their skills, levels and workplaces only:
+// 'unknown' wherever those can't tell
+export function judge (requirement: Requirement, candidate: FitCandidate): CandidateFit {
+  const { category } = requirement
+  if (category === 'office_days') {
+    if (candidate.workplaces.length === 0) return 'unknown'
+    return candidate.workplaces.some((workplace) => OFFICE_OK.has(workplace)) ? 'meets' : 'gap'
+  }
+  if (category === 'experience') {
+    // A degree, or nothing to compare with
+    if (requirement.years == null || candidate.levels.length === 0) return 'unknown'
+    const ceilings = candidate.levels.map((level) => LEVEL_MAX_YEARS[level])
+    if (ceilings.some((ceiling) => ceiling === null)) return 'meets'
+    return requirement.years <= Math.max(...(ceilings as number[])) ? 'meets' : 'gap'
+  }
+  if (category === 'required_skill' || category === 'nice_to_have_skill') {
+    const text = `${requirement.requirement} ${requirement.quote}`
+    const named = new Set(tagTechnologies(text))
+    // "Strong communication", "distributed systems": the profile's skills can't tell
+    if (named.size === 0) return 'unknown'
+    const have = [...named].filter((slug) => candidate.skills.includes(slug))
+    if (have.length === named.size || (have.length > 0 && ALTERNATIVES.test(text))) return 'meets'
+    return 'gap'
+  }
+  // Citizenship, clearance, location, salary, anything else: the profile can't know
+  return 'unknown'
+}
+
+export function findingsFor (requirements: readonly Requirement[], candidate: FitCandidate): Finding[] {
+  return requirements.map((requirement) => ({
+    ...requirement,
+    candidate: judge(requirement, candidate),
+    dealBreaker: requirement.required && DEAL_BREAKERS.has(requirement.category)
+  }))
+}
+
+export function scoreVerdict (score: number | null): FitVerdict {
+  if (score === null) return NO_SCORE_VERDICT
+  for (const [bound, verdict] of SCORE_BANDS) {
+    if (score >= bound) return verdict
+  }
+  return 'not_a_fit'
+}
+
+// The score's band, capped by a remote job against an on-site wish (or the reverse) and by the
+// quoted requirements the candidate fails. `cappedBy` is the finding that set the final verdict.
+export function decide (score: number | null, findings: readonly Finding[], workplaceMismatch: string | null = null) {
+  let verdict = scoreVerdict(score)
+  const reasons = score === null
+    ? [`No fit score (nothing to compare), so it starts at ${VERDICT_LABELS[verdict]}.`]
+    : [`Fit score ${score}/100: ${VERDICT_LABELS[verdict]}.`]
+  let cappedBy: Finding | null = null
+
+  // The score gives the workplace a tenth of its weight, but on-site against remote decides alone
+  // whether someone can take the job
+  if (workplaceMismatch && rank(verdict) > rank(WORKPLACE_MISMATCH_CAP)) {
+    verdict = WORKPLACE_MISMATCH_CAP
+    reasons.push(`${VERDICT_LABELS[verdict]}: ${workplaceMismatch}`)
+  }
+
+  for (const finding of findings) {
+    if (finding.candidate !== 'gap' || !finding.required) continue
+    let cap: FitVerdict | null = null
+    if (finding.dealBreaker) cap = 'not_a_fit'
+    else if (finding.category === 'required_skill') cap = 'stretch'
+    if (cap !== null && rank(cap) < rank(verdict)) {
+      verdict = cap
+      cappedBy = finding
+      reasons.push(`${VERDICT_LABELS[cap]}: the posting requires ${finding.requirement}.`)
+    }
+  }
+  return { verdict, reasons, cappedBy }
+}

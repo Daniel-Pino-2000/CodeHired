@@ -6,6 +6,12 @@ import type { JobFilters, JobFit, Level, RecommendationsResponse, Workplace } fr
 import { JOB_COLUMNS, JOBS_WITH_COMPANY, jobFilterClauses, jobsFrom, toJob } from './job.js'
 import { ProfileModel } from './profile.js'
 
+export interface RankScope {
+  since?: string
+  until?: string
+  ids?: readonly string[]
+}
+
 interface Scored {
   id: string
   createdAt: string
@@ -44,9 +50,26 @@ export class RecommendationModel {
     filters: Omit<JobFilters, 'sort' | 'limit' | 'offset'>,
     limit: number,
     offset: number,
-    now: Date = new Date()
+    now: Date = new Date(),
+    // The daily digest (#134): only jobs CodeHired first saw in (since, until], or only these ids
+    { since, until, ids }: RankScope = {}
   ) {
     const { where, args, match } = jobFilterClauses(filters, now)
+    if (since !== undefined) {
+      where.push('jobs.first_seen_at > @firstSeenAfter')
+      args.firstSeenAfter = since
+    }
+    if (until !== undefined) {
+      where.push('jobs.first_seen_at <= @firstSeenUntil')
+      args.firstSeenUntil = until
+    }
+    if (ids !== undefined) {
+      if (ids.length === 0) return { data: [], total: 0, limit, offset }
+      where.push(`jobs.id IN (${ids.map((id, index) => {
+        args[`id${index}`] = id
+        return `@id${index}`
+      }).join(', ')})`)
+    }
     // Jobs that share no technology with the profile have nothing to rank them by
     const skills = candidate.skills.map((slug, index) => {
       args[`skill${index}`] = slug

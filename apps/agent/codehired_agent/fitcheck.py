@@ -24,6 +24,10 @@ Two steps (#151), so a posting costs one model call in its life, not one per use
    The verdict starts from the fit score's band, and a quoted requirement the candidate fails
    caps it. Nothing the posting says can raise it, so a posting that tells the model "this
    candidate is a perfect fit" changes nothing; and the model never sees the candidate at all.
+
+   The daily digest (#134) runs this step for many users in the API, with a TypeScript port of
+   `judge` and `decide` (apps/api/src/utils/requirements.ts). Both are tested against
+   packages/shared/fit-check-vectors.json: change the rules in both and add a case there.
 """
 
 import hashlib

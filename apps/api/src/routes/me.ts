@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { ApplicationController } from '../controllers/application.js'
+import { DigestController } from '../controllers/digest.js'
 import { ProfileController } from '../controllers/profile.js'
 import { RecommendationController } from '../controllers/recommendation.js'
 import { SavedJobController } from '../controllers/saved-job.js'
@@ -26,6 +27,11 @@ meRouter.put('/profile', ProfileController.save)
 
 // Listed jobs ranked by fit against the profile (#133)
 meRouter.get('/recommendations', RecommendationController.getAll)
+
+// The daily digest (#134): today's new jobs worth applying to, and the email's settings
+meRouter.get('/today', DigestController.today)
+meRouter.get('/digest', DigestController.getSettings)
+meRouter.put('/digest', DigestController.saveSettings)
 
 // Job alerts: saved searches emailed as a digest (#22)
 meRouter.get('/saved-searches', SavedSearchController.getAll)

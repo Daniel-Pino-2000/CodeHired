@@ -65,6 +65,7 @@ export function UserMenu ({ user }: { user: User }) {
             <span>{user.email}</span>
           </p>
           <Link to='/profile' className={styles.item} onClick={() => setOpen(false)}>Profile</Link>
+          <Link to='/today' className={styles.item} onClick={() => setOpen(false)}>New for you today</Link>
           <Link to='/recommendations' className={styles.item} onClick={() => setOpen(false)}>Recommended for you</Link>
           {AGENT_URL !== null && <Link to='/assistant' className={styles.item} onClick={() => setOpen(false)}>Job search assistant</Link>}
           <Link to='/saved' className={styles.item} onClick={() => setOpen(false)}>Saved jobs</Link>

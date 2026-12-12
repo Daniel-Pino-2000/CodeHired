@@ -1,0 +1,452 @@
+[
+  {
+    "name": "no requirements keeps the score's band",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "remote"
+      ]
+    },
+    "score": 82,
+    "workplaceMismatch": null,
+    "requirements": [],
+    "expected": {
+      "candidate": [],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 82/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "no score starts at possible",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": null,
+    "workplaceMismatch": null,
+    "requirements": [],
+    "expected": {
+      "candidate": [],
+      "verdict": "possible",
+      "reasons": [
+        "No fit score (nothing to compare), so it starts at Possible fit."
+      ]
+    }
+  },
+  {
+    "name": "a score of 54 is a stretch",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 54,
+    "workplaceMismatch": null,
+    "requirements": [],
+    "expected": {
+      "candidate": [],
+      "verdict": "stretch",
+      "reasons": [
+        "Fit score 54/100: Stretch."
+      ]
+    }
+  },
+  {
+    "name": "below every band is not a fit",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 34,
+    "workplaceMismatch": null,
+    "requirements": [],
+    "expected": {
+      "candidate": [],
+      "verdict": "not_a_fit",
+      "reasons": [
+        "Fit score 34/100: Not a fit."
+      ]
+    }
+  },
+  {
+    "name": "unknowable deal-breakers don't change the verdict",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "remote"
+      ]
+    },
+    "score": 90,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "clearance",
+        "requirement": "Active secret clearance",
+        "quote": "Candidates must hold an active Secret clearance.",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "work_authorization",
+        "requirement": "No visa sponsorship",
+        "quote": "We are unable to sponsor visas for this role.",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "location",
+        "requirement": "Lives in Texas",
+        "quote": "You must live within commuting distance of Austin, TX.",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "salary",
+        "requirement": "Pays 120-150k",
+        "quote": "The salary range is $120,000 to $150,000.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown",
+        "unknown",
+        "unknown",
+        "unknown"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 90/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "office days rule out a remote-only candidate",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "remote"
+      ]
+    },
+    "score": 88,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "office_days",
+        "requirement": "Three office days a week",
+        "quote": "You will work from our Denver office three days a week.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "reasons": [
+        "Fit score 88/100: Strong fit.",
+        "Not a fit: the posting requires Three office days a week."
+      ]
+    }
+  },
+  {
+    "name": "office days are fine for someone open to hybrid",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "remote",
+        "hybrid"
+      ]
+    },
+    "score": 88,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "office_days",
+        "requirement": "Three office days a week",
+        "quote": "You will work from our Denver office three days a week.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 88/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "too many years for the most senior wanted level",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior",
+        "mid"
+      ],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "7+ years of backend work",
+        "quote": "You have 7+ years of experience building backend services.",
+        "required": true,
+        "years": 7
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Not a fit: the posting requires 7+ years of backend work."
+      ]
+    }
+  },
+  {
+    "name": "years within the wanted level, and no ceiling for staff",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "staff"
+      ],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "12+ years",
+        "quote": "At least 12 years of professional software experience.",
+        "required": true,
+        "years": 12
+      },
+      {
+        "category": "experience",
+        "requirement": "A CS degree",
+        "quote": "A degree in Computer Science or a related field.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "unknown"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "a missing required skill caps at stretch; nice-to-haves don't",
+    "candidate": {
+      "skills": [
+        "python",
+        "django"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 78,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "Kubernetes in production",
+        "quote": "Hands-on experience running Kubernetes in production.",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Terraform",
+        "quote": "Bonus points for Terraform experience.",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Python and Django",
+        "quote": "Deep knowledge of Python and Django.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap",
+        "gap",
+        "meets"
+      ],
+      "verdict": "stretch",
+      "reasons": [
+        "Fit score 78/100: Strong fit.",
+        "Stretch: the posting requires Kubernetes in production."
+      ]
+    }
+  },
+  {
+    "name": "one of the alternatives is enough",
+    "candidate": {
+      "skills": [
+        "vue"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 70,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "React or Vue",
+        "quote": "Strong experience with React or Vue.",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Communication",
+        "quote": "Excellent written communication skills.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "unknown"
+      ],
+      "verdict": "possible",
+      "reasons": [
+        "Fit score 70/100: Possible fit."
+      ]
+    }
+  },
+  {
+    "name": "a workplace mismatch caps at stretch, then a deal-breaker at not a fit",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "mid"
+      ],
+      "workplaces": [
+        "remote"
+      ]
+    },
+    "score": 76,
+    "workplaceMismatch": "the job is onsite, you want remote.",
+    "requirements": [
+      {
+        "category": "office_days",
+        "requirement": "Five office days",
+        "quote": "This is a fully on-site role in our London office.",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "experience",
+        "requirement": "10+ years",
+        "quote": "You bring 10+ years of engineering experience.",
+        "required": true,
+        "years": 10
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap",
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "reasons": [
+        "Fit score 76/100: Strong fit.",
+        "Stretch: the job is onsite, you want remote.",
+        "Not a fit: the posting requires Five office days."
+      ]
+    }
+  },
+  {
+    "name": "a gap that is not required changes nothing",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "remote"
+      ]
+    },
+    "score": 76,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "5 years preferred",
+        "quote": "Ideally 5 years of experience with web APIs.",
+        "required": false,
+        "years": 5
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 76/100: Strong fit."
+      ]
+    }
+  }
+]

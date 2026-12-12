@@ -26,6 +26,7 @@ const SavedPage = lazy(() => import('./pages/Saved.tsx'))
 const ApplicationsPage = lazy(() => import('./pages/Applications.tsx'))
 const ProfilePage = lazy(() => import('./pages/Profile.tsx'))
 const RecommendationsPage = lazy(() => import('./pages/Recommendations.tsx'))
+const TodayPage = lazy(() => import('./pages/Today.tsx'))
 const AssistantPage = lazy(() => import('./pages/Assistant.tsx'))
 const NotFoundPage = lazy(() => import('./pages/NotFound.tsx'))
 
@@ -109,6 +110,7 @@ export default function App () {
           <Route path='applications' element={<ApplicationsPage />} />
           <Route path='profile' element={<ProfilePage />} />
           <Route path='recommendations' element={<RecommendationsPage />} />
+          <Route path='today' element={<TodayPage />} />
           {/* Only where the agent service runs: in development and on Vercel (#127) */}
           {AGENT_URL !== null && <Route path='assistant' element={<AssistantPage />} />}
         </Route>
