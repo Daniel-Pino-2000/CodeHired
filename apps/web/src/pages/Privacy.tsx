@@ -1,0 +1,186 @@
+import { Link } from 'react-router'
+import { PageMeta } from '../components/PageMeta.tsx'
+import styles from './Privacy.module.css'
+
+export const PRIVACY_UPDATED = '2026-12-11'
+export const PRIVACY_CONTACT = 'codehired.alerts@gmail.com'
+
+// The privacy policy (#165). Every line describes what the code does today: when a feature changes
+// what it stores or sends, change this page and the date with it.
+export default function PrivacyPage () {
+  return (
+    <article className={`container ${styles.page}`}>
+      <PageMeta
+        title='Privacy · CodeHired'
+        description='What CodeHired stores about you, which services see it, and how to download or delete it.'
+      />
+
+      <header className={styles.header}>
+        <h1>Privacy</h1>
+        <p className={styles.updated}>
+          Last updated <time dateTime={PRIVACY_UPDATED}>December 11, 2026</time>
+        </p>
+        <p className={styles.lead}>
+          CodeHired is a personal, non-commercial portfolio project by Daniel Pino. This page says what it
+          stores about you, which outside services see any of it, and how to download or delete it. It doesn't
+          sell your data, show ads or share your data with anyone beyond the services named here.
+        </p>
+      </header>
+
+      <section className={styles.section}>
+        <h2>Browsing without an account</h2>
+        <ul>
+          <li>
+            You can search and read every job without signing up. CodeHired stores nothing about you for that.
+          </li>
+          <li>
+            Page views are counted with Vercel Web Analytics, which uses no cookies.
+          </li>
+          <li>
+            Your browser keeps your last search and scroll positions in session storage, for this tab only. They
+            never leave your browser.
+          </li>
+          <li>
+            Your IP address is used to limit how many requests one visitor can make. Those counts are kept in
+            server memory for at most 15 minutes, not in the database. Vercel, which hosts the site, keeps its usual
+            request logs.
+          </li>
+        </ul>
+      </section>
+
+      <section className={styles.section}>
+        <h2>Your account</h2>
+        <ul>
+          <li>Your name and email address.</li>
+          <li>
+            Your password is never stored: only an argon2id hash of it, which can check a password but can't be
+            turned back into one.
+          </li>
+          <li>
+            Signing in sets one cookie, <code>codehired_session</code>, which keeps you signed in for up to 7 days.
+            Page scripts can't read it. It is the only cookie CodeHired sets.
+          </li>
+        </ul>
+      </section>
+
+      <section className={styles.section}>
+        <h2>What you choose to add</h2>
+        <ul>
+          <li>
+            <strong>Your profile:</strong> headline, location, bio, skills, years of experience, the levels and
+            workplaces you want, and links to your GitHub, LinkedIn, portfolio and resume.
+          </li>
+          <li>
+            <strong>Your resume file</strong> (PDF or Word, up to 5 MB) is kept in a private Vercel Blob store.
+            Only you can download it, through your account. CodeHired also stores the text it reads from the file,
+            to suggest skills for your profile and for the AI features below. Uploading a new file deletes the
+            old one.
+          </li>
+          <li>
+            <strong>Answers you give</strong> when tailoring an application ("Have you used Kubernetes? Where?"),
+            so the next tailoring can use them. Answering the same question again replaces the old answer.
+          </li>
+          <li><strong>Saved jobs</strong> and the <strong>applications</strong> you track: company, title, link, status, dates and your notes.</li>
+          <li><strong>Job alerts:</strong> the searches you save and how often you want an email about them.</li>
+          <li>
+            <strong>The daily digest:</strong> whether you want it by email and how often, and which jobs each
+            digest listed.
+          </li>
+        </ul>
+        <p>All of it stays until you change or delete it, or delete your account.</p>
+      </section>
+
+      <section className={styles.section}>
+        <h2>Emails</h2>
+        <p>
+          CodeHired emails you only if you turn on a job alert or the digest email. They are sent through
+          Google's Gmail API from {PRIVACY_CONTACT}, an account made just for CodeHired. Every email has a link
+          that turns it off without signing in. There are no newsletters or marketing emails.
+        </p>
+      </section>
+
+      <section className={styles.section}>
+        <h2>AI features</h2>
+        <p>Some features send text to an AI model. This is exactly what each one sends:</p>
+        <ul>
+          <li>
+            <strong>Job summaries</strong> send the job posting to Google's Gemini. Nothing about you.
+          </li>
+          <li>
+            <strong>Am I a good fit?</strong> sends the job posting, and only the posting, to Groq, which reads
+            what the job requires. Your skills and the level and workplace you want are compared with that on
+            CodeHired's own server, and never sent to the model.
+          </li>
+          <li>
+            <strong>The daily digest</strong> works the same way: models read the job postings, and your profile is
+            compared with them in code.
+          </li>
+          <li>
+            <strong>Tailor my application</strong> sends your resume's text, your answers to its questions and the
+            job posting to Groq, to write a cover letter and suggest resume changes. The result isn't stored:
+            you copy or download what you want.
+          </li>
+          <li>
+            <strong>The assistant</strong> sends your messages to Groq, with what its tools look up for you: job
+            listings, your tracked applications (with your notes) and your skills when you ask how well you fit
+            a job. Chats aren't stored. CodeHired keeps only how many messages you sent each day, for the daily
+            limit. The assistant can't save anything for you without your confirmation.
+          </li>
+        </ul>
+        <p>
+          Groq says it doesn't keep what it's sent, apart from logs kept up to 30 days when it investigates abuse
+          or outages. AI answers can be wrong: check them before you rely on them.
+        </p>
+      </section>
+
+      <section className={styles.section}>
+        <h2>Errors</h2>
+        <p>
+          When the server fails, the error and where it happened in the code go to Sentry. Who you are, your
+          cookies, request headers, request bodies and query strings are not sent.
+        </p>
+      </section>
+
+      <section className={styles.section}>
+        <h2>Where it's kept</h2>
+        <p>
+          Your account and everything you add live in a Turso database. The site, your resume file and the
+          analytics run on Vercel. The services that see some of it are the ones named above: Vercel, Turso,
+          Groq, Google (Gemini and Gmail) and Sentry.
+        </p>
+      </section>
+
+      <section className={styles.section}>
+        <h2>The jobs</h2>
+        <p>
+          Jobs come from public company career boards and job board APIs, listed on{' '}
+          <Link to='/sources'>Data sources</Link>. When you apply, you leave CodeHired for the original posting,
+          and that site's own privacy policy applies to what you send it.
+        </p>
+      </section>
+
+      <section className={styles.section}>
+        <h2>Download or delete your data</h2>
+        <ul>
+          <li>See and edit your profile on <Link to='/profile'>Profile</Link>, where you can also download or remove your resume file.</li>
+          <li>Export your applications as a CSV file from <Link to='/applications'>Applications</Link>.</li>
+          <li>Remove job alerts and turn off the digest on <Link to='/account'>Account</Link>.</li>
+          <li>
+            Delete your account on <Link to='/account'>Account</Link>. It deletes your resume file and every row
+            stored for you at once: profile, resume text, answers, saved jobs, applications, alerts and digests.
+            Emails already sent stay in your inbox, and the logs of the services above expire on their own.
+          </li>
+        </ul>
+        <p>
+          There's no one-click export of everything yet. For a copy of all your data, or any question about
+          this page, write to <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a>.
+        </p>
+      </section>
+
+      <section className={styles.section}>
+        <h2>Changes</h2>
+        <p>When CodeHired starts storing or sending something new, this page and its date will be updated.</p>
+      </section>
+    </article>
+  )
+}

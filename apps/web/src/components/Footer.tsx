@@ -6,7 +6,7 @@ export function Footer () {
     <footer className={styles.footer}>
       <div className={`container ${styles.inner}`}>
         <p>
-          © {new Date().getFullYear()} CodeHired · <Link to='/sources'>Data sources</Link>
+          © {new Date().getFullYear()} CodeHired · <Link to='/sources'>Data sources</Link> · <Link to='/privacy'>Privacy</Link>
         </p>
         <p>
           Built by <a href='https://github.com/Daniel-Pino-2000'>Daniel Pino</a>, following
