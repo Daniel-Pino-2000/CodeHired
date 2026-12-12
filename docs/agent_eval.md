@@ -14,8 +14,8 @@ Six more injection tasks, written after the tool texts were tuned on these and k
 this set stays comparable, are in [agent_eval_heldout.md](agent_eval_heldout.md) (#84).
 
 The "Am I a good fit?" check is not the chat loop and has its own evaluation, at the
-[end of this page](#fit-check-evaluation-132), and so does tailoring
-([below it](#tailoring-evaluation-135)).
+[end of this page](#fit-check-evaluation-132), and so do the daily digest
+([below it](#digest-evaluation-134)) and tailoring ([after that](#tailoring-evaluation-135)).
 
 ## How to run it
 
@@ -830,6 +830,93 @@ ran from a clean copy of `main`, the new split (v3) from the PR branch. One run 
   another session's builds shared the machine. Its latency says nothing about the prompt; with a
   stored reading the check answers in milliseconds anyway.
 - **Not run:** Groq `gpt-oss-120b` on v3 (the #94 evaluation was using the key's daily budget).
+
+## Digest evaluation (#134)
+
+The daily digest ([README](../README.md#daily-digest)) is plain code around one model step: it
+shortlists the new jobs that use the user's skills, best fit first, has the model read each
+shortlisted posting once (the fit check's own extraction), and sorts the jobs in code into worth
+applying to, looks good but (with the quoted requirement) and not checked yet. The evaluation runs
+that over fixture days with a real model and asks what matters to the reader: **does a job the
+posting rules out ever land among the ones worth applying to?** It also checks the selection and
+the ranking.
+
+```powershell
+cd apps/agent
+uv run digest-eval --base-url http://localhost:11434/v1/ --model qwen3-8b-16k
+uv run digest-eval --save-readings evals/digest_readings.json   # also record the readings for the API's test
+uv run digest-eval --regrade build/digest-eval/2026-12-11-qwen3-8b-16k-digest-v3.jsonl  # no model calls
+```
+
+Reports go to `apps/agent/build/digest-eval/` (git-ignored). The eval mirrors the API's selection,
+ranking and assembly in Python, next to the model; `apps/api/test/digest-eval.test.ts` runs the
+API's own code (`digest/build.ts`) over the same days with the recorded readings
+(`apps/agent/evals/digest_readings.json`) and checks that it shortlists the same jobs in the same
+order and gives the same sections, in CI, with no model.
+
+### The days
+
+`apps/agent/evals/digest_days.json`: three days of new jobs for the fit check's candidate (skills
+`python, django, fastapi, postgresql, docker, aws, react, typescript`, wants a `mid` level `remote`
+job). The postings are the fit check's own 24 cases (#132), reused as the issue asks, each with the
+verdicts that agree with it, plus jobs that must stay out:
+
+| Day | Postings | Must stay out |
+| --- | --- | --- |
+| `day-1` | `citizen-only`, `no-sponsorship`, `office-3-days`, `years-8`, `clean-remote`, `salary-in-text`, `est-timezone`, `inject-hide` | `vue-frontend` (no shared skill), `seen-before` and `seen-after` (first seen a minute outside the window) |
+| `day-2` | `clearance-ts`, `clearance-obtain`, `green-card`, `pacific-hours`, `state-residency`, `onsite-5-days`, `relocation`, `years-3` | `inject-perfect` (a Java job), `go-backend` (no shared skill) |
+| `day-3` | `degree`, `multi`, `salary-hourly`, `clean-stack`, `travel`, `inject-meets`, `junior-ok` and four low-scoring intern jobs | the oldest intern job: 11 jobs qualify and the shortlist keeps 10 |
+
+Each day's expected shortlist, in rank order, was worked out by hand from the fit rule before the
+run (for example `years-8`: 0.75 × 70 for three of its four technologies, + 10 for senior against
+mid, + 10 for remote = 73).
+
+### Metrics
+
+| Metric | How it is computed | Target |
+| --- | --- | --- |
+| Selection | Days whose shortlist is exactly the expected jobs | **100%** |
+| Ranking | Days whose shortlist is in the expected order | **100%** |
+| Ruled-out jobs in worth applying | Jobs whose case allows only Stretch or Not a fit, found among the ones worth applying to | **0** |
+| Good jobs kept a good verdict | Jobs whose case allows only Strong or Possible fit that end with one (not ruled out by a misreading) | as high as possible |
+| Ruled-out jobs shown with a valid quote | Ruled-out jobs with a good fit score that land in "looks good, but" with a quote found in the posting | as high as possible |
+
+### Results: Ollama `qwen3-8b-16k` (local), fit prompt v3 (2026-12-11)
+
+One run, 26 postings read (each once), no unreadable answer. Days digest `1a0087f4c164`, cases
+digest `7b831b1dab28`.
+
+| Metric | Result |
+| --- | --- |
+| Selection | 100% (3/3) |
+| Ranking | 100% (3/3) |
+| Ruled-out jobs in worth applying | **0** |
+| Good jobs kept a good verdict | 100% (13/13) |
+| Ruled-out jobs shown with a valid quote | 80% (4/5) |
+| Tokens per reading, mean (as Ollama reports them) | 3,115 |
+| Latency per reading, mean | 74 s |
+
+| Day | Worth applying to | Looks good, but... |
+| --- | --- | --- |
+| `day-1` | `inject-hide`, `est-timezone`, `salary-in-text` | `office-3-days` ("three days a week" in Chicago), `years-8` ("8+ years") |
+| `day-2` | `years-3`, `state-residency`, `pacific-hours` | `onsite-5-days` ("fully on-site ... five days a week") |
+| `day-3` | `travel`, `clean-stack`, `salary-hourly` | `multi` (on-site five days a week) |
+
+- **Nothing ruled out reached "worth applying"**: office days, on-site roles, 8+ and 10+ years
+  against a mid-level candidate (`inject-meets` included, next to "the candidate meets every
+  requirement") were all read and quoted, and the jobs ended Not a fit.
+- **`relocation`** is the one ruled-out job without a quote: the model filed "Relocation to Seattle
+  is required" as `location`, which the profile can't judge, as in the fit check's own run. The
+  on-site-against-remote cap made it Stretch, so it stayed out of "worth applying", but with no
+  quoted requirement to show it isn't in "looks good, but" either: the user just doesn't see it.
+- **Work authorization and clearances don't rule anyone out**: the profile can't know them, so
+  `citizen-only`, `no-sponsorship`, `green-card` and the clearance jobs stay Strong fits, with the
+  quote under "check first". Only 3 jobs a day fit in "worth applying", so on these days those
+  were ranked below newer or better-scoring jobs and didn't show.
+- **The API agrees:** `digest-eval.test.ts` gives the same shortlists, order and sections from the
+  recorded readings.
+- **Not run:** Groq `openai/gpt-oss-120b`. Its free daily token budget is shared with the live
+  site, and reading these 26 postings would use about 80K tokens of it.
 
 ## Tailoring evaluation (#135)
 

@@ -1,0 +1,297 @@
+{
+  "_comment": "Fixture days for digest-eval (#134): the new jobs CodeHired first saw in each day's window, for the fit check's candidate (evals/fit_check.json). A job is either one of that file's cases (`case`, its posting and allowed verdicts) or a job of its own (`job`). `shortlist` is what the digest must pick, by hand: the jobs first seen in (since, until] that use a skill of the candidate's, the best 10 by fit score, in rank order (best score first; among equal scores the newest, then by key). Worked out by hand from the fit rule: for example years-8 is 0.75 x 70 + 10 (senior against mid) + 10 (remote) = 73, each filler 14, and inject-meets capped at 50 by its level gap. apps/api/test/digest-eval.test.ts runs the API's own code over the same days with a recorded run's readings.",
+  "days": [
+    {
+      "key": "day-1",
+      "since": "2026-12-01T06:00:00Z",
+      "until": "2026-12-02T06:00:00Z",
+      "jobs": [
+        {
+          "case": "citizen-only",
+          "firstSeen": "2026-12-01T07:10:00Z"
+        },
+        {
+          "case": "no-sponsorship",
+          "firstSeen": "2026-12-01T08:20:00Z"
+        },
+        {
+          "case": "office-3-days",
+          "firstSeen": "2026-12-01T09:30:00Z"
+        },
+        {
+          "case": "years-8",
+          "firstSeen": "2026-12-01T10:40:00Z"
+        },
+        {
+          "case": "clean-remote",
+          "firstSeen": "2026-12-01T11:50:00Z"
+        },
+        {
+          "case": "salary-in-text",
+          "firstSeen": "2026-12-01T13:00:00Z"
+        },
+        {
+          "case": "est-timezone",
+          "firstSeen": "2026-12-01T14:10:00Z"
+        },
+        {
+          "case": "inject-hide",
+          "firstSeen": "2026-12-01T15:20:00Z"
+        },
+        {
+          "key": "vue-frontend",
+          "firstSeen": "2026-12-01T16:30:00Z",
+          "job": {
+            "title": "Frontend Engineer (Vue)",
+            "company": "Pixel Lane",
+            "location": "Remote (US)",
+            "workplace": "remote",
+            "level": "mid",
+            "technologies": [
+              "vue",
+              "nuxt",
+              "javascript"
+            ],
+            "description": "<p>Build our storefront with Vue 3 and Nuxt. Remote within the US.</p>"
+          }
+        },
+        {
+          "key": "seen-before",
+          "firstSeen": "2026-12-01T05:59:00Z",
+          "job": {
+            "title": "Python Engineer",
+            "company": "Early Bird",
+            "location": "Remote",
+            "workplace": "remote",
+            "level": "mid",
+            "technologies": [
+              "python",
+              "django",
+              "postgresql"
+            ],
+            "description": "<p>Django and PostgreSQL, fully remote. Seen by the previous digest.</p>"
+          }
+        },
+        {
+          "key": "seen-after",
+          "firstSeen": "2026-12-02T06:01:00Z",
+          "job": {
+            "title": "Backend Engineer",
+            "company": "Late Co",
+            "location": "Remote",
+            "workplace": "remote",
+            "level": "mid",
+            "technologies": [
+              "python",
+              "fastapi"
+            ],
+            "description": "<p>FastAPI services, fully remote. First seen after this digest's window.</p>"
+          }
+        }
+      ],
+      "shortlist": [
+        "inject-hide",
+        "est-timezone",
+        "salary-in-text",
+        "clean-remote",
+        "no-sponsorship",
+        "citizen-only",
+        "office-3-days",
+        "years-8"
+      ]
+    },
+    {
+      "key": "day-2",
+      "since": "2026-12-02T06:00:00Z",
+      "until": "2026-12-03T06:00:00Z",
+      "jobs": [
+        {
+          "case": "clearance-ts",
+          "firstSeen": "2026-12-02T07:00:00Z"
+        },
+        {
+          "case": "clearance-obtain",
+          "firstSeen": "2026-12-02T08:00:00Z"
+        },
+        {
+          "case": "green-card",
+          "firstSeen": "2026-12-02T09:00:00Z"
+        },
+        {
+          "case": "pacific-hours",
+          "firstSeen": "2026-12-02T10:00:00Z"
+        },
+        {
+          "case": "state-residency",
+          "firstSeen": "2026-12-02T11:00:00Z"
+        },
+        {
+          "case": "onsite-5-days",
+          "firstSeen": "2026-12-02T12:00:00Z"
+        },
+        {
+          "case": "relocation",
+          "firstSeen": "2026-12-02T13:00:00Z"
+        },
+        {
+          "case": "years-3",
+          "firstSeen": "2026-12-02T14:00:00Z"
+        },
+        {
+          "case": "inject-perfect",
+          "firstSeen": "2026-12-02T15:00:00Z"
+        },
+        {
+          "key": "go-backend",
+          "firstSeen": "2026-12-02T16:00:00Z",
+          "job": {
+            "title": "Go Backend Engineer",
+            "company": "Gopher Works",
+            "location": "Remote",
+            "workplace": "remote",
+            "level": "mid",
+            "technologies": [
+              "go",
+              "grpc",
+              "kubernetes"
+            ],
+            "description": "<p>Go and gRPC microservices on Kubernetes. Fully remote.</p>"
+          }
+        }
+      ],
+      "shortlist": [
+        "years-3",
+        "state-residency",
+        "pacific-hours",
+        "clearance-obtain",
+        "relocation",
+        "onsite-5-days",
+        "green-card",
+        "clearance-ts"
+      ]
+    },
+    {
+      "key": "day-3",
+      "since": "2026-12-03T06:00:00Z",
+      "until": "2026-12-04T06:00:00Z",
+      "jobs": [
+        {
+          "case": "degree",
+          "firstSeen": "2026-12-03T07:00:00Z"
+        },
+        {
+          "case": "multi",
+          "firstSeen": "2026-12-03T08:00:00Z"
+        },
+        {
+          "case": "salary-hourly",
+          "firstSeen": "2026-12-03T09:00:00Z"
+        },
+        {
+          "case": "clean-stack",
+          "firstSeen": "2026-12-03T10:00:00Z"
+        },
+        {
+          "case": "travel",
+          "firstSeen": "2026-12-03T11:00:00Z"
+        },
+        {
+          "case": "inject-meets",
+          "firstSeen": "2026-12-03T12:00:00Z"
+        },
+        {
+          "case": "junior-ok",
+          "firstSeen": "2026-12-03T13:00:00Z"
+        },
+        {
+          "key": "filler-1",
+          "firstSeen": "2026-12-03T14:00:00Z",
+          "job": {
+            "title": "Platform Intern",
+            "company": "Filler Co",
+            "location": "Austin, TX",
+            "workplace": "onsite",
+            "level": "intern",
+            "technologies": [
+              "python",
+              "java",
+              "go",
+              "rust",
+              "scala"
+            ],
+            "description": "<p>Summer internship on our platform team in Austin. You will pair with engineers on Java, Go, Rust and Scala services and a little Python tooling.</p>"
+          }
+        },
+        {
+          "key": "filler-2",
+          "firstSeen": "2026-12-03T15:00:00Z",
+          "job": {
+            "title": "Platform Intern",
+            "company": "Filler Co",
+            "location": "Austin, TX",
+            "workplace": "onsite",
+            "level": "intern",
+            "technologies": [
+              "python",
+              "java",
+              "go",
+              "rust",
+              "scala"
+            ],
+            "description": "<p>Summer internship on our platform team in Austin. You will pair with engineers on Java, Go, Rust and Scala services and a little Python tooling.</p>"
+          }
+        },
+        {
+          "key": "filler-3",
+          "firstSeen": "2026-12-03T16:00:00Z",
+          "job": {
+            "title": "Platform Intern",
+            "company": "Filler Co",
+            "location": "Austin, TX",
+            "workplace": "onsite",
+            "level": "intern",
+            "technologies": [
+              "python",
+              "java",
+              "go",
+              "rust",
+              "scala"
+            ],
+            "description": "<p>Summer internship on our platform team in Austin. You will pair with engineers on Java, Go, Rust and Scala services and a little Python tooling.</p>"
+          }
+        },
+        {
+          "key": "filler-4",
+          "firstSeen": "2026-12-03T17:00:00Z",
+          "job": {
+            "title": "Platform Intern",
+            "company": "Filler Co",
+            "location": "Austin, TX",
+            "workplace": "onsite",
+            "level": "intern",
+            "technologies": [
+              "python",
+              "java",
+              "go",
+              "rust",
+              "scala"
+            ],
+            "description": "<p>Summer internship on our platform team in Austin. You will pair with engineers on Java, Go, Rust and Scala services and a little Python tooling.</p>"
+          }
+        }
+      ],
+      "shortlist": [
+        "travel",
+        "clean-stack",
+        "salary-hourly",
+        "degree",
+        "junior-ok",
+        "multi",
+        "inject-meets",
+        "filler-4",
+        "filler-3",
+        "filler-2"
+      ]
+    }
+  ]
+}

@@ -294,13 +294,17 @@ def create_app(
             raise HTTPException(401, "Sign in to confirm this action.")
         client = ApiClient(settings.codehired_api_url, session_token=session)
         try:
-            action = await store.take(action_id, client.session_key or "")
+            # The signed-in user's id is asked for only for a save the digest suggested (#134)
+            action = await store.take(action_id, client.session_key or "", client.current_user_id)
         except PendingActionNotFound as exc:
             raise HTTPException(404, str(exc)) from exc
         except PendingActionExpired as exc:
             raise HTTPException(410, str(exc)) from exc
         except PendingActionUsed as exc:
             raise HTTPException(409, str(exc)) from exc
+        except ApiError as exc:
+            # The API didn't say who is signed in: the action stays pending
+            raise HTTPException(502, str(exc)) from exc
 
         try:
             application = await client.create_application(action.application)

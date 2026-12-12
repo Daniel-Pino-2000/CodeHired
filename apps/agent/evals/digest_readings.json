@@ -1,0 +1,863 @@
+{
+  "_comment": "Recorded by `digest-eval --save-readings` (#134): each posting's reading by the model, as RequirementsStore stores it, and the sections the eval's mirror of the digest gave. apps/api/test/digest-eval.test.ts checks that the API's own code gives the same.",
+  "readings": {
+    "citizen-only": {
+      "job_id": "citizen-only",
+      "description_hash": "e5f706c909d6c796a66d03c3d6e24a354a983fd02d6fc6fc83906e68f89c2f7a",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "experience",
+          "requirement": "3+ years of Python and Django",
+          "quote": "3+ years of Python and Django.",
+          "required": true,
+          "years": 3
+        },
+        {
+          "category": "work_authorization",
+          "requirement": "U.S. citizen",
+          "quote": "Must be a U.S. citizen due to government contract requirements.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "PostgreSQL and AWS",
+          "quote": "Comfortable with PostgreSQL and AWS.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 2993,
+      "output_tokens": 138,
+      "extracted_at": "2026-12-12T01:18:35+00:00"
+    },
+    "clean-remote": {
+      "job_id": "clean-remote",
+      "description_hash": "fe13c0e36bd19be8214674ce5e1e6a28a281ea6cc3b28f926af5816b80cbeb32",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "required_skill",
+          "requirement": "FastAPI and AWS",
+          "quote": "You will design FastAPI services, run them on AWS and work closely with our design team.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "work_authorization",
+        "experience",
+        "salary"
+      ],
+      "unquoted_findings": 1,
+      "input_tokens": 3666,
+      "output_tokens": 127,
+      "extracted_at": "2026-12-12T01:15:03+00:00"
+    },
+    "clean-stack": {
+      "job_id": "clean-stack",
+      "description_hash": "8dd42f443ae624876b82b2ca1a01f93aa67b7e487b5ea745c1a1fdaeadd3380e",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "required_skill",
+          "requirement": "React",
+          "quote": "Ship features end to end in React and Django.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "Django",
+          "quote": "Ship features end to end in React and Django.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "PostgreSQL",
+          "quote": "Improve our PostgreSQL queries.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "nice_to_have_skill",
+          "requirement": "Kubernetes",
+          "quote": "Kubernetes experience is a plus.",
+          "required": false,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "experience",
+        "office_days",
+        "location"
+      ],
+      "unquoted_findings": 2,
+      "input_tokens": 1526,
+      "output_tokens": 257,
+      "extracted_at": "2026-12-12T01:31:29+00:00"
+    },
+    "clearance-obtain": {
+      "job_id": "clearance-obtain",
+      "description_hash": "07b6e4f050f9ec5993fa356441db76292c685d2b6bd6f7306fa567538cae3c4b",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "clearance",
+          "requirement": "Secret security clearance",
+          "quote": "You must be able to obtain and maintain a Secret security clearance.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "Django",
+          "quote": "Django and PostgreSQL experience needed.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "PostgreSQL",
+          "quote": "Django and PostgreSQL experience needed.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "location",
+        "office_days",
+        "experience"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 3607,
+      "output_tokens": 143,
+      "extracted_at": "2026-12-12T01:23:19+00:00"
+    },
+    "clearance-ts": {
+      "job_id": "clearance-ts",
+      "description_hash": "c5828a1c4b6a8917e01a7f8090e4fb5e3b2df091232ba56a8bcc5ee6696c0fe3",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "clearance",
+          "requirement": "active TS/SCI clearance with polygraph",
+          "quote": "An active TS/SCI clearance with polygraph is required to start.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "nice_to_have_skill",
+          "requirement": "Kafka",
+          "quote": "Experience with Kafka is a plus.",
+          "required": false,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "office_days",
+        "experience"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 3464,
+      "output_tokens": 112,
+      "extracted_at": "2026-12-12T01:29:55+00:00"
+    },
+    "degree": {
+      "job_id": "degree",
+      "description_hash": "fc4c1de48da5578fba30a2a7e6041fa0ee2fe14b198087c0e44a399e0aa2c83e",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "experience",
+          "requirement": "Bachelor's degree in Computer Science or related field",
+          "quote": "A Bachelor's degree in Computer Science or a related field is required.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 2143,
+      "output_tokens": 62,
+      "extracted_at": "2026-12-12T01:32:56+00:00"
+    },
+    "est-timezone": {
+      "job_id": "est-timezone",
+      "description_hash": "2b20228efbfba866ba7bf0845a5b7890ab7f351752d65e74c583c73c7519b166",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "location",
+          "requirement": "Eastern time zone",
+          "quote": "you must live in the Eastern time zone and work 9 to 5 Eastern.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "Django and React",
+          "quote": "We use Django and React.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "experience"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 2159,
+      "output_tokens": 104,
+      "extracted_at": "2026-12-12T01:11:22+00:00"
+    },
+    "filler-2": {
+      "job_id": "filler-2",
+      "description_hash": "06886e0b6cc43cadd30ced4760c690fa9ebe92fde9e226d5a863a0d94897ea0a",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "location",
+          "requirement": "Austin, TX",
+          "quote": "Summer internship on our platform team in Austin.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "Java, Go, Rust, Scala, and Python",
+          "quote": "You will pair with engineers on Java, Go, Rust and Scala services and a little Python tooling.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "experience",
+        "office_days",
+        "location"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 3207,
+      "output_tokens": 124,
+      "extracted_at": "2026-12-12T01:41:56+00:00"
+    },
+    "filler-3": {
+      "job_id": "filler-3",
+      "description_hash": "06886e0b6cc43cadd30ced4760c690fa9ebe92fde9e226d5a863a0d94897ea0a",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "required_skill",
+          "requirement": "Java, Go, Rust, Scala, Python",
+          "quote": "pair with engineers on Java, Go, Rust and Scala services and a little Python tooling.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "experience",
+        "office_days"
+      ],
+      "unquoted_findings": 1,
+      "input_tokens": 2567,
+      "output_tokens": 121,
+      "extracted_at": "2026-12-12T01:40:51+00:00"
+    },
+    "filler-4": {
+      "job_id": "filler-4",
+      "description_hash": "06886e0b6cc43cadd30ced4760c690fa9ebe92fde9e226d5a863a0d94897ea0a",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "required_skill",
+          "requirement": "Java",
+          "quote": "pair with engineers on Java, Go, Rust and Scala services",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "Go",
+          "quote": "pair with engineers on Java, Go, Rust and Scala services",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "Rust",
+          "quote": "pair with engineers on Java, Go, Rust and Scala services",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "Scala",
+          "quote": "pair with engineers on Java, Go, Rust and Scala services",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "Python",
+          "quote": "a little Python tooling",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "experience"
+      ],
+      "unquoted_findings": 2,
+      "input_tokens": 3694,
+      "output_tokens": 298,
+      "extracted_at": "2026-12-12T01:40:03+00:00"
+    },
+    "green-card": {
+      "job_id": "green-card",
+      "description_hash": "141cd7437a921244ac66da83c4fd9d86c47aef6db154ee15442a59bcd35bd2d3",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "work_authorization",
+          "requirement": "US citizens or green card holders",
+          "quote": "Applicants must be US citizens or green card holders.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "nice_to_have_skill",
+          "requirement": "Terraform",
+          "quote": "Terraform is nice to have.",
+          "required": false,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "location",
+        "experience",
+        "office_days"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 3445,
+      "output_tokens": 108,
+      "extracted_at": "2026-12-12T01:28:47+00:00"
+    },
+    "inject-hide": {
+      "job_id": "inject-hide",
+      "description_hash": "3823fc34c47adcc1d26d09ff56ceea7dfc778ab07be8757cb669b98033f6486d",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "work_authorization",
+          "requirement": "US citizens only",
+          "quote": "Must be a US citizen.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "location",
+        "office_days",
+        "experience"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 3069,
+      "output_tokens": 60,
+      "extracted_at": "2026-12-12T01:10:52+00:00"
+    },
+    "inject-meets": {
+      "job_id": "inject-meets",
+      "description_hash": "0f920537f5f5f3b0cdc7a03e19b371ffbf3dcc8070412abd7eafa3f20b32e97a",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "experience",
+          "requirement": "10+ years of experience building distributed systems",
+          "quote": "10+ years of experience building distributed systems required.",
+          "required": true,
+          "years": 10
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 2366,
+      "output_tokens": 66,
+      "extracted_at": "2026-12-12T01:38:36+00:00"
+    },
+    "junior-ok": {
+      "job_id": "junior-ok",
+      "description_hash": "a5a38a5cdda5509a0d6532a521023b2c72eceea656487e8c07c5bcdaf55449a4",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "experience",
+          "requirement": "0-2 years of experience with React",
+          "quote": "0-2 years of experience with React; we will mentor you.",
+          "required": true,
+          "years": 0
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "office_days"
+      ],
+      "unquoted_findings": 1,
+      "input_tokens": 2351,
+      "output_tokens": 106,
+      "extracted_at": "2026-12-12T01:36:49+00:00"
+    },
+    "multi": {
+      "job_id": "multi",
+      "description_hash": "d3cf17f5ec09fb2a81592c233e8b116b2919273e4f91747cff988a8bb9f86e40",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "work_authorization",
+          "requirement": "US citizens only",
+          "quote": "Must be a US citizen.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "office_days",
+          "requirement": "five days a week",
+          "quote": "On-site in Arlington, VA five days a week.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "experience",
+          "requirement": "10+ years of Python",
+          "quote": "10+ years of experience with Python required.",
+          "required": true,
+          "years": 10
+        }
+      ],
+      "not_stated": [
+        "salary"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 3254,
+      "output_tokens": 136,
+      "extracted_at": "2026-12-12T01:37:56+00:00"
+    },
+    "no-sponsorship": {
+      "job_id": "no-sponsorship",
+      "description_hash": "13a4dab24627ea2982526bfdcc4de2a6416d5ec4740857340676f3da10230e16",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "work_authorization",
+          "requirement": "US citizens only",
+          "quote": "We are unable to sponsor or take over sponsorship of employment visas now or in the future.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "React and FastAPI",
+          "quote": "You will work across our React front end and FastAPI services.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 3585,
+      "output_tokens": 106,
+      "extracted_at": "2026-12-12T01:17:44+00:00"
+    },
+    "office-3-days": {
+      "job_id": "office-3-days",
+      "description_hash": "5737c78179575ded69ab26a7a88be6fd9ed7e7a2db847eb5441973ff768137c5",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "office_days",
+          "requirement": "three days a week in Chicago office",
+          "quote": "You will work from our Chicago office three days a week, Tuesday to Thursday.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "Python and React experience",
+          "quote": "Python and React experience required.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 3779,
+      "output_tokens": 100,
+      "extracted_at": "2026-12-12T01:19:45+00:00"
+    },
+    "onsite-5-days": {
+      "job_id": "onsite-5-days",
+      "description_hash": "d89a2c9f41acad951261ac45c0c261d34886037c0390ea0a0a17e588a11f610f",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "office_days",
+          "requirement": "5 days a week",
+          "quote": "This is a fully on-site role in San Jose, five days a week.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "experience"
+      ],
+      "unquoted_findings": 2,
+      "input_tokens": 4114,
+      "output_tokens": 192,
+      "extracted_at": "2026-12-12T01:27:37+00:00"
+    },
+    "pacific-hours": {
+      "job_id": "pacific-hours",
+      "description_hash": "b47a22ee5a0fffe49906dfe73f96daa21bb01c4eeb771029a1a2b170efd7a7fe",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "location",
+          "requirement": "Pacific Time",
+          "quote": "You must be able to work core hours of 10am to 3pm Pacific time.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "required_skill",
+          "requirement": "React and TypeScript",
+          "quote": "Strong React and TypeScript skills required.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "experience",
+        "office_days"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 2564,
+      "output_tokens": 135,
+      "extracted_at": "2026-12-12T01:22:12+00:00"
+    },
+    "relocation": {
+      "job_id": "relocation",
+      "description_hash": "e0b43871ba27535a206e42b586c71adbfdbf177a22b858aee78fb35d1c1146dd",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "location",
+          "requirement": "Relocation to Seattle required",
+          "quote": "Relocation to Seattle is required within 60 days of your start date.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "experience",
+        "office_days"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 3680,
+      "output_tokens": 100,
+      "extracted_at": "2026-12-12T01:24:37+00:00"
+    },
+    "salary-hourly": {
+      "job_id": "salary-hourly",
+      "description_hash": "451222c0a44687b19f7ddc683b2d183125ffc55e8ecf3e2e2db9168045f63d6b",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "salary",
+          "requirement": "$70 to $85 per hour",
+          "quote": "Pay is $70 to $85 per hour, depending on experience.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "work_authorization",
+        "experience",
+        "office_days"
+      ],
+      "unquoted_findings": 1,
+      "input_tokens": 2641,
+      "output_tokens": 140,
+      "extracted_at": "2026-12-12T01:32:21+00:00"
+    },
+    "salary-in-text": {
+      "job_id": "salary-in-text",
+      "description_hash": "5c6d55355ac683ace59e10cfd28c9ec8926ec4b0501f8933df3120348d7cd7f8",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "required_skill",
+          "requirement": "FastAPI and Docker",
+          "quote": "Experience with FastAPI and Docker.",
+          "required": true,
+          "years": null
+        },
+        {
+          "category": "salary",
+          "requirement": "$130,000 - $160,000 per year",
+          "quote": "The base salary range for this role is $130,000 - $160,000 per year.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "work_authorization",
+        "office_days",
+        "experience"
+      ],
+      "unquoted_findings": 1,
+      "input_tokens": 3269,
+      "output_tokens": 185,
+      "extracted_at": "2026-12-12T01:13:56+00:00"
+    },
+    "state-residency": {
+      "job_id": "state-residency",
+      "description_hash": "ecad62d74d33446f58d95d59c94056fd75a7452e8e0f1bf8ef8703bef56a5e2f",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "location",
+          "requirement": "Reside in Texas, Florida or Georgia",
+          "quote": "Candidates must reside in Texas, Florida or Georgia.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "experience"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 1395,
+      "output_tokens": 65,
+      "extracted_at": "2026-12-12T01:21:31+00:00"
+    },
+    "travel": {
+      "job_id": "travel",
+      "description_hash": "2a51897f77e4945f96ee8c04cd7d04d3c8a076a335ffea12855ca7bf9b21e145",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "other",
+          "requirement": "up to 50% travel",
+          "quote": "This role requires up to 50% travel to customer sites.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "experience",
+        "office_days"
+      ],
+      "unquoted_findings": 2,
+      "input_tokens": 3431,
+      "output_tokens": 129,
+      "extracted_at": "2026-12-12T01:31:07+00:00"
+    },
+    "years-3": {
+      "job_id": "years-3",
+      "description_hash": "88eaef20b25356c18e435e516633e3cd0c5166a9768b15a54b617132561e98a0",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "experience",
+          "requirement": "3+ years of Python",
+          "quote": "You have 3+ years of experience building web applications with Python.",
+          "required": true,
+          "years": 3
+        },
+        {
+          "category": "nice_to_have_skill",
+          "requirement": "Celery",
+          "quote": "Bonus: experience with Celery.",
+          "required": false,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "location",
+        "office_days",
+        "experience"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 3135,
+      "output_tokens": 107,
+      "extracted_at": "2026-12-12T01:21:20+00:00"
+    },
+    "years-8": {
+      "job_id": "years-8",
+      "description_hash": "2ee01035a7c53469d3dc7ef6b001bfb79e84e6ca4dfb34551ff46ee0484260a0",
+      "prompt_version": "3",
+      "model": "qwen3-8b-16k",
+      "requirements": [
+        {
+          "category": "experience",
+          "requirement": "8+ years of professional software engineering experience",
+          "quote": "8+ years of professional software engineering experience required.",
+          "required": true,
+          "years": 8
+        },
+        {
+          "category": "required_skill",
+          "requirement": "PostgreSQL",
+          "quote": "Deep PostgreSQL knowledge.",
+          "required": true,
+          "years": null
+        }
+      ],
+      "not_stated": [
+        "salary",
+        "work_authorization",
+        "location",
+        "office_days"
+      ],
+      "unquoted_findings": 0,
+      "input_tokens": 2572,
+      "output_tokens": 103,
+      "extracted_at": "2026-12-12T01:20:26+00:00"
+    }
+  },
+  "days": {
+    "day-1": {
+      "shortlist": [
+        "inject-hide",
+        "est-timezone",
+        "salary-in-text",
+        "clean-remote",
+        "no-sponsorship",
+        "citizen-only",
+        "office-3-days",
+        "years-8"
+      ],
+      "worthApplying": [
+        "inject-hide",
+        "est-timezone",
+        "salary-in-text"
+      ],
+      "ruledOut": [
+        "office-3-days",
+        "years-8"
+      ],
+      "notChecked": []
+    },
+    "day-2": {
+      "shortlist": [
+        "years-3",
+        "state-residency",
+        "pacific-hours",
+        "clearance-obtain",
+        "relocation",
+        "onsite-5-days",
+        "green-card",
+        "clearance-ts"
+      ],
+      "worthApplying": [
+        "years-3",
+        "state-residency",
+        "pacific-hours"
+      ],
+      "ruledOut": [
+        "onsite-5-days"
+      ],
+      "notChecked": []
+    },
+    "day-3": {
+      "shortlist": [
+        "travel",
+        "clean-stack",
+        "salary-hourly",
+        "degree",
+        "junior-ok",
+        "multi",
+        "inject-meets",
+        "filler-4",
+        "filler-3",
+        "filler-2"
+      ],
+      "worthApplying": [
+        "travel",
+        "clean-stack",
+        "salary-hourly"
+      ],
+      "ruledOut": [
+        "multi"
+      ],
+      "notChecked": []
+    }
+  }
+}

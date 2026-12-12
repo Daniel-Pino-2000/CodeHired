@@ -32,6 +32,7 @@ meRouter.get('/recommendations', RecommendationController.getAll)
 meRouter.get('/today', DigestController.today)
 meRouter.get('/digest', DigestController.getSettings)
 meRouter.put('/digest', DigestController.saveSettings)
+meRouter.delete('/digest/saves/:id', DigestController.dismissSave)
 
 // Job alerts: saved searches emailed as a digest (#22)
 meRouter.get('/saved-searches', SavedSearchController.getAll)
