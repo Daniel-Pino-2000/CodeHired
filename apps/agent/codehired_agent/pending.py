@@ -5,6 +5,9 @@ and the model gets back an id and a summary to show. Only `POST /agent/actions/{
 (app.py), sent by the user's client with the same session, takes the action out and performs it.
 No tool can take an action out of this store, so no prompt can make the model write.
 
+Each action also carries the user's id, so deleting the account (DELETE /me in the API) removes
+the actions of all their sessions (#156).
+
 Kept in the agent's database (db.py): in memory for one process locally, in CodeHired's database
 when hosted, where any instance of the function may get the confirm.
 """
@@ -48,6 +51,9 @@ class PendingAction:
     id: str
     # sha256 of the session token (ApiClient.session_key), never the token itself
     session_key: str
+    # The signed-in user, so deleting their account deletes the action too (#156). None only for
+    # an action saved by an agent from before it, still pending when it was deployed
+    user_id: int | None
     # The exact request the confirm endpoint will send: nothing the model says later changes it
     application: NewApplication
     # What the user is asked to confirm, e.g. 'Save "Backend Engineer" at Acme as applied'
@@ -74,23 +80,26 @@ class PendingActionStore:
         self._clock = clock
 
     async def add(
-        self, session_key: str, application: NewApplication, summary: str
+        self, session_key: str, user_id: int, application: NewApplication, summary: str
     ) -> PendingAction:
         action = PendingAction(
             # 128 random bits: an id can't be guessed, only read from the conversation
             id=secrets.token_urlsafe(16),
             session_key=session_key,
+            user_id=user_id,
             application=application,
             summary=summary,
             expires_at=self._clock() + self._ttl,
         )
         await self._forget_old()
         await self._db.execute(
-            "INSERT INTO agent_pending_actions (id, session_key, application, summary, expires_at)"
-            " VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO agent_pending_actions"
+            " (id, session_key, user_id, application, summary, expires_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
             (
                 action.id,
                 session_key,
+                user_id,
                 application.model_dump_json(),
                 summary,
                 action.expires_at,
@@ -105,13 +114,13 @@ class PendingActionStore:
         leaked into someone else's hands can neither be confirmed nor probed by them."""
         await self._forget_old()
         found = await self._db.execute(
-            "SELECT session_key, application, summary, expires_at, used_at"
+            "SELECT session_key, user_id, application, summary, expires_at, used_at"
             " FROM agent_pending_actions WHERE id = ?",
             (action_id,),
         )
         if not found.rows:
             raise PendingActionNotFound()
-        owner, application, summary, expires_at, used_at = found.rows[0]
+        owner, user_id, application, summary, expires_at, used_at = found.rows[0]
         if not secrets.compare_digest(str(owner), session_key):
             raise PendingActionNotFound()
         if used_at is not None:
@@ -130,6 +139,7 @@ class PendingActionStore:
         return PendingAction(
             id=action_id,
             session_key=session_key,
+            user_id=None if user_id is None else int(user_id),
             application=NewApplication.model_validate_json(str(application)),
             summary=str(summary),
             expires_at=float(expires_at or 0),

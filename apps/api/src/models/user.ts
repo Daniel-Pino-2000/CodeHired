@@ -15,7 +15,8 @@ export const USER_TABLES = [
   'saved_searches',
   'resumes',
   'resume_facts',
-  'agent_user_chats'
+  'agent_user_chats',
+  'agent_pending_actions'
 ] as const
 
 function toUser (row: Row): User {
@@ -60,12 +61,9 @@ export class UserModel {
   // Deletes the account and every row that belongs to it, in one transaction (a libSQL batch: never
   // `transaction()`, which local and in-memory databases don't support). Each table is emptied by
   // `user_id` rather than left to ON DELETE CASCADE, which SQLite only honors with foreign keys on.
-  // `sessionKey` (sha256 of the session token) removes the agent's pending saves for this session;
-  // other sessions' expire within 10 minutes.
-  static async delete (userId: number, { sessionKey }: { sessionKey?: string } = {}) {
+  static async delete (userId: number) {
     await db.batch([
       ...USER_TABLES.map((table) => ({ sql: `DELETE FROM ${table} WHERE user_id = ?`, args: [userId] })),
-      ...(sessionKey ? [{ sql: 'DELETE FROM agent_pending_actions WHERE session_key = ?', args: [sessionKey] }] : []),
       { sql: 'DELETE FROM users WHERE id = ?', args: [userId] }
     ], 'write')
   }

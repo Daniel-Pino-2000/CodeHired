@@ -56,7 +56,7 @@ describe('runMigrations', () => {
       })
     }
 
-    assert.deepEqual(await runMigrations(client, realDir), ['013_internship_level.sql', '014_profile_lists.sql', '015_job_alerts.sql', '016_agent.sql', '017_resumes.sql', '018_resume_facts.sql', '019_job_requirements.sql'])
+    assert.deepEqual(await runMigrations(client, realDir), ['013_internship_level.sql', '014_profile_lists.sql', '015_job_alerts.sql', '016_agent.sql', '017_resumes.sql', '018_resume_facts.sql', '019_job_requirements.sql', '020_agent_user_data.sql'])
     const { rows } = await client.execute('SELECT id, level, employment_type FROM jobs ORDER BY id')
     assert.deepEqual(rows.map((row) => [row.id, row.level, row.employment_type]), [
       ['job-a', 'intern', 'internship'],
@@ -78,7 +78,7 @@ describe('runMigrations', () => {
       INSERT INTO profiles (user_id, desired_level, desired_workplace) VALUES (1, 'junior', 'remote'), (2, NULL, NULL);
     `)
 
-    assert.deepEqual(await runMigrations(client, realDir), ['014_profile_lists.sql', '015_job_alerts.sql', '016_agent.sql', '017_resumes.sql', '018_resume_facts.sql', '019_job_requirements.sql'])
+    assert.deepEqual(await runMigrations(client, realDir), ['014_profile_lists.sql', '015_job_alerts.sql', '016_agent.sql', '017_resumes.sql', '018_resume_facts.sql', '019_job_requirements.sql', '020_agent_user_data.sql'])
     const { rows } = await client.execute('SELECT * FROM profiles ORDER BY user_id')
     assert.deepEqual(rows.map((row) => [row.user_id, row.desired_levels, row.desired_workplaces]), [
       [1, '["junior"]', '["remote"]'],
@@ -100,10 +100,37 @@ describe('runMigrations', () => {
       args: ['2026-11-01T10:00:00Z']
     })
 
-    assert.deepEqual(await runMigrations(client, realDir), ['015_job_alerts.sql', '016_agent.sql', '017_resumes.sql', '018_resume_facts.sql', '019_job_requirements.sql'])
+    assert.deepEqual(await runMigrations(client, realDir), ['015_job_alerts.sql', '016_agent.sql', '017_resumes.sql', '018_resume_facts.sql', '019_job_requirements.sql', '020_agent_user_data.sql'])
     const { rows } = await client.execute('SELECT first_seen_at FROM jobs')
     assert.equal(rows[0].first_seen_at, '2026-11-01T10:00:00Z')
     assert.ok((await tableNames(client)).includes('saved_searches'))
+  })
+
+  test('020 empties the old fit checks and keys pending saves by user, and can run twice', async () => {
+    const client = createClient({ url: ':memory:' })
+    const realDir = new URL('../src/db/migrations/', import.meta.url)
+    const before = (await readdir(realDir)).filter((file) => /^0(0\d|1\d)_.*\.sql$/.test(file))
+    const files: Record<string, string> = {}
+    for (const file of before) files[file] = await readFile(new URL(file, realDir), 'utf8')
+    await runMigrations(client, await migrationsDir(files))
+
+    await client.executeMultiple(`
+      INSERT INTO agent_fit_checks (key, result, stored_at) VALUES ('k', '{"reasons":["Built React apps at Acme"]}', 1);
+      INSERT INTO agent_pending_actions (id, session_key, application, summary, expires_at) VALUES ('a', 's', '{}', 'Save it', 1);
+    `)
+
+    assert.deepEqual(await runMigrations(client, realDir), ['020_agent_user_data.sql'])
+    const sql = await readFile(new URL('020_agent_user_data.sql', realDir), 'utf8')
+    await client.executeMultiple(sql)
+
+    // Both tables stay, so a rolled-back deploy still finds them
+    const tables = await tableNames(client)
+    assert.ok(tables.includes('agent_fit_checks') && tables.includes('agent_pending_actions'))
+    assert.equal((await client.execute('SELECT COUNT(*) AS n FROM agent_fit_checks')).rows[0].n, 0)
+    const { rows: columns } = await client.execute("SELECT name FROM pragma_table_info('agent_pending_actions')")
+    assert.ok(columns.some((column) => column.name === 'user_id'))
+    // An agent from before 020 saves without a user id
+    await client.execute("INSERT INTO agent_pending_actions (id, session_key, application, summary, expires_at) VALUES ('b', 's', '{}', 'Save it', 1)")
   })
 
   test('002 gives jobs that already exist sensible source defaults', async () => {
@@ -118,7 +145,7 @@ describe('runMigrations', () => {
       VALUES ('job-1', 'Engineer', 'Acme', 'Remote', 'remote', 'mid', 'A job created before 002', '2026-01-01T00:00:00Z')
     `)
 
-    assert.deepEqual(await runMigrations(client), ['002_ingestion.sql', '003_dedupe_and_levels.sql', '004_companies.sql', '005_jobs_fts.sql', '006_api_usage.sql', '007_closes_at.sql', '008_users.sql', '009_saved_jobs.sql', '010_applications.sql', '011_profiles.sql', '012_job_summaries.sql', '013_internship_level.sql', '014_profile_lists.sql', '015_job_alerts.sql', '016_agent.sql', '017_resumes.sql', '018_resume_facts.sql', '019_job_requirements.sql'])
+    assert.deepEqual(await runMigrations(client), ['002_ingestion.sql', '003_dedupe_and_levels.sql', '004_companies.sql', '005_jobs_fts.sql', '006_api_usage.sql', '007_closes_at.sql', '008_users.sql', '009_saved_jobs.sql', '010_applications.sql', '011_profiles.sql', '012_job_summaries.sql', '013_internship_level.sql', '014_profile_lists.sql', '015_job_alerts.sql', '016_agent.sql', '017_resumes.sql', '018_resume_facts.sql', '019_job_requirements.sql', '020_agent_user_data.sql'])
 
     const { rows: [job] } = await client.execute("SELECT * FROM jobs WHERE id = 'job-1'")
     assert.equal(job.source, 'seed')
@@ -145,7 +172,7 @@ describe('runMigrations', () => {
       VALUES ('job-1', 'lever', 'acme:1', 'Engineer', 'Acme', 'Austin, TX', 'onsite', 'lead', 'A job stored before 003', '2026-10-01T00:00:00Z')
     `)
 
-    assert.deepEqual(await runMigrations(client), ['003_dedupe_and_levels.sql', '004_companies.sql', '005_jobs_fts.sql', '006_api_usage.sql', '007_closes_at.sql', '008_users.sql', '009_saved_jobs.sql', '010_applications.sql', '011_profiles.sql', '012_job_summaries.sql', '013_internship_level.sql', '014_profile_lists.sql', '015_job_alerts.sql', '016_agent.sql', '017_resumes.sql', '018_resume_facts.sql', '019_job_requirements.sql'])
+    assert.deepEqual(await runMigrations(client), ['003_dedupe_and_levels.sql', '004_companies.sql', '005_jobs_fts.sql', '006_api_usage.sql', '007_closes_at.sql', '008_users.sql', '009_saved_jobs.sql', '010_applications.sql', '011_profiles.sql', '012_job_summaries.sql', '013_internship_level.sql', '014_profile_lists.sql', '015_job_alerts.sql', '016_agent.sql', '017_resumes.sql', '018_resume_facts.sql', '019_job_requirements.sql', '020_agent_user_data.sql'])
 
     const { rows: [job] } = await client.execute("SELECT * FROM jobs WHERE id = 'job-1'")
     assert.deepEqual(

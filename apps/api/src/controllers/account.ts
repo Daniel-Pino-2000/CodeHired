@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto'
 import type { Request, Response } from 'express'
 import { ResumeModel } from '../models/resume.js'
 import { UserModel } from '../models/user.js'
 import type { ResumeStorage } from '../resume/storage.js'
 import { deleteAccountSchema } from '../schemas/auth.js'
 import { verifyPassword } from '../utils/password.js'
-import { readSessionCookie } from '../utils/session.js'
 import { endSession } from './auth.js'
 import { removeResumeFiles } from './resume.js'
 
@@ -15,9 +13,6 @@ import { removeResumeFiles } from './resume.js'
 
 export const STORAGE_NOT_CONNECTED = "File storage isn't connected here, so your resume file can't be deleted. Nothing was deleted."
 export const FILES_NOT_DELETED = "Couldn't delete your resume file, so nothing was deleted. Try again in a few minutes."
-
-// The agent's id for a session (apps/agent ApiClient.session_key): the token's sha256, in hex
-const sessionKey = (token: string | undefined) => token && createHash('sha256').update(token).digest('hex')
 
 export function createAccountController (storage: ResumeStorage | null) {
   return {
@@ -44,7 +39,7 @@ export function createAccountController (storage: ResumeStorage | null) {
         return res.status(503).json({ error: STORAGE_NOT_CONNECTED })
       }
 
-      await UserModel.delete(user.id, { sessionKey: sessionKey(readSessionCookie(req)) })
+      await UserModel.delete(user.id)
       endSession(res)
       return res.status(204).end()
     }

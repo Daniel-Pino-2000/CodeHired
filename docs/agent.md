@@ -250,7 +250,7 @@ Node/TypeScript/PostgreSQL profile against "Senior Backend Engineer (Node.js)"):
   deleted. A reading by any configured model is reused (the model is stored for the record, not
   part of the key), so a fallback model (#153) adds readings rather than duplicating them. An
   answer built on a stored reading has `cached: true` and doesn't count against the rate limit.
-  The old per-user cache table (`agent_fit_checks`) is no longer used.
+  The old per-user cache table (`agent_fit_checks`) is no longer used; migration 020 emptied it (#156).
 - **Budget:** reading a posting is one model call of about 1,500 to 2,500 tokens (more with the
   retry). The retry is skipped when it would pass `AGENT_FIT_CHECK_TOKEN_BUDGET` (16,000). On the
   hosted demo each reading also counts against the day's token budget; comparisons cost nothing:

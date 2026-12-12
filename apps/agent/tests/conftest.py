@@ -62,6 +62,11 @@ def api() -> Iterator[respx.MockRouter]:
         yield router
 
 
+def me_json(user_id: int = 1) -> dict[str, Any]:
+    """GET /auth/me for a signed-in user."""
+    return {"user": {"id": user_id, "email": "ana@example.com", "name": "Ana"}}
+
+
 @pytest.fixture
 def client() -> ApiClient:
     return ApiClient(API_URL)

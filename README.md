@@ -473,16 +473,15 @@ What CodeHired stores about a signed-in user, and where:
 | Tracked applications and their notes | `applications` |
 | Job alerts (saved searches) | `saved_searches` |
 | Agent chat count per day, for its daily limit | `agent_user_chats` |
-| Agent saves waiting for your confirmation (10 minutes) | `agent_pending_actions`, by a hash of the session |
-| Agent fit-check answers (7 days) | `agent_fit_checks`, by a hash of the session, job and profile |
+| Agent saves waiting for your confirmation (10 minutes) | `agent_pending_actions` |
 
 **Deleting it:** *Account → Delete your account* asks for the password, then calls `DELETE /me`, which:
 
 1. Deletes every file under `resumes/<user id>/` in the Blob store, uploads never confirmed included. If the store fails, it stops there and deletes nothing else, so trying again later finishes the job.
-2. Deletes the user's rows in every table above, then the user, in one batch (one transaction). The agent's pending saves of the current session go too.
+2. Deletes the user's rows in every table above, then the user, in one batch (one transaction). The agent's pending saves go too, from every session.
 3. Clears the session cookie. Sessions on other devices stop working at once: their account no longer exists.
 
-Two things outlive the deletion for a short while, because they are stored under a hash that can't be traced back to the user: pending agent saves from *other* sessions (gone within 10 minutes) and cached fit-check answers (gone within 7 days). Neither holds a name, email or file, though a fit-check answer can quote resume lines; keying them by user is #156. Error logs name a user only by id. A new table with a `user_id` column must be added to `USER_TABLES` in [`models/user.ts`](apps/api/src/models/user.ts): a test fails until it is.
+The fit check keeps no answer per user: it stores what it read in each posting (`agent_job_requirements`, by job, with no user data) and compares your profile with it in code on each request. Its older per-user answers (`agent_fit_checks`) were deleted by migration 020 (#156). The hosted agent's logs hold no message text, only tool names, token counts and timings. Error logs name a user only by id. A new table with a `user_id` column must be added to `USER_TABLES` in [`models/user.ts`](apps/api/src/models/user.ts): a test fails until it is.
 
 ## Project Structure
 
