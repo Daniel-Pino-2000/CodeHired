@@ -19,7 +19,7 @@ from codehired_agent.api_client import SESSION_COOKIE, ApiClient
 from codehired_agent.app import create_app
 from codehired_agent.config import Settings
 from codehired_agent.mcp_server import build_server
-from codehired_agent.pending import PendingActionStore
+from codehired_agent.pending import DIGEST_SESSION_KEY, PendingActionStore
 from tests.conftest import (
     API_URL,
     application_json,
@@ -235,6 +235,87 @@ async def test_api_down_on_confirm_is_a_502(
 
     assert response.status_code == 502
     assert "Could not reach the CodeHired API" in response.json()["detail"]
+
+
+# Saves the daily digest suggests (#134): the API stores them for the user, not for a session
+
+
+async def suggest_from_digest(
+    store: PendingActionStore, clock: Clock, user_id: int = 1, action_id: str = "digest-save-1"
+) -> str:
+    # As the API's DigestSaveModel.suggest writes the row
+    await store._db.execute(  # pyright: ignore[reportPrivateUsage]
+        "INSERT INTO agent_pending_actions"
+        " (id, session_key, user_id, application, summary, expires_at)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            action_id,
+            DIGEST_SESSION_KEY,
+            user_id,
+            json.dumps({"job_id": JOB_ID, "status": "saved", "notes": ""}),
+            'Save "Backend Engineer" at Acme as saved',
+            clock.now + 7 * 24 * 3600,
+        ),
+    )
+    return action_id
+
+
+async def test_a_digest_save_is_confirmed_by_its_user_from_any_session(
+    api_with_job: respx.MockRouter,
+    store: PendingActionStore,
+    agent: httpx.AsyncClient,
+    clock: Clock,
+) -> None:
+    action_id = await suggest_from_digest(store, clock)
+    assert not api_with_job["write"].called
+
+    # A week is long enough to act on a weekly digest; no session made it, so any of theirs works
+    clock.now += 6 * 24 * 3600
+    response = await confirm(agent, action_id, token="another-tab")
+
+    assert response.status_code == 200
+    assert response.json()["summary"] == 'Save "Backend Engineer" at Acme as saved'
+    request = api_with_job["write"].calls.last.request
+    assert json.loads(request.content) == {"jobId": JOB_ID, "status": "saved", "notes": ""}
+    assert request.headers["cookie"] == f"{SESSION_COOKIE}=another-tab"
+    assert (await confirm(agent, action_id)).status_code == 409
+    assert api_with_job["write"].call_count == 1
+
+
+async def test_another_users_digest_save_reads_as_unknown(
+    api: respx.MockRouter, store: PendingActionStore, agent: httpx.AsyncClient, clock: Clock
+) -> None:
+    write = api.post("/me/applications").respond(201, json=application_json())
+    api.get("/auth/me").respond(json=me_json(user_id=2))
+    action_id = await suggest_from_digest(store, clock, user_id=1)
+
+    assert (await confirm(agent, action_id)).status_code == 404
+    assert (await confirm(agent, action_id, token=None)).status_code == 401
+    # A session that is no longer valid
+    api.get("/auth/me").respond(json={"user": None})
+    assert (await confirm(agent, action_id)).status_code == 404
+    # The API can't say who is signed in: nothing is used up
+    api.get("/auth/me").respond(500)
+    assert (await confirm(agent, action_id)).status_code == 502
+    assert not write.called
+
+    # Its user can still confirm it
+    api.get("/auth/me").respond(json=me_json(user_id=1))
+    assert (await confirm(agent, action_id)).status_code == 200
+
+
+async def test_a_chat_save_never_asks_who_is_signed_in(
+    api_with_job: respx.MockRouter, store: PendingActionStore, agent: httpx.AsyncClient
+) -> None:
+    action_id = json.loads(text_of(await save(store)))["pending_action"]["id"]
+
+    def asked() -> int:
+        return sum(1 for call in api_with_job.calls if call.request.url.path == "/auth/me")
+
+    before = asked()
+    assert (await confirm(agent, action_id)).status_code == 200
+    # Bound to the session, so the confirm needs no extra request
+    assert asked() == before
 
 
 async def test_a_duplicate_save_is_a_readable_tool_result(

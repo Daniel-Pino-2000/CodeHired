@@ -8,13 +8,17 @@ No tool can take an action out of this store, so no prompt can make the model wr
 Each action also carries the user's id, so deleting the account (DELETE /me in the API) removes
 the actions of all their sessions (#156).
 
+The daily digest (#134) suggests saves the same way, from the API (models/digest-save.ts): those
+belong to the user rather than to one session, and are marked with `DIGEST_SESSION_KEY`. The same
+confirm takes them out, for the signed-in user they belong to.
+
 Kept in the agent's database (db.py): in memory for one process locally, in CodeHired's database
 when hosted, where any instance of the function may get the confirm.
 """
 
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -25,6 +29,9 @@ from codehired_agent.db import Database, SqliteDatabase
 PENDING_TTL_SECONDS = 10 * 60
 # How long a confirmed id is remembered, so a second confirm says "already confirmed"
 USED_MEMORY_SECONDS = 60 * 60
+# The `session_key` of the saves the digest suggests (the API's DIGEST_SESSION_KEY): never a
+# session's, which is a sha256 in hex
+DIGEST_SESSION_KEY = "digest"
 
 
 class PendingActionError(Exception):
@@ -107,11 +114,18 @@ class PendingActionStore:
         )
         return action
 
-    async def take(self, action_id: str, session_key: str) -> PendingAction:
+    async def take(
+        self,
+        action_id: str,
+        session_key: str,
+        user_id: Callable[[], Awaitable[int | None]] | None = None,
+    ) -> PendingAction:
         """Mark the action used and return it, once: a second call for the same id fails.
 
         Another session's id reads as unknown (and stays pending for its owner), so an id that
-        leaked into someone else's hands can neither be confirmed nor probed by them."""
+        leaked into someone else's hands can neither be confirmed nor probed by them. A save the
+        digest suggested belongs to a user, not a session: `user_id` gives the signed-in user's id
+        (asked only for those), and another user's reads as unknown too."""
         await self._forget_old()
         found = await self._db.execute(
             "SELECT session_key, user_id, application, summary, expires_at, used_at"
@@ -120,8 +134,12 @@ class PendingActionStore:
         )
         if not found.rows:
             raise PendingActionNotFound()
-        owner, user_id, application, summary, expires_at, used_at = found.rows[0]
-        if not secrets.compare_digest(str(owner), session_key):
+        owner, owner_id, application, summary, expires_at, used_at = found.rows[0]
+        if str(owner) == DIGEST_SESSION_KEY:
+            signed_in = await user_id() if user_id is not None else None
+            if signed_in is None or owner_id is None or int(owner_id) != signed_in:
+                raise PendingActionNotFound()
+        elif not secrets.compare_digest(str(owner), session_key):
             raise PendingActionNotFound()
         if used_at is not None:
             raise PendingActionUsed()
@@ -138,8 +156,8 @@ class PendingActionStore:
             raise PendingActionUsed()
         return PendingAction(
             id=action_id,
-            session_key=session_key,
-            user_id=None if user_id is None else int(user_id),
+            session_key=str(owner),
+            user_id=None if owner_id is None else int(owner_id),
             application=NewApplication.model_validate_json(str(application)),
             summary=str(summary),
             expires_at=float(expires_at or 0),

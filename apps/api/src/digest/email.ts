@@ -5,7 +5,7 @@ import type { DigestJob, DigestResponse } from '../types.js'
 
 export interface DigestEmailInput {
   name: string
-  digest: Pick<DigestResponse, 'worthApplying' | 'ruledOut' | 'notChecked' | 'total'>
+  digest: Pick<DigestResponse, 'worthApplying' | 'ruledOut' | 'notChecked' | 'total' | 'toConfirm'>
   siteUrl: string
   unsubscribeUrl: string
 }
@@ -15,7 +15,7 @@ const MUTED = 'color:#4b5563'
 
 const plural = (count: number, word: string) => `${count} ${count === 1 ? word : `${word}s`}`
 
-export function digestSubject ({ worthApplying, ruledOut, notChecked, total }: DigestEmailInput['digest']) {
+export function digestSubject ({ worthApplying, ruledOut, notChecked, total }: Omit<DigestEmailInput['digest'], 'toConfirm'>) {
   if (worthApplying.length > 0) return `${plural(worthApplying.length, 'new job')} worth applying to`
   return `${plural(Math.max(total, ruledOut.length + notChecked.length), 'new job')} for your skills`
 }
@@ -41,6 +41,8 @@ function htmlSection (title: string, intro: string, items: string[]) {
       </ul>`
 }
 
+const SAVES = ['Saves to confirm', 'CodeHired suggests saving these jobs to your applications. Nothing is saved until you confirm it on CodeHired.'] as const
+
 const SECTIONS = {
   worthApplying: ['Worth applying to', 'A good fit, and nothing in the posting rules you out.'],
   ruledOut: ['Looks good, but...', 'A good fit score, but the posting asks for something your profile doesn\'t have.'],
@@ -51,6 +53,10 @@ export function renderDigestEmail ({ name, digest, siteUrl, unsubscribeUrl }: Di
   const subject = digestSubject(digest)
   const recommendedUrl = `${siteUrl}/recommendations`
   const todayUrl = `${siteUrl}/today`
+  // The links only open the page: the user confirms there, signed in. Never a link that saves,
+  // since mail clients and scanners open links on their own.
+  const savesUrl = `${siteUrl}/today#saves`
+  const saves = digest.toConfirm
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -61,7 +67,12 @@ export function renderDigestEmail ({ name, digest, siteUrl, unsubscribeUrl }: Di
         htmlItem(siteUrl, job, job.toCheck.map((r) => htmlQuote('Check first:', r.quote)).join(''))))}${
       htmlSection(...SECTIONS.ruledOut, digest.ruledOut.map((job) =>
         htmlItem(siteUrl, job, job.ruledOutBy ? htmlQuote('The posting says:', job.ruledOutBy.quote) : '')))}${
-      htmlSection(...SECTIONS.notChecked, digest.notChecked.map((job) => htmlItem(siteUrl, job, '')))}
+      htmlSection(...SECTIONS.notChecked, digest.notChecked.map((job) => htmlItem(siteUrl, job, '')))}${
+      saves.length === 0
+        ? ''
+        : htmlSection(...SAVES, saves.map((save) => `
+        <li style="margin:0 0 8px">${escapeHtml(save.summary)}</li>`)) + `
+      <p style="margin:0"><a href="${escapeHtml(savesUrl)}" style="${LINK};font-weight:600">Confirm or turn them down on CodeHired</a></p>`}
       <p style="margin:24px 0 0"><a href="${escapeHtml(todayUrl)}" style="${LINK}">Open today's jobs on CodeHired</a> · <a href="${escapeHtml(recommendedUrl)}" style="${LINK}">Everything recommended for you</a></p>
       <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 16px">
       <p style="margin:0;font-size:13px;color:#6b7280">You get this email because you turned on the job digest. Quotes come from the postings; CodeHired compares them with your profile, so check anything it can't know (such as citizenship or clearance). <a href="${escapeHtml(unsubscribeUrl)}" style="color:#6b7280">Unsubscribe</a></p>
@@ -79,6 +90,7 @@ export function renderDigestEmail ({ name, digest, siteUrl, unsubscribeUrl }: Di
     ...textSection(...SECTIONS.worthApplying, digest.worthApplying.flatMap((job) => textItem(job, job.toCheck.map((r) => `Check first: "${r.quote}"`)))),
     ...textSection(...SECTIONS.ruledOut, digest.ruledOut.flatMap((job) => textItem(job, job.ruledOutBy ? [`The posting says: "${job.ruledOutBy.quote}"`] : []))),
     ...textSection(...SECTIONS.notChecked, digest.notChecked.flatMap((job) => textItem(job, []))),
+    ...textSection(...SAVES, saves.length === 0 ? [] : [...saves.map((save) => `- ${save.summary}`), `Confirm or turn them down: ${savesUrl}`, '']),
     `Today's jobs: ${todayUrl}`,
     `Everything recommended for you: ${recommendedUrl}`,
     '',

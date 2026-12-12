@@ -126,4 +126,5 @@ export const unsubscribePath = (token: string) => `/alerts/unsubscribe?${new URL
 // The daily digest (#134): today's new jobs, the email's setting, and its unsubscribe link
 export const todayPath = (days: 1 | 7) => `/me/today?days=${days}`
 export const DIGEST_SETTINGS_PATH = '/me/digest'
+export const digestSavePath = (id: string) => `/me/digest/saves/${encodeURIComponent(id)}`
 export const digestUnsubscribePath = (token: string) => `/digest/unsubscribe?${new URLSearchParams({ token })}`

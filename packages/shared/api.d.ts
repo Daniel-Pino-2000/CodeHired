@@ -220,13 +220,29 @@ export interface DigestJob extends Job {
   toCheck: QuotedRequirement[]
 }
 
-// GET /me/today: the new jobs first seen in (since, until] that use the profile's skills, in the
-// digest's sections. `needsSkills` is true (and every list empty) while the profile has no skills.
+// A save the digest suggests (#134): a pending action the user confirms with
+// POST /agent/actions/:id/confirm (the chat's own confirm), or turns down with
+// DELETE /me/digest/saves/:id. Nothing is saved until they confirm.
+export interface DigestSave {
+  id: string
+  jobId: string
+  title: string
+  company: string
+  // What confirming does, e.g. 'Save "Backend Engineer" at Acme as saved'
+  summary: string
+  expiresAt: string
+}
+
+// GET /me/today: the new jobs first seen in (since, until] that use the profile's skills (and,
+// when the user has saved searches, match one of them), in the digest's sections. `needsSkills`
+// is true (and every list empty) while the profile has no skills.
 export interface DigestResponse {
   since: string
   until: string
   needsSkills: boolean
-  // New jobs that use the profile's skills, before any were left out
+  // The user's saved searches (#22) the new jobs were narrowed by; 0: the skills alone
+  savedSearches: number
+  // New jobs that use the profile's skills (and match a saved search), before any were left out
   total: number
   // Read by the agent, a strong or possible fit, and no quoted requirement rules the profile out
   worthApplying: DigestJob[]
@@ -234,6 +250,8 @@ export interface DigestResponse {
   ruledOut: DigestJob[]
   // Good fit scores whose posting the agent hasn't read yet
   notChecked: DigestJob[]
+  // Saves the digest suggested and the user hasn't confirmed or turned down yet
+  toConfirm: DigestSave[]
 }
 
 // How often the digest email arrives; 'off' (the default) sends nothing

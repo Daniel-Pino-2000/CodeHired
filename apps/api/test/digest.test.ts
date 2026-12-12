@@ -117,6 +117,16 @@ async function subscribe (cookie: string, frequency = 'daily') {
   return request(app).put('/me/digest').set('Cookie', cookie).send({ frequency })
 }
 
+async function saveSearch (cookie: string, filters: Record<string, string>) {
+  const res = await request(app).post('/me/saved-searches').set('Cookie', cookie).send({ filters })
+  assert.equal(res.status, 201)
+}
+
+// The rows the digest's suggested saves are, as the agent reads them
+const pendingSaves = async (userId: number) =>
+  (await db.execute({ sql: 'SELECT id, session_key, application, summary, used_at FROM agent_pending_actions WHERE user_id = ? ORDER BY id', args: [userId] })).rows
+    .map((row) => ({ id: String(row.id), sessionKey: String(row.session_key), application: JSON.parse(String(row.application)) as unknown, summary: String(row.summary) }))
+
 async function setLastSent (userId: number, date: Date) {
   await db.execute({ sql: 'UPDATE digest_subscriptions SET last_sent_at = ? WHERE user_id = ?', args: [iso(date), userId] })
 }
@@ -128,7 +138,10 @@ const digestsOf = async (userId: number) =>
 const ids = (jobs: DigestJob[]) => jobs.map(({ id }) => id)
 
 beforeEach(async () => {
-  await db.executeMultiple('DELETE FROM digests; DELETE FROM digest_subscriptions; DELETE FROM jobs; DELETE FROM agent_job_requirements; DELETE FROM api_usage;')
+  await db.executeMultiple(`
+    DELETE FROM digests; DELETE FROM digest_subscriptions; DELETE FROM applications; DELETE FROM saved_searches;
+    DELETE FROM agent_pending_actions; DELETE FROM jobs; DELETE FROM agent_job_requirements; DELETE FROM api_usage;
+  `)
 })
 
 describe('GET /me/today', () => {
@@ -174,6 +187,31 @@ describe('GET /me/today', () => {
     const week = await request(app).get('/me/today?days=7').set('Cookie', cookie)
     assert.equal(week.body.total, 4)
     assert.equal((await request(app).get('/me/today?days=3').set('Cookie', cookie)).status, 400)
+  })
+
+  test('narrows the new jobs to the ones that match a saved search, when there are any', async () => {
+    const now = new Date()
+    const { cookie } = await signUp()
+    const firstSeen = new Date(now.getTime() - HOUR)
+    await addJob('remote-senior', { firstSeen })
+    await addJob('hybrid-senior', { firstSeen, workplace: 'hybrid' })
+    await addJob('remote-staff', { firstSeen, level: 'staff' })
+    // Matches both searches: listed once
+    await addJob('hybrid-staff', { firstSeen, workplace: 'hybrid', level: 'staff' })
+    // Matches a search, but uses none of the profile's skills
+    await addJob('hybrid-vue', { firstSeen, workplace: 'hybrid', technologies: ['vue'] })
+
+    const before = (await request(app).get('/me/today').set('Cookie', cookie)).body as DigestResponse
+    assert.equal(before.savedSearches, 0)
+    assert.equal(before.total, 4)
+
+    await saveSearch(cookie, { workplace: 'hybrid' })
+    await saveSearch(cookie, { level: 'staff' })
+    const digest = (await request(app).get('/me/today').set('Cookie', cookie)).body as DigestResponse
+    assert.equal(digest.savedSearches, 2)
+    assert.equal(digest.total, 3)
+    const listed = [...digest.worthApplying, ...digest.ruledOut, ...digest.notChecked]
+    assert.deepEqual(ids(listed).sort(), ['hybrid-senior', 'hybrid-staff', 'remote-staff'])
   })
 
   test('ignores readings past the agent\'s 30 days and ones it can\'t read', async () => {
@@ -295,6 +333,115 @@ describe('the digest job', () => {
     assert.equal(sent.length, 1)
   })
 
+  test('shortlists only the new jobs that match one of the subscriber\'s saved searches', async () => {
+    const user = await subscriber()
+    await saveSearch(user.cookie, { workplace: 'hybrid' })
+    await addJob('remote', { firstSeen: new Date(now.getTime() - HOUR) })
+    await addJob('hybrid', { firstSeen: new Date(now.getTime() - HOUR), workplace: 'hybrid' })
+    assert.deepEqual(await prepareDigests({ now }), { due: 1, pending: 1, empty: 0 })
+    assert.deepEqual((await digestsOf(user.id))[0].jobIds, ['hybrid'])
+  })
+
+  // GET /me/today reads the real clock, so these run the job at the real time too
+  async function subscriberNow (at: Date) {
+    const user = await subscriber()
+    await setLastSent(user.id, new Date(at.getTime() - 24 * HOUR))
+    return user
+  }
+
+  test('suggests saving the jobs worth applying to, and saves nothing itself', async () => {
+    const now = new Date()
+    const yesterday = new Date(now.getTime() - 24 * HOUR)
+    const user = await subscriberNow(now)
+    const other = await subscriberNow(now)
+    await addJob('good', { firstSeen: new Date(now.getTime() - HOUR), title: 'Python\n<Engineer>' })
+    await addJob('tracked', { firstSeen: new Date(now.getTime() - HOUR) })
+    await addJob('office', { firstSeen: new Date(now.getTime() - HOUR) })
+    await addReading('good', [], now)
+    await addReading('tracked', [], now)
+    await addReading('office', [OFFICE], now)
+    // Already in the user's applications: nothing to suggest
+    const tracked = await request(app).post('/me/applications').set('Cookie', user.cookie).send({ jobId: 'tracked', status: 'applied' })
+    assert.equal(tracked.status, 201)
+
+    await prepareDigests({ now })
+    const { mailer, sent } = fakeMailer()
+    assert.equal((await sendDigests({ mailer, siteUrl: SITE, budget: unlimited(), now })).sent, 2)
+
+    const saves = await pendingSaves(user.id)
+    assert.equal(saves.length, 1)
+    assert.equal(saves[0].sessionKey, 'digest')
+    // The exact body the agent's confirm sends to POST /me/applications
+    assert.deepEqual(saves[0].application, { job_id: 'good', status: 'saved', notes: '' })
+    assert.equal(saves[0].summary, 'Save "Python <Engineer>" at Acme as saved')
+    assert.equal((await pendingSaves(other.id)).length, 2)
+    // The user's applications are unchanged until they confirm
+    const applications = await request(app).get('/me/applications').set('Cookie', user.cookie)
+    assert.deepEqual(applications.body.data.map((a: { jobId: string }) => a.jobId), ['tracked'])
+
+    const email = sent.find(({ to }) => to === user.email)!
+    assert.match(email.html, /Saves to confirm/)
+    assert.match(email.html, /Save &quot;Python &lt;Engineer&gt;&quot; at Acme as saved/)
+    assert.ok(email.html.includes(`${SITE}/today#saves`))
+    assert.ok(email.text.includes('- Save "Python <Engineer>" at Acme as saved'))
+    // No link in the email confirms anything: the id stays out of it
+    assert.ok(!email.html.includes(saves[0].id))
+    assert.ok(!email.text.includes(saves[0].id))
+
+    // In the Today view, until confirmed or turned down
+    const today = (await request(app).get('/me/today').set('Cookie', user.cookie)).body as DigestResponse
+    assert.deepEqual(today.toConfirm.map(({ id, jobId, title, company, summary }) => ({ id, jobId, title, company, summary })), [
+      { id: saves[0].id, jobId: 'good', title: 'Python\n<Engineer>', company: 'Acme', summary: saves[0].summary }
+    ])
+    assert.equal(today.toConfirm[0].expiresAt, iso(new Date(now.getTime() + 7 * 24 * HOUR)))
+
+    // Tomorrow's digest lists the job again: still one suggestion
+    const tomorrow = new Date(now.getTime() + 24 * HOUR)
+    await addJob('another', { firstSeen: new Date(tomorrow.getTime() - HOUR) })
+    await addReading('another', [], tomorrow)
+    await setLastSent(user.id, yesterday)
+    await prepareDigests({ now: tomorrow })
+    await sendDigests({ mailer, siteUrl: SITE, budget: unlimited(), now: tomorrow })
+    assert.deepEqual((await pendingSaves(user.id)).map(({ application }) => (application as { job_id: string }).job_id).sort(), ['another', 'good'])
+  })
+
+  test('a suggested save can be turned down, by its user only', async () => {
+    const user = await subscriber()
+    const other = await signUp()
+    await addJob('good', { firstSeen: new Date(now.getTime() - HOUR) })
+    await addReading('good', [], now)
+    await prepareDigests({ now })
+    const { mailer } = fakeMailer()
+    await sendDigests({ mailer, siteUrl: SITE, budget: unlimited(), now })
+    const [save] = await pendingSaves(user.id)
+
+    assert.equal((await request(app).delete(`/me/digest/saves/${save.id}`)).status, 401)
+    assert.equal((await request(app).delete(`/me/digest/saves/${save.id}`).set('Cookie', other.cookie)).status, 404)
+    assert.equal((await request(app).delete(`/me/digest/saves/${save.id}`).set('Cookie', user.cookie)).status, 204)
+    assert.equal((await request(app).delete(`/me/digest/saves/${save.id}`).set('Cookie', user.cookie)).status, 404)
+    assert.deepEqual(await pendingSaves(user.id), [])
+  })
+
+  test('a job saved some other way leaves the list; an expired suggestion does too', async () => {
+    const now = new Date()
+    const user = await subscriberNow(now)
+    await addJob('good', { firstSeen: new Date(now.getTime() - HOUR) })
+    await addJob('later', { firstSeen: new Date(now.getTime() - HOUR) })
+    await addReading('good', [], now)
+    await addReading('later', [], now)
+    await prepareDigests({ now })
+    const { mailer } = fakeMailer()
+    await sendDigests({ mailer, siteUrl: SITE, budget: unlimited(), now })
+    const toConfirm = async () => ((await request(app).get('/me/today').set('Cookie', user.cookie)).body as DigestResponse).toConfirm
+    assert.equal((await toConfirm()).length, 2)
+
+    await request(app).post('/me/applications').set('Cookie', user.cookie).send({ jobId: 'good', status: 'saved' })
+    assert.deepEqual((await toConfirm()).map(({ jobId }) => jobId), ['later'])
+
+    await db.execute({ sql: 'UPDATE agent_pending_actions SET expires_at = ? WHERE user_id = ?', args: [Date.now() / 1000 - 1, user.id] })
+    assert.deepEqual(await toConfirm(), [])
+  })
+
   test('a day with nothing new is checked and sends nothing', async () => {
     const user = await subscriber()
     await addJob('vue', { firstSeen: new Date(now.getTime() - HOUR), technologies: ['vue'] })
@@ -367,13 +514,18 @@ describe('the digest job', () => {
     assert.deepEqual(await digestsOf(user.id), [])
   })
 
-  test('deleting the account deletes its digests and subscription', async () => {
+  test('deleting the account deletes its digests, subscription and suggested saves', async () => {
     const user = await subscriber()
     await addJob('unread', { firstSeen: new Date(now.getTime() - HOUR) })
+    await addJob('good', { firstSeen: new Date(now.getTime() - HOUR) })
+    await addReading('good', [], now)
     await prepareDigests({ now })
+    await sendDigests({ mailer: fakeMailer().mailer, siteUrl: SITE, budget: unlimited(), now })
+    assert.equal((await pendingSaves(user.id)).length, 1)
     const res = await request(app).delete('/me').set('Cookie', user.cookie).send({ password: 'correct horse battery' })
     assert.equal(res.status, 204)
     assert.deepEqual(await digestsOf(user.id), [])
+    assert.deepEqual(await pendingSaves(user.id), [])
     const { rows } = await db.execute({ sql: 'SELECT COUNT(*) AS n FROM digest_subscriptions WHERE user_id = ?', args: [user.id] })
     assert.equal(rows[0].n, 0)
   })
@@ -388,7 +540,7 @@ describe('the digest email', () => {
     } as unknown as DigestJob
     const email = renderDigestEmail({
       name: 'Ana',
-      digest: { worthApplying: [job], ruledOut: [], notChecked: [], total: 1 },
+      digest: { worthApplying: [job], ruledOut: [], notChecked: [], total: 1, toConfirm: [] },
       siteUrl: SITE,
       unsubscribeUrl: `${SITE}/unsubscribe?digest=t`
     })

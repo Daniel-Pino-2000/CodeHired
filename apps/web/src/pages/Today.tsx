@@ -1,9 +1,11 @@
 import { type ReactNode, useId } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import type { DigestJob, FitVerdict } from '@codehired/shared/api'
+import { DigestSaves } from '../components/DigestSaves.tsx'
 import { DigestSettings } from '../components/DigestSettings.tsx'
 import { JobCard } from '../components/JobCard.tsx'
 import { JobList } from '../components/JobList.tsx'
+import { AGENT_URL } from '../config.ts'
 import { useToday } from '../hooks/useJobs.ts'
 import styles from './Today.module.css'
 
@@ -45,9 +47,10 @@ const Quote = ({ label, quote }: { label: string, quote: string }) => (
   <p><span className={styles.noteLabel}>{label}</span> <q>{quote}</q></p>
 )
 
-// "Today" (#134): the new jobs first seen in the last day (or week) that use the profile's skills,
-// sorted by what each posting's quoted requirements say about the profile. The agent reads each
-// posting once for every user; nothing here calls a model. Behind ProtectedRoute.
+// "Today" (#134): the new jobs first seen in the last day (or week) that use the profile's skills
+// (and match a saved search, when the user has any), sorted by what each posting's quoted
+// requirements say about the profile, then the saves the digest email suggested. The agent reads
+// each posting once for every user; nothing here calls a model. Behind ProtectedRoute.
 export default function TodayPage () {
   const [searchParams, setSearchParams] = useSearchParams()
   const days = searchParams.get('days') === '7' ? 7 : 1
@@ -63,8 +66,9 @@ export default function TodayPage () {
       <header className={styles.header}>
         <h1>New for you</h1>
         <p className={styles.subtitle}>
-          Jobs CodeHired found in the {days === 7 ? 'last week' : 'last day'} that use your skills, checked against what
-          each posting asks for. <Link to='/recommendations'>Everything recommended for you</Link>
+          Jobs CodeHired found in the {days === 7 ? 'last week' : 'last day'} that use your skills
+          {digest && digest.savedSearches > 0 && <> and match one of your <Link to='/account'>saved searches</Link></>}, checked
+          against what each posting asks for. <Link to='/recommendations'>Everything recommended for you</Link>
         </p>
         <div className={styles.range} role='group' aria-label='How far back'>
           <button type='button' className={`button ${days === 1 ? 'button-primary' : 'button-secondary'}`} aria-pressed={days === 1} onClick={() => setDays(1)}>Last day</button>
@@ -119,6 +123,8 @@ export default function TodayPage () {
                   intro="A good fit score; the agent hasn't read these postings yet. Open one to check your fit."
                   jobs={digest.notChecked}
                 />
+                {/* Confirming goes through the agent, which runs in development and on Vercel (#127) */}
+                {AGENT_URL !== null && <DigestSaves saves={digest.toConfirm} />}
               </>
               )}
 

@@ -8,15 +8,18 @@
 //    within the day's model budget (#127); what it can't read today waits for tomorrow.
 // 3. `sendDigests`: each of today's pending rows is checked against the stored readings and
 //    emailed, within the email quota the alerts use. Only a sent (or empty) digest moves the
-//    user's cursor, so a digest that can't go out today is covered by tomorrow's.
+//    user's cursor, so a digest that can't go out today is covered by tomorrow's. The jobs worth
+//    applying to become suggested saves: pending actions the user confirms in CodeHired, as the
+//    chat's are (models/digest-save.ts). Nothing is saved without them.
 import type { Mailer } from '../alerts/mailer.js'
 import type { CallBudget } from '../ingest/budget.js'
 import { DigestModel, utcDay } from '../models/digest.js'
+import { DigestSaveModel } from '../models/digest-save.js'
 import { ProfileModel } from '../models/profile.js'
 import { RecommendationModel } from '../models/recommendation.js'
 import { toIsoSeconds } from '../utils/dates.js'
 import type { FitCandidate } from '../utils/fit.js'
-import { assemble, isEmpty, shortlist } from './build.js'
+import { assemble, isEmpty, searchFilters, shortlist } from './build.js'
 import { renderDigestEmail } from './email.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -47,7 +50,7 @@ export async function prepareDigests ({ now = new Date(), dryRun = false, log = 
     const since = subscription.lastSentAt > oldest ? subscription.lastSentAt : oldest
     const candidate = await candidateOf(subscription.userId)
     const { jobs, total } = candidate.skills.length > 0
-      ? await shortlist(candidate, since, until, now)
+      ? await shortlist(candidate, since, until, now, await searchFilters(subscription.userId))
       : { jobs: [], total: 0 }
     const jobIds = jobs.map(({ id }) => id)
 
@@ -125,8 +128,14 @@ export async function sendDigests ({ mailer, siteUrl, budget, now = new Date(), 
       break
     }
 
+    // Suggested once per job: a rerun after a failed send, or a later digest listing the job
+    // again, finds the pending save and makes no other
+    await DigestSaveModel.suggest(digest.userId, sections.worthApplying, now)
+    const worthIds = new Set(sections.worthApplying.map(({ id }) => id))
+    const toConfirm = (await DigestSaveModel.pending(digest.userId, now)).filter(({ jobId }) => worthIds.has(jobId))
+
     const { unsubscribeUrl, oneClickUrl } = digestUrls(siteUrl, digest.unsubscribeToken)
-    const email = renderDigestEmail({ name: digest.name, digest: { ...sections, total: digest.total }, siteUrl, unsubscribeUrl })
+    const email = renderDigestEmail({ name: digest.name, digest: { ...sections, total: digest.total, toConfirm }, siteUrl, unsubscribeUrl })
     try {
       await mailer.send({
         to: digest.email,

@@ -1,14 +1,17 @@
 // The daily digest's content (#134): plain code first, model last.
 //
-// 1. The new jobs (first seen in a window) that use the profile's skills, ranked with the shared
-//    fit score (#133), and the best `SHORTLIST_SIZE` of them kept.
+// 1. The new jobs (first seen in a window) that use the profile's skills and, when the user has
+//    saved searches (#22), match at least one of them, ranked with the shared fit score (#133), and
+//    the best `SHORTLIST_SIZE` of them kept.
 // 2. Each shortlisted posting's requirements as the agent read them, once per job for every user
 //    (`agent_job_requirements`, #151), compared with the profile in code (utils/requirements.ts).
 // 3. Sections assembled from those results: worth applying, ruled out by a quoted requirement, and
 //    good scores whose posting the agent hasn't read yet. No model writes any of it.
 import { db } from '../db/database.js'
 import { technologyLabel } from '../ingest/technologies.js'
-import { RecommendationModel } from '../models/recommendation.js'
+import { RecommendationModel, type RankFilters } from '../models/recommendation.js'
+import { SavedSearchModel } from '../models/saved-search.js'
+import { jobFiltersSchema } from '../schemas/job.js'
 import type { DigestJob, DigestResponse, FitVerdict, QuotedRequirement, RecommendedJob } from '../types.js'
 import { either, type FitCandidate } from '../utils/fit.js'
 import { decide, findingsFor, jobRequirementsSchema, scoreVerdict, VERDICT_LABELS, type Finding, type JobRequirements } from '../utils/requirements.js'
@@ -23,10 +26,23 @@ const READING_TTL_SECONDS = 30 * 24 * 3600
 
 const GOOD: ReadonlySet<FitVerdict> = new Set(['strong', 'possible'])
 
+// The user's saved searches (#22) as job filters. The profile's skills say what the user works
+// with; these say what else they want (a place, a salary, a company...), so a new job must match
+// one of them too. A search that no longer reads as filters (saved before a filter changed) is
+// skipped rather than dropping every job.
+export async function searchFilters (userId: number): Promise<RankFilters[]> {
+  return (await SavedSearchModel.getAll(userId)).flatMap(({ filters }) => {
+    const parsed = jobFiltersSchema.safeParse(filters)
+    if (!parsed.success) return []
+    const { sort: _sort, limit: _limit, offset: _offset, ...rest } = parsed.data
+    return [rest]
+  })
+}
+
 // The best new jobs for the candidate: the jobs first seen in (since, until] that use their
-// skills, best fit first, and how many there were
-export async function shortlist (candidate: FitCandidate, since: string, until: string, now: Date, limit = SHORTLIST_SIZE) {
-  const { data, total } = await RecommendationModel.rank(candidate, {}, limit, 0, now, { since, until })
+// skills and match one of `searches` (when there are any), best fit first, and how many there were
+export async function shortlist (candidate: FitCandidate, since: string, until: string, now: Date, searches: readonly RankFilters[] = [], limit = SHORTLIST_SIZE) {
+  const { data, total } = await RecommendationModel.rank(candidate, {}, limit, 0, now, { since, until, anyOf: searches })
   return { jobs: data, total }
 }
 
@@ -113,10 +129,11 @@ export const isEmpty = (digest: Pick<DigestResponse, 'worthApplying' | 'ruledOut
   digest.worthApplying.length + digest.ruledOut.length + digest.notChecked.length === 0
 
 // GET /me/today: the digest of the jobs first seen in (since, until], built on request
-export async function buildDigest (candidate: FitCandidate, since: string, until: string, now: Date): Promise<DigestResponse> {
+export async function buildDigest (candidate: FitCandidate, searches: readonly RankFilters[], since: string, until: string, now: Date): Promise<Omit<DigestResponse, 'toConfirm'>> {
+  const savedSearches = searches.length
   if (candidate.skills.length === 0) {
-    return { since, until, needsSkills: true, total: 0, worthApplying: [], ruledOut: [], notChecked: [] }
+    return { since, until, needsSkills: true, savedSearches, total: 0, worthApplying: [], ruledOut: [], notChecked: [] }
   }
-  const { jobs, total } = await shortlist(candidate, since, until, now)
-  return { since, until, needsSkills: false, total, ...(await assemble(candidate, jobs, now)) }
+  const { jobs, total } = await shortlist(candidate, since, until, now, searches)
+  return { since, until, needsSkills: false, savedSearches, total, ...(await assemble(candidate, jobs, now)) }
 }

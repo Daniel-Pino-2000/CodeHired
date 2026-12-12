@@ -354,7 +354,9 @@ deployed, and its variables: [deploy.md](deploy.md#the-agent-demo). What it chan
   limit is used up for now..."), never a `500`. The fit check answers `429`.
 - **The reply** lists the tools the agent ran (`tool_calls`: name, arguments, whether it worked)
   and `chats_left_today`, for the assistant page (`apps/web/src/pages/Assistant.tsx`), which also
-  shows the confirm button of each pending save.
+  shows the confirm button of each pending save. The daily digest's suggested saves (#134) use the
+  same store and confirm: the API writes them with `session_key` `digest` and the user's id, so
+  any session of that user (checked with `GET /auth/me`) can confirm one, for 7 days.
 - **Logs:** no trajectory file (the file system is read-only); the log line of each request, and
   one with the day's token total, go to the function's log.
 

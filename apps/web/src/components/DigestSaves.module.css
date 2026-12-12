@@ -1,0 +1,57 @@
+.section {
+  margin-top: 32px;
+  padding: 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-brand-soft);
+}
+
+.section h2 {
+  font-size: 22px;
+}
+
+.list {
+  display: grid;
+  gap: 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  gap: 4px;
+}
+
+.item p {
+  margin: 0;
+}
+
+.item a {
+  color: var(--color-brand);
+  font-weight: 600;
+}
+
+.summary {
+  font-size: 14px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.saved {
+  font-size: 14px;
+}
+
+.error {
+  color: var(--color-danger);
+  font-size: 14px;
+}

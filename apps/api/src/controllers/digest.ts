@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express'
 import { z } from 'zod'
-import { buildDigest } from '../digest/build.js'
+import { buildDigest, searchFilters } from '../digest/build.js'
+import { DigestSaveModel } from '../models/digest-save.js'
 import { DigestModel } from '../models/digest.js'
 import { ProfileModel } from '../models/profile.js'
 import { DIGEST_FREQUENCIES } from '../types.js'
@@ -13,11 +14,12 @@ const todaySchema = z.object({
 })
 const settingsSchema = z.object({ frequency: z.enum(DIGEST_FREQUENCIES) })
 const tokenSchema = z.string().trim().min(16).max(64)
+const saveIdSchema = z.string().min(1).max(64)
 
 // The daily digest (#134). Every handler but unsubscribe runs behind requireAuth.
 export class DigestController {
   // GET /me/today: the digest of the jobs first seen in the last day (or week), built on request
-  // from the stored readings: no model call
+  // from the stored readings (no model call), and the saves the digest emails suggested
   static async today (req: Request, res: Response) {
     const query = todaySchema.safeParse(req.query)
     if (!query.success) {
@@ -27,7 +29,18 @@ export class DigestController {
     const since = toIsoSeconds(new Date(now.getTime() - Number(query.data.days) * 24 * HOUR_MS))
     const profile = await ProfileModel.get(req.user!.id)
     const candidate = { skills: profile.skills, levels: profile.desiredLevels, workplaces: profile.desiredWorkplaces }
-    return res.json(await buildDigest(candidate, since, toIsoSeconds(now), now))
+    const digest = await buildDigest(candidate, await searchFilters(req.user!.id), since, toIsoSeconds(now), now)
+    return res.json({ ...digest, toConfirm: await DigestSaveModel.pending(req.user!.id, now) })
+  }
+
+  // DELETE /me/digest/saves/:id: the user turns a suggested save down. Confirming one goes through
+  // the agent (POST /agent/actions/:id/confirm), as a save the chat proposed does.
+  static async dismissSave (req: Request, res: Response) {
+    const id = saveIdSchema.safeParse(req.params.id)
+    if (!id.success || !(await DigestSaveModel.dismiss(req.user!.id, id.data))) {
+      return res.status(404).json({ error: 'There is no suggested save with this id' })
+    }
+    return res.sendStatus(204)
   }
 
   static async getSettings (req: Request, res: Response) {

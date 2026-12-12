@@ -6,10 +6,15 @@ import type { JobFilters, JobFit, Level, RecommendationsResponse, Workplace } fr
 import { JOB_COLUMNS, JOBS_WITH_COMPANY, jobFilterClauses, jobsFrom, toJob } from './job.js'
 import { ProfileModel } from './profile.js'
 
+export type RankFilters = Omit<JobFilters, 'sort' | 'limit' | 'offset'>
+
 export interface RankScope {
   since?: string
   until?: string
   ids?: readonly string[]
+  // The digest (#134): only jobs that also match at least one of these filter sets (the user's
+  // saved searches, #22). Empty or missing: no filter beyond `filters`.
+  anyOf?: readonly RankFilters[]
 }
 
 interface Scored {
@@ -47,13 +52,42 @@ export class RecommendationModel {
 
   static async rank (
     candidate: FitCandidate,
-    filters: Omit<JobFilters, 'sort' | 'limit' | 'offset'>,
+    filters: RankFilters,
     limit: number,
     offset: number,
     now: Date = new Date(),
     // The daily digest (#134): only jobs CodeHired first saw in (since, until], or only these ids
-    { since, until, ids }: RankScope = {}
+    { anyOf, ...scope }: RankScope = {}
   ) {
+    let ranked: Scored[]
+    if (anyOf === undefined || anyOf.length === 0) {
+      ranked = await RecommendationModel.scored(candidate, filters, now, scope)
+    } else {
+      // A job that matches several of the sets is ranked once
+      const byId = new Map<string, Scored>()
+      for (const set of anyOf) {
+        for (const job of await RecommendationModel.scored(candidate, { ...filters, ...set }, now, scope)) byId.set(job.id, job)
+      }
+      ranked = [...byId.values()]
+    }
+    ranked.sort(byFit)
+
+    const page = ranked.slice(offset, offset + limit)
+    const jobs = await RecommendationModel.jobsById(page.map(({ id }) => id))
+
+    return {
+      data: page.flatMap(({ id, fit }) => {
+        const job = jobs.get(id)
+        return job ? [{ ...toJob(job), fit }] : []
+      }),
+      total: ranked.length,
+      limit,
+      offset
+    }
+  }
+
+  // Every job that matches the filters and uses one of the profile's skills, with its fit
+  private static async scored (candidate: FitCandidate, filters: RankFilters, now: Date, { since, until, ids }: Omit<RankScope, 'anyOf'>): Promise<Scored[]> {
     const { where, args, match } = jobFilterClauses(filters, now)
     if (since !== undefined) {
       where.push('jobs.first_seen_at > @firstSeenAfter')
@@ -64,7 +98,7 @@ export class RecommendationModel {
       args.firstSeenUntil = until
     }
     if (ids !== undefined) {
-      if (ids.length === 0) return { data: [], total: 0, limit, offset }
+      if (ids.length === 0) return []
       where.push(`jobs.id IN (${ids.map((id, index) => {
         args[`id${index}`] = id
         return `@id${index}`
@@ -85,7 +119,7 @@ export class RecommendationModel {
       args
     })
 
-    const ranked = rows.map((row): Scored => ({
+    return rows.map((row): Scored => ({
       id: String(row.id),
       createdAt: String(row.created_at),
       fit: scoreFit({
@@ -94,20 +128,7 @@ export class RecommendationModel {
         level: row.level as Level,
         workplace: row.workplace as Workplace
       }, candidate)
-    })).sort(byFit)
-
-    const page = ranked.slice(offset, offset + limit)
-    const jobs = await RecommendationModel.jobsById(page.map(({ id }) => id))
-
-    return {
-      data: page.flatMap(({ id, fit }) => {
-        const job = jobs.get(id)
-        return job ? [{ ...toJob(job), fit }] : []
-      }),
-      total: ranked.length,
-      limit,
-      offset
-    }
+    }))
   }
 
   private static async jobsById (ids: string[]) {
