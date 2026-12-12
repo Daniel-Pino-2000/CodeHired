@@ -16,7 +16,9 @@ export const USER_TABLES = [
   'resumes',
   'resume_facts',
   'agent_user_chats',
-  'agent_pending_actions'
+  'agent_pending_actions',
+  'digest_subscriptions',
+  'digests'
 ] as const
 
 function toUser (row: Row): User {

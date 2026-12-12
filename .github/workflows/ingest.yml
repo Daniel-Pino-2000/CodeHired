@@ -125,3 +125,53 @@ jobs:
           SITE_URL: ${{ secrets.SITE_URL }}
           NODE_ENV: production
         run: pnpm alerts
+
+      # The daily digest (#134), in three steps. 1: today's shortlist for every subscriber who is
+      # due. Skipped, like the alerts, until the email settings are set
+      - name: Prepare job digests
+        if: ${{ !cancelled() && inputs.dry_run != true }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERTS_FROM: ${{ secrets.ALERTS_FROM }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          NODE_ENV: production
+        run: pnpm digest --prepare
+
+      # 2: the agent reads the shortlisted postings nobody has read yet, once per job, within the
+      # day's model budget it shares with the live site (#127). Skipped without the agent's model
+      # secrets: the digest then lists those jobs as not checked yet
+      - uses: astral-sh/setup-uv@v6
+        if: ${{ !cancelled() && inputs.dry_run != true }}
+      - name: Read the shortlisted postings
+        if: ${{ !cancelled() && inputs.dry_run != true }}
+        working-directory: apps/agent
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+          AGENT_BASE_URL: ${{ secrets.AGENT_BASE_URL }}
+          AGENT_MODEL: ${{ secrets.AGENT_MODEL }}
+          AGENT_API_KEY: ${{ secrets.AGENT_API_KEY }}
+          AGENT_DAILY_TOKEN_BUDGET: ${{ secrets.AGENT_DAILY_TOKEN_BUDGET }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+        # The agent reads each job through the API, at the site's /api
+        run: CODEHIRED_API_URL="${SITE_URL%/}/api" uv run --frozen digest-read
+
+      # 3: email every digest that has something worth sending
+      - name: Send job digests
+        if: ${{ !cancelled() && inputs.dry_run != true }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERTS_FROM: ${{ secrets.ALERTS_FROM }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          NODE_ENV: production
+        run: pnpm digest --send

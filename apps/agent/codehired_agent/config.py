@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     agent_chats_per_user_per_day: int = 0
     # A request starts only while the daily budget has this many tokens left: about one chat
     agent_min_tokens_to_start: int = 10_000
+    # Postings one run of `digest-read` (the daily digest, #134) may read with the model: about
+    # 4,000 to 6,000 tokens each, from the same daily budget as the site
+    agent_digest_max_reads: int = 10
     # POST /agent/chat answers 401 without a signed-in session (the hosted demo)
     agent_require_sign_in: bool = False
 

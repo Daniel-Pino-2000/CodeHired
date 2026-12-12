@@ -22,6 +22,7 @@
     "ingest": "pnpm --filter @codehired/api ingest",
     "companies:check": "pnpm --filter @codehired/api companies:check",
     "alerts": "pnpm --filter @codehired/api alerts",
+    "digest": "pnpm --filter @codehired/api digest",
     "test:e2e": "playwright test",
     "test:e2e:install": "playwright install --with-deps chromium",
     "typecheck:e2e": "tsc -p e2e/tsconfig.json"

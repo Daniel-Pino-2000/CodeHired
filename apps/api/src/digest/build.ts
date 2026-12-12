@@ -1,0 +1,122 @@
+// The daily digest's content (#134): plain code first, model last.
+//
+// 1. The new jobs (first seen in a window) that use the profile's skills, ranked with the shared
+//    fit score (#133), and the best `SHORTLIST_SIZE` of them kept.
+// 2. Each shortlisted posting's requirements as the agent read them, once per job for every user
+//    (`agent_job_requirements`, #151), compared with the profile in code (utils/requirements.ts).
+// 3. Sections assembled from those results: worth applying, ruled out by a quoted requirement, and
+//    good scores whose posting the agent hasn't read yet. No model writes any of it.
+import { db } from '../db/database.js'
+import { technologyLabel } from '../ingest/technologies.js'
+import { RecommendationModel } from '../models/recommendation.js'
+import type { DigestJob, DigestResponse, FitVerdict, QuotedRequirement, RecommendedJob } from '../types.js'
+import { either, type FitCandidate } from '../utils/fit.js'
+import { decide, findingsFor, jobRequirementsSchema, scoreVerdict, VERDICT_LABELS, type Finding, type JobRequirements } from '../utils/requirements.js'
+
+// Postings per user the digest looks at closely: the agent reads at most this many per digest
+export const SHORTLIST_SIZE = 10
+export const MAX_WORTH_APPLYING = 3
+export const MAX_RULED_OUT = 3
+export const MAX_NOT_CHECKED = 3
+// The agent keeps a reading this long (RequirementsStore's ttl)
+const READING_TTL_SECONDS = 30 * 24 * 3600
+
+const GOOD: ReadonlySet<FitVerdict> = new Set(['strong', 'possible'])
+
+// The best new jobs for the candidate: the jobs first seen in (since, until] that use their
+// skills, best fit first, and how many there were
+export async function shortlist (candidate: FitCandidate, since: string, until: string, now: Date, limit = SHORTLIST_SIZE) {
+  const { data, total } = await RecommendationModel.rank(candidate, {}, limit, 0, now, { since, until })
+  return { jobs: data, total }
+}
+
+// The newest reading of each job the agent has, by job id. Keyed by job only: the API doesn't
+// hash descriptions the way the agent does, and the agent replaces a job's older readings when it
+// reads an edited posting.
+export async function readingsFor (ids: readonly string[], now: Date): Promise<Map<string, JobRequirements>> {
+  const readings = new Map<string, JobRequirements>()
+  if (ids.length === 0) return readings
+  const { rows } = await db.execute({
+    sql: `
+      SELECT job_id, findings FROM agent_job_requirements
+      WHERE job_id IN (${ids.map(() => '?').join(', ')}) AND extracted_at >= ?
+      ORDER BY extracted_at DESC
+    `,
+    args: [...ids, now.getTime() / 1000 - READING_TTL_SECONDS]
+  })
+  for (const row of rows) {
+    const id = String(row.job_id)
+    if (readings.has(id)) continue
+    try {
+      const parsed = jobRequirementsSchema.safeParse(JSON.parse(String(row.findings)))
+      // Stored by an agent version whose shape no longer reads: as if unread
+      if (parsed.success) readings.set(id, parsed.data)
+    } catch {}
+  }
+  return readings
+}
+
+const quoted = ({ category, requirement, quote }: Finding): QuotedRequirement => ({ category, requirement, quote })
+
+function skillsLine (job: RecommendedJob) {
+  const { matchedSkills, missingSkills } = job.fit
+  const parts = []
+  if (matchedSkills.length > 0) parts.push(`uses ${matchedSkills.map(technologyLabel).join(', ')}`)
+  if (missingSkills.length > 0) parts.push(`also asks for ${missingSkills.map(technologyLabel).join(', ')}`)
+  return parts.join('; ')
+}
+
+function why (job: RecommendedJob, verdict: FitVerdict) {
+  const score = job.fit.score === null ? '' : ` (${job.fit.score}/100)`
+  const skills = skillsLine(job)
+  return `${VERDICT_LABELS[verdict]}${score}${skills ? `: ${skills}` : ''}.`
+}
+
+// The digest of the ranked jobs, in its sections
+export async function assemble (candidate: FitCandidate, ranked: readonly RecommendedJob[], now: Date) {
+  const readings = await readingsFor(ranked.map(({ id }) => id), now)
+  const worthApplying: DigestJob[] = []
+  const ruledOut: DigestJob[] = []
+  const notChecked: DigestJob[] = []
+
+  for (const job of ranked) {
+    const band = scoreVerdict(job.fit.score)
+    const reading = readings.get(job.id)
+    if (!reading) {
+      if (GOOD.has(band)) notChecked.push({ ...job, verdict: null, why: why(job, band), ruledOutBy: null, toCheck: [] })
+      continue
+    }
+
+    const findings = findingsFor(reading.requirements, candidate)
+    const mismatch = job.fit.workplaceMatch === 'mismatch'
+      ? `the job is ${job.workplace}, you want ${either(candidate.workplaces)}.`
+      : null
+    const { verdict, cappedBy } = decide(job.fit.score, findings, mismatch)
+    // Required, and the profile can't tell: the user should look before applying
+    const toCheck = findings.filter((finding) => finding.dealBreaker && finding.candidate === 'unknown').map(quoted)
+
+    if (GOOD.has(verdict)) {
+      worthApplying.push({ ...job, verdict, why: why(job, verdict), ruledOutBy: null, toCheck })
+    } else if (GOOD.has(band) && cappedBy) {
+      ruledOut.push({ ...job, verdict, why: why(job, band), ruledOutBy: quoted(cappedBy), toCheck })
+    }
+  }
+
+  return {
+    worthApplying: worthApplying.slice(0, MAX_WORTH_APPLYING),
+    ruledOut: ruledOut.slice(0, MAX_RULED_OUT),
+    notChecked: notChecked.slice(0, MAX_NOT_CHECKED)
+  }
+}
+
+export const isEmpty = (digest: Pick<DigestResponse, 'worthApplying' | 'ruledOut' | 'notChecked'>) =>
+  digest.worthApplying.length + digest.ruledOut.length + digest.notChecked.length === 0
+
+// GET /me/today: the digest of the jobs first seen in (since, until], built on request
+export async function buildDigest (candidate: FitCandidate, since: string, until: string, now: Date): Promise<DigestResponse> {
+  if (candidate.skills.length === 0) {
+    return { since, until, needsSkills: true, total: 0, worthApplying: [], ruledOut: [], notChecked: [] }
+  }
+  const { jobs, total } = await shortlist(candidate, since, until, now)
+  return { since, until, needsSkills: false, total, ...(await assemble(candidate, jobs, now)) }
+}

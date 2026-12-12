@@ -14,6 +14,7 @@
     "ingest": "tsx --env-file-if-exists=.env src/ingest/cli.ts",
     "companies:check": "tsx src/ingest/check-companies.ts",
     "alerts": "tsx --env-file-if-exists=.env src/alerts/cli.ts",
+    "digest": "tsx --env-file-if-exists=.env src/digest/cli.ts",
     "test": "node --import tsx --import ./test/setup.ts --test \"test/**/*.test.ts\""
   },
   "dependencies": {

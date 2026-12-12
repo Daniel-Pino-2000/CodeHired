@@ -39,7 +39,7 @@ export interface FitJob {
 }
 
 // 'junior', 'intern or junior', 'remote, hybrid or onsite'
-const either = (values: readonly string[]) =>
+export const either = (values: readonly string[]) =>
   values.length < 2 ? values.join('') : `${values.slice(0, -1).join(', ')} or ${values.at(-1)}`
 
 // Rounds halves up, as the agent does: Python's round() would round them to even

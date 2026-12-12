@@ -12,16 +12,16 @@ export interface AlertEmailInput {
   siteUrl: string
 }
 
-const escapeHtml = (text: string) => text
+export const escapeHtml = (text: string) => text
   .replaceAll('&', '&amp;')
   .replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;')
   .replaceAll("'", '&#39;')
 
-const jobUrl = (siteUrl: string, job: Job) => `${siteUrl}/jobs/${encodeURIComponent(job.id)}`
+export const jobUrl = (siteUrl: string, job: Job) => `${siteUrl}/jobs/${encodeURIComponent(job.id)}`
 
-function jobLine (job: Job) {
+export function jobLine (job: Job) {
   return [job.company, job.location || job.workplace].filter(Boolean).join(' · ')
 }
 
