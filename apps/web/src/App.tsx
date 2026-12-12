@@ -21,6 +21,7 @@ const SourcesPage = lazy(() => import('./pages/Sources.tsx'))
 const LoginPage = lazy(() => import('./pages/Login.tsx'))
 const RegisterPage = lazy(() => import('./pages/Register.tsx'))
 const UnsubscribePage = lazy(() => import('./pages/Unsubscribe.tsx'))
+const PrivacyPage = lazy(() => import('./pages/Privacy.tsx'))
 const AccountPage = lazy(() => import('./pages/Account.tsx'))
 const SavedPage = lazy(() => import('./pages/Saved.tsx'))
 const ApplicationsPage = lazy(() => import('./pages/Applications.tsx'))
@@ -102,6 +103,7 @@ export default function App () {
         <Route path='login' element={<LoginPage />} />
         <Route path='register' element={<RegisterPage />} />
         <Route path='unsubscribe' element={<UnsubscribePage />} />
+        <Route path='privacy' element={<PrivacyPage />} />
 
         {/* Pages that need an account */}
         <Route element={<ProtectedRoute />}>
