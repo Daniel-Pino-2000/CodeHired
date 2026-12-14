@@ -89,7 +89,19 @@ class ProviderUnavailable(ProviderError):
 
 
 class ProviderRateLimited(ProviderUnavailable):
-    """A 429."""
+    """A 429. `daily` is true when the server says a per-day limit ran out (Groq's tokens or
+    requests per day), which no short wait cures; otherwise it is a per-minute limit."""
+
+    def __init__(
+        self,
+        message: str,
+        retry_after: float | None = None,
+        rate_limits: dict[str, str] | None = None,
+        *,
+        daily: bool = False,
+    ) -> None:
+        super().__init__(message, retry_after, rate_limits)
+        self.daily = daily
 
 
 class ChatProvider(Protocol):

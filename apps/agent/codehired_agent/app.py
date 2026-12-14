@@ -38,7 +38,7 @@ from codehired_agent.fitcheck import (
     compare,
     extract_requirements,
 )
-from codehired_agent.loop import Guards, run_agent
+from codehired_agent.loop import MODEL_DAILY_LIMIT_MESSAGE, Guards, run_agent
 from codehired_agent.mcp_server import build_server
 from codehired_agent.models import Application, JobDetail, ResumeFact
 from codehired_agent.pending import (
@@ -54,7 +54,7 @@ from codehired_agent.providers.base import (
     ProviderError,
     ProviderRateLimited,
 )
-from codehired_agent.providers.retry import RetryOnceOnRateLimit
+from codehired_agent.providers.retry import RetryOnRateLimit
 from codehired_agent.ratelimit import RateLimiter
 from codehired_agent.tailor import GapQuestion, TailorError, Tailoring, gap_questions, tailor
 from codehired_agent.tools.applications import PendingActionInfo
@@ -166,8 +166,8 @@ def create_app(
     app.state.pending = pending or PendingActionStore(db)
     store: PendingActionStore = app.state.pending
     configured = provider or provider_from_settings(settings)
-    # The provider's 429 gets one short wait and retry (providers/retry.py)
-    model = RetryOnceOnRateLimit(configured) if configured is not None else None
+    # The provider's per-minute 429 is waited out (providers/retry.py)
+    model = RetryOnRateLimit(configured) if configured is not None else None
     log = trajectory_log or TrajectoryLog(settings.agent_log_path)
     limiter = RateLimiter(settings.agent_rate_limit_per_minute)
     readings = requirements_store or RequirementsStore(db)
@@ -270,7 +270,7 @@ def create_app(
         server = build_server(client, settings.agent_resume_path, pending=store)
         history = [Message(role=t.role, content=t.content) for t in body.history]
         async with Client(server) as tools:
-            result = await run_agent(model, tools, body.message, history, guards)
+            result = await run_agent(model.for_request(), tools, body.message, history, guards)
         log.write(result.trajectory)
         await count_tokens("chat", result.trajectory.input_tokens + result.trajectory.output_tokens)
         return ChatReply(
@@ -473,6 +473,8 @@ def create_app(
 
 
 def model_busy(exc: ProviderRateLimited) -> HTTPException:
+    if exc.daily:
+        return HTTPException(429, MODEL_DAILY_LIMIT_MESSAGE)
     headers = {"Retry-After": str(math.ceil(exc.retry_after))} if exc.retry_after else None
     return HTTPException(
         429, "The AI model is busy right now. Try again in a minute.", headers=headers

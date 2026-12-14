@@ -1,12 +1,18 @@
-"""One short retry after the provider's 429, for the agent service (#127).
+"""Waiting out the provider's per-minute 429, for the agent service (#127, #173).
 
-Groq's free plan allows about 8,000 tokens a minute, and one chat can pass that: its 429 then says
-in `retry-after` how many seconds to wait. A wait up to `max_wait_seconds` is honoured once; a
-longer one (a daily limit) or a second 429 goes up as `ProviderRateLimited`, which the service
-turns into a clear message. The evaluation runner has its own, patient retry (evals/runner.py).
+Groq's free plan allows about 8,000 tokens a minute, and one chat passes that in three or four
+model calls: each carries about 2,700 tokens of instructions and tool schemas plus the tool
+results so far. Its 429 then says in `retry-after` how many seconds to wait. Those waits are
+honoured, as many times as needed, until they add up to `max_total_wait_seconds` for one request,
+or would end later than `deadline_seconds` after its first call: the Vercel function stops at 120
+seconds (`maxDuration` in vercel.json), and the chat still has to answer. A daily-limit 429, a 429
+with no `retry-after`, or one that would pass those limits goes up as `ProviderRateLimited`, which
+the service turns into a clear message. The evaluation runner has its own, patient retry
+(evals/runner.py).
 """
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable
 
 from codehired_agent.providers.base import (
@@ -18,23 +24,53 @@ from codehired_agent.providers.base import (
     ToolSpec,
 )
 
-DEFAULT_MAX_WAIT_SECONDS = 20.0
+DEFAULT_MAX_TOTAL_WAIT_SECONDS = 60.0
+# From the request's first model call; leaves the last call and the answer time before 120 s
+DEFAULT_DEADLINE_SECONDS = 90.0
 
 
-class RetryOnceOnRateLimit:
+class _WaitBudget:
+    """The waits one request has made, and when its first model call started."""
+
+    def __init__(self) -> None:
+        self.waited = 0.0
+        self.started: float | None = None
+
+
+class RetryOnRateLimit:
+    """Retries a per-minute 429 after its `retry-after`. Calls through one wrapper share one wait
+    budget: `for_request()` gives a wrapper with a fresh budget for a request that makes several
+    model calls (a chat). Without it each `complete` call has a budget of its own."""
+
     def __init__(
         self,
         provider: ChatProvider,
-        max_wait_seconds: float = DEFAULT_MAX_WAIT_SECONDS,
+        max_total_wait_seconds: float = DEFAULT_MAX_TOTAL_WAIT_SECONDS,
+        deadline_seconds: float = DEFAULT_DEADLINE_SECONDS,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        clock: Callable[[], float] = time.monotonic,
+        _budget: _WaitBudget | None = None,
     ) -> None:
         self._provider = provider
-        self._max_wait = max_wait_seconds
+        self._max_total_wait = max_total_wait_seconds
+        self._deadline = deadline_seconds
         self._sleep = sleep
+        self._clock = clock
+        self._budget = _budget
 
     @property
     def model(self) -> str:
         return self._provider.model
+
+    def for_request(self) -> "RetryOnRateLimit":
+        return RetryOnRateLimit(
+            self._provider,
+            self._max_total_wait,
+            self._deadline,
+            self._sleep,
+            self._clock,
+            _WaitBudget(),
+        )
 
     async def complete(
         self,
@@ -43,10 +79,20 @@ class RetryOnceOnRateLimit:
         *,
         response_schema: JsonSchema | None = None,
     ) -> ChatResponse:
-        try:
-            return await self._provider.complete(messages, tools, response_schema=response_schema)
-        except ProviderRateLimited as exc:
-            if exc.retry_after is None or exc.retry_after > self._max_wait:
-                raise
-            await self._sleep(exc.retry_after)
-        return await self._provider.complete(messages, tools, response_schema=response_schema)
+        budget = self._budget or _WaitBudget()
+        if budget.started is None:
+            budget.started = self._clock()
+        while True:
+            try:
+                return await self._provider.complete(
+                    messages, tools, response_schema=response_schema
+                )
+            except ProviderRateLimited as exc:
+                wait = exc.retry_after
+                if exc.daily or wait is None:
+                    raise
+                ends_at = self._clock() - budget.started + wait
+                if budget.waited + wait > self._max_total_wait or ends_at > self._deadline:
+                    raise
+                await self._sleep(wait)
+                budget.waited += wait

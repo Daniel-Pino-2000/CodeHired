@@ -1,9 +1,11 @@
 """The tools through an in-process MCP client, as Claude Desktop or the agent loop sees them."""
 
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 import respx
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
@@ -11,6 +13,7 @@ from mcp.types import CallToolResult, TextContent
 from codehired_agent.api_client import ApiClient
 from codehired_agent.mcp_server import TOOLS_VERSION, build_server
 from codehired_agent.tools.job import DESCRIPTION_START
+from codehired_agent.tools.search import US_STATES
 from tests.conftest import API_URL, job_detail_json, job_json, page_json
 
 JOB_ID = "5f0c6a9e-1b2c-4d3e-8f90-123456789abc"
@@ -113,6 +116,50 @@ async def test_search_with_several_levels_and_workplaces(api: respx.MockRouter) 
     assert params["level"] == "intern,junior"
     assert params["workplace"] == "remote,hybrid"
     assert "employmentType" not in params
+
+
+@pytest.mark.parametrize(
+    ("state", "code"),
+    [
+        ("Florida", "FL"),
+        ("new york", "NY"),
+        ("fl", "FL"),
+        ("D.C.", "DC"),
+        ("  North   Dakota ", "ND"),
+    ],
+)
+async def test_a_state_name_or_code_searches_that_state(
+    api: respx.MockRouter, state: str, code: str
+) -> None:
+    route = api.get("/jobs").respond(json=page_json())
+
+    result = await call("search_jobs", {"text": "AI Engineer", "state": state})
+
+    assert not result.is_error
+    assert route.calls.last.request.url.params["state"] == code
+
+
+async def test_an_unknown_state_is_an_error_that_gives_the_format(api: respx.MockRouter) -> None:
+    result = await call("search_jobs", {"state": "Ontario"})
+
+    assert result.is_error
+    assert "two-letter US state code" in text_of(result)
+    assert not api.calls
+
+
+async def test_the_state_argument_has_no_pattern_for_the_provider_to_enforce() -> None:
+    # Groq checks tool arguments against the schema; a pattern would refuse "Florida" there
+    async with Client(build_server(ApiClient(API_URL))) as client:
+        listed = await client.list_tools()
+    search = next(t for t in listed.tools if t.name == "search_jobs")
+    state = search.input_schema["properties"]["state"]
+    assert "pattern" not in json.dumps(state)
+    assert "Two-letter US state code" in json.dumps(state)
+
+
+def test_the_state_table_matches_the_shared_one() -> None:
+    shared = Path(__file__).parents[3] / "packages" / "shared" / "us-states.json"
+    assert json.loads(shared.read_text(encoding="utf-8")) == US_STATES
 
 
 async def test_an_invented_enum_value_is_an_error_result(api: respx.MockRouter) -> None:

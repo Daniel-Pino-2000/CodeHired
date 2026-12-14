@@ -60,11 +60,9 @@ TOKEN_BUDGET_MESSAGE = (
     "answer. Try a narrower request."
 )
 PROVIDER_ERROR_MESSAGE = "I could not reach the language model: {error}"
-# The provider's 429 that a short wait didn't cure (providers/retry.py): a per-minute or daily limit
-MODEL_LIMIT_MESSAGE = (
-    "The language model's free limit is used up for now. Try again in a few minutes; if it "
-    "still says so, the day's limit is reached and it resets at 00:00 UTC."
-)
+# The provider's 429 that the waits didn't cure (providers/retry.py): per minute, or per day
+MODEL_BUSY_MESSAGE = "The model is busy; try again in a minute."
+MODEL_DAILY_LIMIT_MESSAGE = "The free model budget for today is used up; it resets at 00:00 UTC."
 EMPTY_ANSWER_MESSAGE = "I have no answer to that. Could you rephrase the request?"
 
 
@@ -150,7 +148,9 @@ async def run_agent(
             response = await provider.complete(messages, tools)
         except ProviderRateLimited as exc:
             trajectory.error = str(exc)
-            return finish("provider_error", MODEL_LIMIT_MESSAGE)
+            return finish(
+                "provider_error", MODEL_DAILY_LIMIT_MESSAGE if exc.daily else MODEL_BUSY_MESSAGE
+            )
         except ProviderError as exc:
             trajectory.error = str(exc)
             return finish("provider_error", PROVIDER_ERROR_MESSAGE.format(error=exc))
