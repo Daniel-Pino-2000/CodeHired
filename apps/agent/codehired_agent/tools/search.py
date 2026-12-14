@@ -1,5 +1,7 @@
 """search_jobs: find jobs with the GET /jobs filters and return a compact list."""
 
+import re
+
 from pydantic import BaseModel
 
 from codehired_agent.api_client import ApiClient, JobFilters
@@ -63,16 +65,21 @@ US_STATES: dict[str, str] = {
     "WI": "Wisconsin",
     "WY": "Wyoming",
 }
-_CODE_BY_NAME = {name.lower(): code for code, name in US_STATES.items()}
+_CODE_BY_NAME = {name.lower(): code for code, name in US_STATES.items()} | {
+    # The usual names of DC; "Washington" alone is the state
+    "washington dc": "DC",
+    "washington district of columbia": "DC",
+}
 STATE_FORMAT = "a two-letter US state code such as 'FL' or 'NY', or a state's full name"
 
 
 def state_code(value: object) -> object:
     """The `state` argument as a two-letter code: "fl" and "Florida" are both "FL", so the model
-    needn't spend a call on a validation error (#173). Anything else is refused with the format."""
+    needn't spend a call on a validation error (#173). Case, dots, commas, dashes and spaces don't
+    matter: "new-york" and "Washington, D.C." work too. Anything else is refused with the format."""
     if not isinstance(value, str):
         return value
-    cleaned = " ".join(value.replace(".", "").split())
+    cleaned = " ".join(re.sub(r"[-_,]", " ", value.replace(".", "")).split())
     code = cleaned.upper() if cleaned.upper() in US_STATES else _CODE_BY_NAME.get(cleaned.lower())
     if code is None:
         raise ValueError(f"Unknown US state {value!r}: use {STATE_FORMAT}.")
