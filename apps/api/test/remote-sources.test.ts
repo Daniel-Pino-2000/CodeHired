@@ -160,7 +160,9 @@ describe('Jobicy source', () => {
 describe('GET /jobs/:id', () => {
   test('credits the source of an ingested job and links to the original posting', async () => {
     const { fetch } = fakeFetch({ [REMOTEOK_URL]: await readFixture('remoteok.json') })
-    await ingestSource(createRemoteOkSource({ http: testHttp(fetch) }), { logger: silent })
+    // The fixture's postings are from October 2026: a fixed day keeps them under the 45-day age
+    // limit, which closes them from 2026-12-12 on
+    await ingestSource(createRemoteOkSource({ http: testHttp(fetch) }), { logger: silent, now: new Date('2026-11-01T00:00:00Z') })
 
     const list = await request(app).get('/jobs').query({ text: 'Front End Developer', limit: 50 })
     const job = (list.body.data as Job[]).find((candidate) => candidate.source?.name === 'Remote OK')!

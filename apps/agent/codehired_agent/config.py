@@ -1,10 +1,25 @@
 """Settings read from the environment (and an optional .env file)."""
 
+from typing import Any
+
+from pydantic import ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # An empty number or yes/no setting means "not set": GitHub Actions passes a secret that isn't
+    # set as an empty string (#168). Text settings keep "" as a value (AGENT_LOG_PATH: no file).
+    @field_validator("*", mode="before")
+    @classmethod
+    def _empty_is_default(cls, value: Any, info: ValidationInfo) -> Any:
+        if value == "" and info.field_name is not None:
+            # bool is an int too
+            default = cls.model_fields[info.field_name].default
+            if isinstance(default, int):
+                return default
+        return value
 
     codehired_api_url: str = "http://localhost:3000"
     # Only for `codehired-mcp` over stdio: the user's session token, for the tools that read their
