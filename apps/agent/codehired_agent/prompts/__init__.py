@@ -30,3 +30,11 @@ def tailor_prompt() -> str:
 
 def tailor_verify_prompt() -> str:
     return files(__package__).joinpath("tailor_verify.md").read_text(encoding="utf-8").strip()
+
+
+# Resume parsing (#135): the reading of an uploaded resume into roles, bullets and sections
+RESUME_PARSE_PROMPT_VERSION = "1"
+
+
+def resume_parse_prompt() -> str:
+    return files(__package__).joinpath("resume_parse.md").read_text(encoding="utf-8").strip()

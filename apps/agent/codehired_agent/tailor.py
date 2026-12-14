@@ -264,7 +264,7 @@ async def tailor(
     by_id = {s.id: s for s in every}
 
     usage = Usage()
-    generated, usage = await _ask(
+    generated, usage = await ask_json(
         provider,
         [
             Message(role="system", content=tailor_prompt()),
@@ -333,7 +333,7 @@ async def tailor(
     items += [(f"S{i}", s.text, src) for i, (s, src) in enumerate(suggestions, 1)]
     verdicts: dict[str, ModelItemCheck] = {}
     if items:
-        verification, usage = await _ask(
+        verification, usage = await ask_json(
             provider,
             [
                 Message(role="system", content=tailor_verify_prompt()),
@@ -435,7 +435,7 @@ def _reason(problems: Sequence[Problem]) -> str:
     return "Not in your resume or answers: " + ", ".join(parts) + "."
 
 
-async def _ask[T: BaseModel](
+async def ask_json[T: BaseModel](
     provider: ChatProvider,
     messages: list[Message],
     schema: JsonSchema,
@@ -443,10 +443,14 @@ async def _ask[T: BaseModel](
     usage: Usage,
     token_budget: int,
     failure: str = "The model's answer could not be read. Try again in a moment.",
+    *,
+    error: type[Exception] = TailorError,
+    over_budget: str = "Tailoring needs more of the model budget than is left. Try again later.",
 ) -> tuple[T, Usage]:
-    """One structured call, retried once on an answer that isn't valid when the budget allows."""
+    """One structured call, retried once on an answer that isn't valid when the budget allows.
+    Raises `error` with `failure` or `over_budget`. Resume parsing (resume_parse.py) uses it too."""
     if usage.total >= token_budget:
-        raise TailorError("Tailoring needs more of the model budget than is left. Try again later.")
+        raise error(over_budget)
     spent_before = usage.total
     for attempt in range(2):
         response = await provider.complete(messages, [], response_schema=schema)
@@ -459,7 +463,7 @@ async def _ask[T: BaseModel](
         except ValueError as exc:
             this_call = usage.total - spent_before
             if attempt == 1 or usage.total + this_call > token_budget:
-                raise TailorError(failure) from exc
+                raise error(failure) from exc
             messages = [
                 *messages,
                 Message(role="assistant", content=response.text[:4000]),
@@ -469,7 +473,7 @@ async def _ask[T: BaseModel](
                     "only, in the shape the instructions give.",
                 ),
             ]
-    raise TailorError(failure)  # pragma: no cover: the loop returns or raises
+    raise error(failure)  # pragma: no cover: the loop returns or raises
 
 
 def _parse[T: BaseModel](model: type[T], text: str) -> T:

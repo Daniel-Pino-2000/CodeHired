@@ -320,6 +320,9 @@ export interface ResumeFile {
   hasText: boolean
   // Technologies its text mentions that the saved profile's skills don't list yet
   suggestedSkills: string[]
+  // When the user last confirmed how this file reads as a structured resume (#135); null until
+  // they review it, and again after a new upload
+  reviewedAt: string | null
 }
 
 // GET /me/resume. `uploadsEnabled` is false until file storage is set up: the link still works.
@@ -351,6 +354,60 @@ export interface ResumeFact {
 // GET /me/resume/facts
 export interface ResumeFacts {
   facts: ResumeFact[]
+}
+
+// The resume as structured data (#135): the agent reads the uploaded file into it, the user
+// reviews and corrects it, and tailoring builds on it. Keys are one word, so the agent (snake_case)
+// sends the same object. An empty string means "not stated".
+export interface ResumeItem {
+  // Unique in the resume (`b12`): tailored lines cite it
+  id: string
+  text: string
+}
+
+export interface ResumeRole {
+  id: string
+  title: string
+  company: string
+  location: string
+  // As the resume writes them: "Jan 2020", "2021", "Present"
+  start: string
+  end: string
+  bullets: ResumeItem[]
+}
+
+export interface ResumeEducation {
+  id: string
+  school: string
+  degree: string
+  start: string
+  end: string
+  details: ResumeItem[]
+}
+
+// Anything else: projects, certifications, awards, languages...
+export interface ResumeSection {
+  id: string
+  heading: string
+  items: ResumeItem[]
+}
+
+export interface StructuredResume {
+  name: string
+  headline: string
+  summary: ResumeItem[]
+  experience: ResumeRole[]
+  education: ResumeEducation[]
+  skills: string[]
+  sections: ResumeSection[]
+}
+
+// GET and PUT /me/resume/structured: the structure the user confirmed for their uploaded file.
+// A PUT sends `uploadedAt` of the file it was read from, and is refused once that file is replaced.
+export interface ReviewedResume {
+  resume: StructuredResume
+  uploadedAt: string
+  reviewedAt: string
 }
 
 // Every error answer. A 400 adds the field errors (`{ email: ['Invalid email address'] }`); the

@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { CONFIG } from '../config.js'
 import { createResumeController } from '../controllers/resume.js'
 import { ResumeFactController } from '../controllers/resume-fact.js'
+import { ResumeStructureController } from '../controllers/resume-structure.js'
 import { requireAuth } from '../middlewares/auth.js'
 import { ipRateLimit, type RateLimitOptions } from '../middlewares/rate-limit.js'
 import type { ResumeStorage } from '../resume/storage.js'
@@ -30,6 +31,9 @@ export function createResumeRouter ({ storage, rateLimit = CONFIG.RESUME.RATE_LI
   router.get('/facts', ResumeFactController.list)
   router.put('/facts/:topic', ResumeFactController.put)
   router.delete('/facts/:topic', ResumeFactController.remove)
+  // The structure the user confirmed after the agent read the file (#135)
+  router.get('/structured', ResumeStructureController.get)
+  router.put('/structured', limit, ResumeStructureController.put)
 
   return router
 }

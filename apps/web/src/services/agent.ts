@@ -1,4 +1,4 @@
-import type { Level, Workplace } from '@codehired/shared/api'
+import type { Level, StructuredResume, Workplace } from '@codehired/shared/api'
 import { AGENT_URL } from '../config.ts'
 import { signOutLocally } from '../store/authStore.ts'
 import { ApiError } from './api.ts'
@@ -170,6 +170,35 @@ export const getGapQuestions = (jobId: string, { signal }: { signal?: AbortSigna
 
 export const tailorApplication = (jobId: string, { signal }: { signal?: AbortSignal } = {}) =>
   postAgent<Tailoring>('/agent/tailor', jobId, signal)
+
+// Resume parsing (#135): POST /agent/resume/parse reads the uploaded resume into a structured one
+// for the user to review. Every word kept is the resume's own; nothing is stored until they save.
+
+export interface ResumeParse {
+  resume: StructuredResume
+  // The upload it was read from, which the save sends back
+  uploaded_at: string
+  // Resume lines placed nowhere
+  unplaced: string[]
+  // Fields the model gave that aren't copied from the resume, so they were left out
+  dropped: Array<{ field: string, text: string }>
+  truncated: boolean
+  model: string
+  prompt_version: string
+  parsed_at: string
+}
+
+export async function readResume ({ signal }: { signal?: AbortSignal } = {}): Promise<ResumeParse> {
+  const response = await fetch(`${AGENT_URL ?? ''}/agent/resume/parse`, {
+    method: 'POST',
+    signal,
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}'
+  })
+  if (!response.ok) throw await agentError(response)
+  return await response.json() as ResumeParse
+}
 
 export interface ChatTurn {
   role: 'user' | 'assistant'

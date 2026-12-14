@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     agent_tailor_token_budget: int = 24_000
     # A tailoring counts as this many chat messages against AGENT_CHATS_PER_USER_PER_DAY
     agent_tailor_chat_units: int = 2
+    # Tokens one resume parse may use (resume_parse.py, #135): a two-page resume is about 2,000
+    # to 4,000 tokens in and 1,000 to 2,000 out, and a retry is skipped when it would go past this
+    agent_resume_parse_token_budget: int = 16_000
+    # A resume parse counts as this many chat messages against AGENT_CHATS_PER_USER_PER_DAY
+    agent_resume_parse_chat_units: int = 1
     # Where pending writes, stored job requirements and the daily counts live (db.py):
     # CodeHired's Turso database when hosted; empty: in memory
     database_url: str = ""

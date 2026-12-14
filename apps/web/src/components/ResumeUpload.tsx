@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
+import { Link } from 'react-router'
 import type { ResumeStatus } from '@codehired/shared/api'
 import fieldStyles from './Field.module.css'
 import { errorStatus } from '../services/api.ts'
@@ -163,6 +164,14 @@ export function ResumeUpload ({ userId, onAddSkills }: ResumeUploadProps) {
       </p>
 
       {error && <p role='alert' className={fieldStyles.error}>{error}</p>}
+
+      {file && file.hasText && (
+        <p className={styles.review}>
+          {file.reviewedAt
+            ? <>Reviewed {formatDate(file.reviewedAt)}. <Link to='/profile/resume'>Edit your resume's sections</Link></>
+            : <>Check that CodeHired reads your roles and bullets right. <Link to='/profile/resume'>Review how CodeHired reads it →</Link></>}
+        </p>
+      )}
 
       {file && !file.hasText && (
         <p className={styles.note}>No text could be read from this file (is it a scan?), so it can't be used to check your fit.</p>

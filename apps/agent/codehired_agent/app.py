@@ -4,7 +4,8 @@ the fit check.
 `POST /agent/chat` builds an MCP server bound to the caller's own session (cookie forwarded to the
 CodeHired API), connects to it in process as an MCP client and runs the agent loop over it.
 `POST /agent/fit-check` runs a short fixed workflow instead (fitcheck.py) and answers with JSON, as
-do `POST /agent/tailor/questions` and `POST /agent/tailor` (tailor.py, #135).
+do `POST /agent/tailor/questions` and `POST /agent/tailor` (tailor.py, #135), and
+`POST /agent/resume/parse` (resume_parse.py, #135).
 
 State that must outlive a request (pending writes, each posting's requirements, the daily counts)
 lives in the agent's database (db.py), so the hosted demo can run as a serverless function
@@ -56,6 +57,7 @@ from codehired_agent.providers.base import (
 )
 from codehired_agent.providers.retry import RetryOnRateLimit
 from codehired_agent.ratelimit import RateLimiter
+from codehired_agent.resume_parse import ResumeParse, ResumeParseError, parse_resume
 from codehired_agent.tailor import GapQuestion, TailorError, Tailoring, gap_questions, tailor
 from codehired_agent.tools.applications import PendingActionInfo
 from codehired_agent.tools.fit import (
@@ -84,6 +86,18 @@ TAILOR_NOT_SET_UP_MESSAGE = (
 )
 NO_RESUME_MESSAGE = (
     "Upload your resume on your profile first: tailoring works only from what your resume says."
+)
+SIGN_IN_TO_READ_RESUME_MESSAGE = "Sign in to review your resume."
+RESUME_PARSE_NOT_SET_UP_MESSAGE = (
+    "Reading your resume isn't set up on this server yet: it has no language model key."
+)
+NO_RESUME_TEXT_MESSAGE = (
+    "Upload your resume on your profile first. If you did, no text could be read from it (is it "
+    "a scan?): upload it again as a PDF or DOCX with text."
+)
+RESUME_PARSES_USED_MESSAGE = (
+    "Reading your resume counts as {units} of your {limit} daily agent messages, and you have "
+    "fewer left today. They reset at 00:00 UTC."
 )
 TAILORS_USED_MESSAGE = (
     "Tailoring counts as {units} of your {limit} daily agent messages, and you have fewer left "
@@ -467,6 +481,64 @@ def create_app(
         except (ProviderError, TailorError) as exc:
             raise HTTPException(502, str(exc)) from exc
         await count_tokens("tailoring", result.input_tokens + result.output_tokens)
+        return result
+
+    @app.post("/agent/resume/parse")
+    async def resume_parse(  # pyright: ignore[reportUnusedFunction]
+        request: Request,
+        session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> ResumeParse:
+        """The uploaded resume read into roles, bullets, education, skills and sections, for the
+        user to review and correct (resume_parse.py). Every kept word is the resume's own.
+        Nothing is stored: the page saves what the user confirms to the API."""
+        if not session:
+            raise HTTPException(401, SIGN_IN_TO_READ_RESUME_MESSAGE)
+        if model is None:
+            raise HTTPException(503, RESUME_PARSE_NOT_SET_UP_MESSAGE)
+        client = ApiClient(settings.codehired_api_url, session_token=session)
+        try:
+            resume = await client.get_resume()
+        except NotSignedInError as exc:
+            raise HTTPException(401, SIGN_IN_TO_READ_RESUME_MESSAGE) from exc
+        except ApiError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        if resume is None or not resume.text.strip():
+            raise HTTPException(422, NO_RESUME_TEXT_MESSAGE)
+        rate_limit(request)
+        tokens_left = await tokens_left_or_stop()
+        if usage.chats_per_user > 0:
+            try:
+                user_id = await client.current_user_id()
+            except ApiError as exc:
+                raise HTTPException(502, str(exc)) from exc
+            if user_id is None:
+                raise HTTPException(401, SIGN_IN_TO_READ_RESUME_MESSAGE)
+            units = settings.agent_resume_parse_chat_units
+            try:
+                await usage.take_chat(user_id, units)
+            except ChatsUsedUp as exc:
+                raise HTTPException(
+                    429,
+                    RESUME_PARSES_USED_MESSAGE.format(units=units, limit=exc.limit),
+                    headers={"Retry-After": str(usage.seconds_until_reset())},
+                ) from exc
+        budget = settings.agent_resume_parse_token_budget
+        if tokens_left is not None:
+            budget = min(budget, tokens_left)
+        assert model is not None
+        try:
+            result = await parse_resume(
+                model,
+                resume.text,
+                uploaded_at=resume.uploaded_at,
+                text_truncated=resume.truncated,
+                token_budget=budget,
+            )
+        except ProviderRateLimited as exc:
+            raise model_busy(exc) from exc
+        except (ProviderError, ResumeParseError) as exc:
+            raise HTTPException(502, str(exc)) from exc
+        await count_tokens("resume parse", result.input_tokens + result.output_tokens)
         return result
 
     return app
