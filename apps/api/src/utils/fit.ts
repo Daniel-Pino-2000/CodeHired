@@ -29,6 +29,9 @@ export interface FitCandidate {
   // Empty when any will do
   levels: readonly Level[]
   workplaces: readonly Workplace[]
+  // From the profile, for the fit check's location and years rules (#171); fit scores ignore them
+  location?: string | null
+  yearsOfExperience?: number | null
 }
 
 export interface FitJob {

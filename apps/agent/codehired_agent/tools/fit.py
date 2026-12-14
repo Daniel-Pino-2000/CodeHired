@@ -73,6 +73,9 @@ class Candidate(BaseModel):
     levels: list[Level] = []
     workplaces: list[Workplace] = []
     source: Literal["profile", "resume"]
+    # From the profile, free text ("Miami, FL"); the fit check reads its US state (#171)
+    location: str | None = None
+    years_of_experience: int | None = None
 
 
 async def score_fit(client: ApiClient, job_id: str, resume_path: str = "") -> FitResult:
@@ -91,6 +94,8 @@ async def load_candidate(client: ApiClient, resume_path: str) -> Candidate:
             levels=profile.desired_levels,
             workplaces=profile.desired_workplaces,
             source="profile",
+            location=profile.location,
+            years_of_experience=profile.years_of_experience,
         )
     resume_text = await client.get_resume_text() if client.has_session else None
     if not resume_text and resume_path:
@@ -102,6 +107,8 @@ async def load_candidate(client: ApiClient, resume_path: str) -> Candidate:
             levels=profile.desired_levels if profile else [],
             workplaces=profile.desired_workplaces if profile else [],
             source="resume",
+            location=profile.location if profile else None,
+            years_of_experience=profile.years_of_experience if profile else None,
         )
     raise CandidateError(
         "No resume to score against: the user has no skills saved in their CodeHired profile, "

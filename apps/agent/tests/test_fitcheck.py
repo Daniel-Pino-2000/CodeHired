@@ -281,6 +281,44 @@ def test_what_the_profile_cannot_know_is_unknown() -> None:
         assert judge(requirement(category, "Must be a US citizen"), candidate) == "unknown"
 
 
+async def test_an_on_site_job_in_another_state_is_not_a_fit() -> None:
+    # The owner's Grapevine case (#171): skills, level and workplace all match, the state doesn't
+    description = "Junior Java Developer, on-site. This role is based in Grapevine, Texas."
+    provider = ScriptedProvider(
+        [
+            answer(
+                report(
+                    finding(
+                        "location",
+                        "based in Grapevine, Texas.",
+                        requirement="Onsite in Grapevine, TX",
+                    )
+                )
+            )
+        ]
+    )
+    candidate = make_candidate(
+        skills=["java"], levels=["junior"], workplaces=["onsite"], location="Miami, FL"
+    )
+
+    check = await run(
+        provider,
+        candidate=candidate,
+        description=description,
+        title="Junior Java Developer",
+        technologies=["java"],
+        level="junior",
+        workplace="onsite",
+    )
+
+    assert check.score == 100
+    assert check.findings[0].candidate == "gap"
+    assert check.verdict == "not_a_fit"
+    assert check.reasons[-1] == (
+        "Not a fit: the posting requires Onsite in Grapevine, TX; your profile says Miami, FL."
+    )
+
+
 async def test_years_outside_experience_or_out_of_range_are_dropped() -> None:
     provider = ScriptedProvider(
         [

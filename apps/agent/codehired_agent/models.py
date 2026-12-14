@@ -71,6 +71,9 @@ class Profile(ApiModel):
     # Every level and workplace they'd take; empty means any
     desired_levels: list[Level] = []
     desired_workplaces: list[Workplace] = []
+    # Free text, as the user typed it: "Miami, FL" (#171)
+    location: str | None = None
+    years_of_experience: int | None = None
 
 
 class ResumeText(ApiModel):
