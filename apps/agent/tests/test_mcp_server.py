@@ -125,6 +125,11 @@ async def test_search_with_several_levels_and_workplaces(api: respx.MockRouter) 
         ("new york", "NY"),
         ("fl", "FL"),
         ("D.C.", "DC"),
+        ("new-york", "NY"),
+        ("Washington DC", "DC"),
+        ("Washington, D.C.", "DC"),
+        ("washington", "WA"),
+        ("north_carolina", "NC"),
         ("  North   Dakota ", "ND"),
     ],
 )
