@@ -2,9 +2,8 @@
   position: sticky;
   top: 0;
   z-index: 10;
-  background: color-mix(in srgb, var(--color-surface) 85%, transparent);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  border-bottom: var(--border-strong);
 }
 
 .inner {
@@ -17,23 +16,26 @@
 .logo {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-weight: 800;
-  font-size: 18px;
-  letter-spacing: -0.02em;
+  gap: 9px;
 }
 
 .logoMark {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-md);
-  background: var(--color-brand);
-  color: var(--color-brand-contrast);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 700;
+  display: block;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+}
+
+/* The lowercase wordmark, "codehired." with the dot in the brand color */
+.wordmark {
+  font-family: var(--font-heading);
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.dot {
+  color: var(--color-brand);
 }
 
 .nav {
@@ -56,6 +58,7 @@
 
 .active {
   color: var(--color-brand);
+  font-weight: 700;
 }
 
 .end {
@@ -77,16 +80,16 @@
   gap: 6px;
   height: 40px;
   padding: 0 12px;
-  border: 1px solid var(--color-border);
+  border: var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
 }
 
 .menuToggle:hover {
-  border-color: var(--color-text-muted);
+  background: var(--color-surface-muted);
 }
 
 .menuIcon {
@@ -118,8 +121,7 @@
     gap: 2px;
     padding: 8px 12px 12px;
     background: var(--color-surface);
-    border-bottom: 1px solid var(--color-border);
-    box-shadow: var(--shadow-md);
+    border-bottom: var(--border-strong);
   }
 
   .navOpen {

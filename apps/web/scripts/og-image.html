@@ -1,8 +1,12 @@
 <!doctype html>
-<!-- The social preview card (public/og-image.png, 1200×630). Edit, then run `pnpm --filter @codehired/web og-image`. -->
+<!-- The social preview card (public/og-image.png, 1200×630). Edit, then run `pnpm --filter @codehired/web og-image`.
+     Colors are the "Merge" brand's light-mode tokens (src/index.css). -->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=DM+Sans:opsz,wght@9..40,700&display=block" rel="stylesheet" />
     <style>
       * { margin: 0; box-sizing: border-box; }
       body {
@@ -11,36 +15,42 @@
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        padding: 72px 80px;
-        background: radial-gradient(circle at 85% 15%, #1f1d45 0, #0b0e17 55%);
-        color: #e6e9f2;
-        font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+        padding: 64px 80px 72px;
+        background: #f6f6f3;
+        border: 10px solid #111110;
+        color: #111110;
+        font-family: 'DM Sans', 'Segoe UI', system-ui, sans-serif;
       }
-      .brand { display: flex; align-items: center; gap: 20px; font-size: 40px; font-weight: 700; }
-      .brand svg { width: 72px; height: 72px; }
-      h1 { max-width: 1000px; font-size: 76px; line-height: 1.08; font-weight: 800; letter-spacing: -0.02em; }
-      h1 span { color: #8b85ff; }
+      .brand { display: flex; align-items: center; gap: 18px; font-family: 'Bricolage Grotesque', sans-serif; font-size: 48px; font-weight: 800; letter-spacing: -0.04em; }
+      .brand svg { width: 68px; height: 68px; }
+      .dot, h1 .job { color: #c7380a; }
+      h1 { font-family: 'Bricolage Grotesque', sans-serif; font-size: 128px; line-height: 1.04; font-weight: 800; letter-spacing: -0.05em; }
+      h1 .job { padding: 0 18px; border-radius: 6px; background: #c7380a; color: #ffffff; }
       .tags { display: flex; gap: 14px; padding: 0; }
       .tags li {
         list-style: none;
-        padding: 10px 22px;
-        border: 2px solid #232b3e;
-        border-radius: 999px;
-        color: #9aa3b8;
-        font-size: 26px;
-        font-weight: 600;
+        padding: 10px 20px;
+        border: 3px solid #111110;
+        border-radius: 4px;
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
       }
     </style>
   </head>
   <body>
     <div class="brand">
       <svg viewBox="0 0 32 32" aria-hidden="true">
-        <rect width="32" height="32" rx="8" fill="#4f46e5" />
-        <path d="M12.5 10 7 16l5.5 6M19.5 10 25 16l-5.5 6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+        <rect width="32" height="32" rx="4" fill="#c7380a" />
+        <g fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10.5 25v-4.5c0-3.5 5.5-4.5 5.5-8.5V7.5M21.5 25v-4.5c0-3.5-5.5-4.5-5.5-8.5" />
+          <path d="M11.5 11.5L16 7l4.5 4.5" />
+        </g>
       </svg>
-      CodeHired
+      <span>codehired<span class="dot">.</span></span>
     </div>
-    <h1>Programming jobs from <span>across the web</span>, in one search.</h1>
+    <h1>Ship your next <span class="job">job</span>.</h1>
     <ul class="tags">
       <li>Remote &amp; US</li>
       <li>Ranked by fit</li>

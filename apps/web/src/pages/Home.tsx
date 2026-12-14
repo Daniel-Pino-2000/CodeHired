@@ -115,7 +115,7 @@ export default function HomePage () {
         <div className='container'>
           <p className={styles.eyebrow}>Jobs for developers, by a developer</p>
           <h1 className={styles.title}>
-            Get hired for the <span className={styles.highlight}>code</span> you love writing
+            Ship your next <span className={styles.highlight}>job</span>.
           </h1>
           <p className={styles.lead}>
             Search US programming jobs from company career pages and trusted job boards by stack,
@@ -132,7 +132,7 @@ export default function HomePage () {
               placeholder='Try "frontend", "Python" or a company name'
               autoComplete='off'
             />
-            <button type='submit' className='button button-primary'>Search jobs</button>
+            <button type='submit' className={`button button-primary ${styles.searchButton}`}>Search jobs</button>
           </form>
 
           <ul className={styles.chips} aria-label='Popular technologies'>

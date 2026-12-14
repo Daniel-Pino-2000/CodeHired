@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router'
 import { useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
 import { lastSearchPath } from '../utils/lastSearch.ts'
+import { LogoMark } from './LogoMark.tsx'
 import { UserMenu } from './UserMenu.tsx'
 import styles from './Header.module.css'
 
@@ -51,8 +52,8 @@ export function Header () {
     <header className={styles.header}>
       <div className={`container ${styles.inner}`}>
         <Link to='/' className={styles.logo} aria-label='CodeHired home'>
-          <span className={styles.logoMark} aria-hidden='true'>&lt;/&gt;</span>
-          CodeHired
+          <LogoMark className={styles.logoMark} />
+          <span className={styles.wordmark}>codehired<span className={styles.dot}>.</span></span>
         </Link>
 
         <div className={styles.end}>
