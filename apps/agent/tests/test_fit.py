@@ -11,7 +11,13 @@ from mcp.types import TextContent
 from codehired_agent.api_client import ApiClient, ApiError
 from codehired_agent.mcp_server import build_server
 from codehired_agent.models import Job
-from codehired_agent.tools.fit import LEVEL_MISMATCH_CAP, Candidate, score, score_fit
+from codehired_agent.tools.fit import (
+    LEVEL_MISMATCH_CAP,
+    Candidate,
+    load_candidate,
+    score,
+    score_fit,
+)
 from codehired_agent.tools.technologies import tag_technologies
 from tests.conftest import API_URL, job_detail_json, job_json
 
@@ -133,6 +139,18 @@ async def test_profile_skills_win_over_the_resume(api: respx.MockRouter) -> None
     assert result.skills_source == "profile"
     assert result.matched_skills == ["aws", "kafka"]
     assert result.workplace_match == "mismatch"
+
+
+async def test_the_candidate_carries_the_profile_s_location_and_years(
+    api: respx.MockRouter,
+) -> None:
+    api.get("/me/profile").respond(
+        json={"skills": ["java"], "location": "Miami, FL", "yearsOfExperience": 3}
+    )
+
+    candidate = await load_candidate(ApiClient(API_URL, session_token="t"), "")
+
+    assert (candidate.location, candidate.years_of_experience) == ("Miami, FL", 3)
 
 
 async def test_empty_profile_falls_back_to_the_resume(api: respx.MockRouter) -> None:

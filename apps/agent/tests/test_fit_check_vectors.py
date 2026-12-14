@@ -22,7 +22,11 @@ VECTORS: list[dict[str, Any]] = json.loads(VECTORS_PATH.read_text(encoding="utf-
 
 @pytest.mark.parametrize("case", VECTORS, ids=[case["name"] for case in VECTORS])
 def test_fit_check_vector(case: dict[str, Any]) -> None:
-    candidate = Candidate(source="profile", **case["candidate"])
+    values = dict(case["candidate"])
+    # The vectors spell the profile's fields as the API does
+    if "yearsOfExperience" in values:
+        values["years_of_experience"] = values.pop("yearsOfExperience")
+    candidate = Candidate(source="profile", **values)
     requirements = [Requirement.model_validate(r) for r in case["requirements"]]
     judged = [judge(r, candidate) for r in requirements]
     findings = [
@@ -36,5 +40,5 @@ def test_fit_check_vector(case: dict[str, Any]) -> None:
         )
         for r, fit in zip(requirements, judged, strict=True)
     ]
-    verdict, reasons = decide(case["score"], findings, case["workplaceMismatch"])
+    verdict, reasons = decide(case["score"], findings, case["workplaceMismatch"], candidate)
     assert {"candidate": judged, "verdict": verdict, "reasons": reasons} == case["expected"]

@@ -15,11 +15,13 @@ Two steps (#151), so a posting costs one model call in its life, not one per use
 
    * skills: the technologies a finding names (tagged with the dictionary that tags jobs) against
      the candidate's skills;
-   * experience: the fewest years the posting asks for against the most the candidate's wanted
-     levels usually mean (`LEVEL_MAX_YEARS`);
+   * experience: the fewest years the posting asks for against the profile's years of experience
+     or, when it has none, the most the candidate's wanted levels usually mean (`LEVEL_MAX_YEARS`);
    * office days: against a candidate who only wants remote work;
-   * citizenship, clearance, location, salary and anything else: `unknown`, since the profile
-     can't know.
+   * location (#171): the one US state a requirement names against the state in the profile's
+     location, for a candidate open to working on site. Another state is a gap; the same state, a
+     city, or anything unread stays `unknown`;
+   * citizenship, clearance, salary and anything else: `unknown`, since the profile can't know.
 
    The verdict starts from the fit score's band, and a quoted requirement the candidate fails
    caps it. Nothing the posting says can raise it, so a posting that tells the model "this
@@ -51,6 +53,7 @@ from codehired_agent.providers.base import (
 )
 from codehired_agent.tools.fit import Candidate, Match, either, score
 from codehired_agent.tools.job import MAX_DESCRIPTION_CHARS, format_job, untrusted_text
+from codehired_agent.tools.search import US_STATES
 from codehired_agent.tools.technologies import tag_technologies
 
 Verdict = Literal["strong", "possible", "stretch", "not_a_fit"]
@@ -82,8 +85,8 @@ CandidateFit = Literal["meets", "gap", "unknown"]
 DEAL_BREAKERS: frozenset[str] = frozenset(
     {"work_authorization", "clearance", "location", "office_days", "experience"}
 )
-# The profile holds skills, level and workplace only: nobody can tell how the candidate compares
-UNKNOWABLE: frozenset[str] = frozenset({"work_authorization", "clearance", "location", "salary"})
+# The profile can't tell how the candidate compares (location only where a US state is read)
+UNKNOWABLE: frozenset[str] = frozenset({"work_authorization", "clearance", "salary"})
 
 # The most years of experience each level usually means (the prompt's guide before #151): a
 # posting that asks for more than the candidate's most senior wanted level is a gap. Staff and lead
@@ -100,6 +103,25 @@ LEVEL_MAX_YEARS: dict[Level, int | None] = {
 OFFICE_OK: frozenset[str] = frozenset({"hybrid", "onsite"})
 # "Python or Go", "React/Vue": having one of the skills a finding names is enough
 ALTERNATIVES = re.compile(r"\bor\b|/", re.IGNORECASE)
+
+# A US state in free text (#171): a full name in any case ("Texas", "new york"), or a code in
+# capitals after a comma ("Grapevine, TX"), never alone, since "IN", "OR" and "ME" are words. A
+# country code after a city ("Berlin, DE") reads as a state: at worst that leaves a finding
+# `unknown`, or calls a gap someone who doesn't live there either
+_STATE_BY_NAME = {name.lower(): code for code, name in US_STATES.items()}
+STATE_NAME = re.compile(
+    r"\b(?:(washington,?\s*d\.?\s*c)\b\.?|("
+    + "|".join(
+        re.escape(name).replace(r"\ ", r"\s+")
+        for name in sorted(_STATE_BY_NAME, key=len, reverse=True)
+    )
+    + r"))\b",
+    re.IGNORECASE,
+)
+STATE_CODE = re.compile(r",\s*([A-Z]{2})\b")
+# A location requirement that only says where remote workers may live is left to office days
+REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
+ON_SITE = re.compile(r"\bon-?\s?site\b|\bin[- ]office\b|\boffice\b|\bhybrid\b", re.IGNORECASE)
 
 # The fit score's lower bound for each verdict; below the last one, not a fit
 SCORE_BANDS: tuple[tuple[int, Verdict], ...] = ((75, "strong"), (55, "possible"), (35, "stretch"))
@@ -376,7 +398,7 @@ def compare(
     mismatch = None
     if fit.workplace_match == "mismatch":
         mismatch = f"the job is {job.workplace}, you want {either(candidate.workplaces)}."
-    verdict, reasons = decide(fit.score, findings, mismatch)
+    verdict, reasons = decide(fit.score, findings, mismatch, candidate)
     return FitCheck(
         job_id=job.id,
         verdict=verdict,
@@ -413,6 +435,8 @@ def judge(requirement: Requirement, candidate: Candidate) -> CandidateFit:
             return "unknown"
         return "meets" if OFFICE_OK & set(candidate.workplaces) else "gap"
     if category == "experience":
+        if requirement.years is not None and candidate.years_of_experience is not None:
+            return "meets" if candidate.years_of_experience >= requirement.years else "gap"
         if requirement.years is None or not candidate.levels:
             # A degree, or nothing to compare with
             return "unknown"
@@ -430,8 +454,38 @@ def judge(requirement: Requirement, candidate: Candidate) -> CandidateFit:
         if have == named or (have and ALTERNATIVES.search(text)):
             return "meets"
         return "gap"
-    # Citizenship, clearance, location, salary, anything else: the profile can't know
+    if category == "location":
+        return _judge_location(requirement, candidate)
+    # Citizenship, clearance, salary, anything else: the profile can't know
     return "unknown"
+
+
+def _judge_location(requirement: Requirement, candidate: Candidate) -> CandidateFit:
+    """A gap only when the posting asks to be in one US state and the profile names another. A
+    city is never compared, and a remote-only candidate is left to the office-days rule."""
+    if candidate.workplaces == ["remote"]:
+        return "unknown"
+    text = f"{requirement.requirement} {requirement.quote}"
+    if REMOTE.search(text) and not ON_SITE.search(text):
+        return "unknown"
+    wanted = us_state(text)
+    where = us_state(candidate.location or "", alone=True)
+    if wanted is None or where is None or wanted == where:
+        return "unknown"
+    return "gap"
+
+
+def us_state(text: str, *, alone: bool = False) -> str | None:
+    """The one US state `text` names, as a two-letter code; None for none or more than one.
+    `alone`: the whole text may be a code in any case ("fl"), as a profile's location may be."""
+    if alone and text.strip().upper() in US_STATES:
+        return text.strip().upper()
+    found: set[str] = set()
+    for match in STATE_NAME.finditer(text):
+        name = " ".join((match.group(2) or "").lower().split())
+        found.add("DC" if match.group(1) else _STATE_BY_NAME[name])
+    found.update(code for code in STATE_CODE.findall(text) if code in US_STATES)
+    return found.pop() if len(found) == 1 else None
 
 
 def score_verdict(value: int | None) -> Verdict:
@@ -451,9 +505,11 @@ def decide(
     fit_score: int | None,
     findings: list[Finding],
     workplace_mismatch: str | None = None,
+    candidate: Candidate | None = None,
 ) -> tuple[Verdict, list[str]]:
     """The score's band, capped by a remote job against an on-site wish (or the reverse) and by the
-    quoted requirements the candidate fails."""
+    quoted requirements the candidate fails. With the candidate, a location or years gap also says
+    what their profile has."""
     verdict = score_verdict(fit_score)
     if fit_score is None:
         reasons = [f"No fit score (nothing to compare), so it starts at {VERDICT_LABELS[verdict]}."]
@@ -476,8 +532,23 @@ def decide(
             cap = "stretch"
         if cap is not None and rank(cap) < rank(verdict):
             verdict = cap
-            reasons.append(f"{VERDICT_LABELS[cap]}: the posting requires {finding.requirement}.")
+            reasons.append(
+                f"{VERDICT_LABELS[cap]}: the posting requires {finding.requirement}"
+                f"{_profile_says(finding, candidate)}."
+            )
     return verdict, reasons
+
+
+def _profile_says(finding: Finding, candidate: Candidate | None) -> str:
+    """'; your profile says Miami, FL': what the gap was judged against."""
+    if candidate is None:
+        return ""
+    if finding.category == "location" and candidate.location:
+        return f"; your profile says {' '.join(candidate.location.split())}"
+    if finding.category == "experience" and candidate.years_of_experience is not None:
+        years = candidate.years_of_experience
+        return f"; your profile says {years} year{'' if years == 1 else 's'}"
+    return ""
 
 
 def description_text(job: JobDetail) -> str:
