@@ -363,6 +363,15 @@ Limits: signed-in users only (401), an uploaded file with text (422), the per-IP
 day's token budget, `AGENT_RESUME_PARSE_TOKEN_BUDGET` (16,000) per read, and on the hosted demo
 `AGENT_RESUME_PARSE_CHAT_UNITS` (1) of the user's daily chat messages.
 
+A first local check (2026-12-14, `qwen3-8b-16k` on Ollama, the 13 fictional resumes of
+`evals/tailoring.json`, prompt v1): all 13 read, every role, school and degree they hold found,
+nothing invented kept, no line left unplaced. The code check dropped what the model wrote that
+the header lines don't say (a year a degree line doesn't give, a headline taken as a role's
+title). One resume got an extra role made from its headline, with no bullets, for the user to
+remove. 1,500 to 6,900 tokens a read (median 3,350), 18 to 155 seconds on this machine: a long
+resume can pass the provider's 90-second timeout locally; Groq answers in seconds. The scored
+evaluation set for parsing is still to do (#135).
+
 ## The hosted demo (#127)
 
 On Vercel the agent runs as a Python function in the web app's own project:
