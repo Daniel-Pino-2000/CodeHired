@@ -1,6 +1,6 @@
 import type { Row } from '@libsql/client'
 import { db } from '../db/database.js'
-import type { ResumeContentType } from '../types.js'
+import type { ResumeContentType, ReviewedResume, StructuredResume } from '../types.js'
 
 export interface StoredResume {
   pathname: string
@@ -50,11 +50,51 @@ export class ResumeModel {
       `,
       args: [userId, resume.pathname, resume.fileName, resume.contentType, resume.sizeBytes, resume.text, resume.textTruncated ? 1 : 0]
     })
+    // The structure the user reviewed described the old file (#135)
+    await ResumeStructureModel.remove(userId)
     const previousPathname = previous && previous.pathname !== resume.pathname ? previous.pathname : null
     return { saved: toStoredResume(rows[0]), previousPathname }
   }
 
   static async remove (userId: number): Promise<void> {
+    await ResumeStructureModel.remove(userId)
     await db.execute({ sql: 'DELETE FROM resumes WHERE user_id = ?', args: [userId] })
+  }
+}
+
+// The `resume_structures` table: the structured resume the user confirmed for their uploaded file
+// (#135). The JSON was checked by the controller's schema before it was saved.
+export class ResumeStructureModel {
+  // The one saved for this upload, or null
+  static async get (userId: number, uploadedAt: string): Promise<ReviewedResume | null> {
+    const { rows } = await db.execute({
+      sql: 'SELECT * FROM resume_structures WHERE user_id = ? AND uploaded_at = ?',
+      args: [userId, uploadedAt]
+    })
+    if (rows.length === 0) return null
+    return {
+      resume: JSON.parse(String(rows[0].data)) as StructuredResume,
+      uploadedAt: String(rows[0].uploaded_at),
+      reviewedAt: String(rows[0].reviewed_at)
+    }
+  }
+
+  static async save (userId: number, uploadedAt: string, resume: StructuredResume): Promise<ReviewedResume> {
+    const { rows } = await db.execute({
+      sql: `
+        INSERT INTO resume_structures (user_id, uploaded_at, data) VALUES (?, ?, ?)
+        ON CONFLICT (user_id) DO UPDATE SET
+          uploaded_at = excluded.uploaded_at,
+          data        = excluded.data,
+          reviewed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        RETURNING reviewed_at
+      `,
+      args: [userId, uploadedAt, JSON.stringify(resume)]
+    })
+    return { resume, uploadedAt, reviewedAt: String(rows[0].reviewed_at) }
+  }
+
+  static async remove (userId: number): Promise<void> {
+    await db.execute({ sql: 'DELETE FROM resume_structures WHERE user_id = ?', args: [userId] })
   }
 }

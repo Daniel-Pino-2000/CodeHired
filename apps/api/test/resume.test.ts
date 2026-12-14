@@ -6,7 +6,7 @@ import { createApp } from '../src/app.js'
 import { NOT_SET_UP } from '../src/controllers/resume.js'
 import { runMigrations } from '../src/db/migrations.js'
 import { type ResumeStorage, ResumeTooLargeError } from '../src/resume/storage.js'
-import type { ResumeFile, ResumeStatus, ResumeText } from '../src/types.js'
+import type { ResumeFile, ResumeStatus, ResumeText, ReviewedResume, StructuredResume } from '../src/types.js'
 import { makeDocx, makePdf, paragraph, PNG } from './resume-files.js'
 
 await runMigrations()
@@ -130,7 +130,8 @@ describe('/me/resume', () => {
       sizeBytes: RESUME_PDF.byteLength,
       uploadedAt: undefined,
       hasText: true,
-      suggestedSkills: ['typescript', 'node']
+      suggestedSkills: ['typescript', 'node'],
+      reviewedAt: null
     })
 
     const status = await request(app).get('/me/resume').set('Cookie', cookie)
@@ -294,5 +295,99 @@ describe('/me/resume/facts', () => {
       const res = await request(app).put(`/me/resume/facts/${encodeURIComponent(topic)}`).set('Cookie', cookie).send(body)
       assert.equal(res.status, 400, topic)
     }
+  })
+})
+
+describe('/me/resume/structured', () => {
+  const RESUME: StructuredResume = {
+    name: 'Ana Smith',
+    headline: 'Frontend developer',
+    summary: [{ id: 'b1', text: 'Frontend developer who cares about accessibility.' }],
+    experience: [{
+      id: 'r1',
+      title: 'Frontend Developer',
+      company: 'Initech',
+      location: '',
+      start: '2021',
+      end: 'Present',
+      bullets: [{ id: 'b2', text: 'Built the design system in React and TypeScript' }]
+    }],
+    education: [{ id: 'e1', school: 'State University', degree: 'BSc Computer Science', start: '', end: '2020', details: [] }],
+    skills: ['React', 'TypeScript', 'Node.js'],
+    sections: [{ id: 's1', heading: 'Projects', items: [{ id: 'b3', text: 'An open-source date picker' }] }]
+  }
+
+  const save = (cookie: string, body: object) => request(app).put('/me/resume/structured').set('Cookie', cookie).send(body)
+
+  test('answers 401 without a session', async () => {
+    assert.equal((await request(app).get('/me/resume/structured')).status, 401)
+    assert.equal((await request(app).put('/me/resume/structured').send({})).status, 401)
+  })
+
+  test('saves the reviewed structure for the uploaded file, each user only their own', async () => {
+    const { cookie, userId } = await signUp()
+    const other = await signUp()
+    const { res } = await upload(cookie, userId, RESUME_PDF)
+    const { uploadedAt } = res.body as ResumeFile
+    assert.equal((await request(app).get('/me/resume/structured').set('Cookie', cookie)).status, 404)
+
+    const saved = await save(cookie, { uploadedAt, resume: { ...RESUME, name: '  Ana Smith  ' } })
+
+    assert.equal(saved.status, 200)
+    const body = saved.body as ReviewedResume
+    assert.deepEqual(body.resume, RESUME)
+    assert.equal(body.uploadedAt, uploadedAt)
+    const read = await request(app).get('/me/resume/structured').set('Cookie', cookie)
+    assert.equal(read.headers['cache-control'], 'private, no-store')
+    assert.deepEqual(read.body, body)
+    assert.equal((await request(app).get('/me/resume').set('Cookie', cookie)).body.file.reviewedAt, body.reviewedAt)
+    assert.equal((await request(app).get('/me/resume/structured').set('Cookie', other.cookie)).status, 404)
+  })
+
+  test('refuses a structure read from a file that was replaced, and a new upload drops the old one', async () => {
+    const { cookie, userId } = await signUp()
+    assert.equal((await save(cookie, { uploadedAt: '2026-01-01T00:00:00Z', resume: RESUME })).status, 409)
+    const first = await upload(cookie, userId, RESUME_PDF)
+    assert.equal((await save(cookie, { uploadedAt: first.res.body.uploadedAt, resume: RESUME })).status, 200)
+
+    const changed = await save(cookie, { uploadedAt: '2020-01-01T00:00:00Z', resume: RESUME })
+    assert.equal(changed.status, 409)
+    assert.match(changed.body.error, /changed since/)
+
+    const second = await upload(cookie, userId, makeDocx(paragraph('Ana Smith, Go developer')), 'cv.docx')
+    assert.equal(second.res.body.reviewedAt, null)
+    assert.equal((await request(app).get('/me/resume/structured').set('Cookie', cookie)).status, 404)
+  })
+
+  test('removing the resume removes its structure', async () => {
+    const { cookie, userId } = await signUp()
+    const { res } = await upload(cookie, userId, RESUME_PDF)
+    await save(cookie, { uploadedAt: res.body.uploadedAt, resume: RESUME })
+
+    assert.equal((await request(app).delete('/me/resume').set('Cookie', cookie)).status, 204)
+    await upload(cookie, userId, RESUME_PDF)
+
+    assert.equal((await request(app).get('/me/resume/structured').set('Cookie', cookie)).status, 404)
+  })
+
+  test('refuses a structure that breaks the rules', async () => {
+    const { cookie, userId } = await signUp()
+    const { res } = await upload(cookie, userId, RESUME_PDF)
+    const { uploadedAt } = res.body as ResumeFile
+    const role = RESUME.experience[0]
+    for (const [label, resume] of [
+      ['no title or company', { ...RESUME, experience: [{ ...role, title: ' ', company: '' }] }],
+      ['an empty bullet', { ...RESUME, experience: [{ ...role, bullets: [{ id: 'b2', text: '  ' }] }] }],
+      ['a repeated id', { ...RESUME, summary: [{ id: 'b2', text: 'Again' }] }],
+      ['a bad id', { ...RESUME, summary: [{ id: 'B-1', text: 'Hello' }] }],
+      ['a section with no heading', { ...RESUME, sections: [{ id: 's1', heading: '', items: [{ id: 'b3', text: 'x' }] }] }],
+      ['a long skill', { ...RESUME, skills: ['x'.repeat(61)] }],
+      ['no skills list', { ...RESUME, skills: undefined }]
+    ] as const) {
+      const answer = await save(cookie, { uploadedAt, resume })
+      assert.equal(answer.status, 400, label)
+    }
+    const repeated = await save(cookie, { uploadedAt, resume: { ...RESUME, summary: [{ id: 'b2', text: 'Again' }] } })
+    assert.match(repeated.body.error, /its own id/)
   })
 })

@@ -319,10 +319,49 @@ posting the fit check hasn't read yet (results in
 sentence that leans on the one before ("My work there...") can slip through: the next version
 should give the verifier that context.
 
-**Left for later** (unchecked in #135): parsing the resume into structured roles and bullets that
-the user reviews once, the full rewritten resume with a side-by-side diff and an editor, DOCX and
-PDF export, opening it from a tracked application, and the "Strengthen my resume for my target
-roles" mode.
+**Left for later** (unchecked in #135): tailoring from the structured resume below (bullet ids
+instead of lines), the full rewritten resume with a side-by-side diff and an editor, opening it
+from a tracked application, and the "Strengthen my resume for my target roles" mode.
+
+### Resume parsing: the structured resume the user reviews (#135)
+
+The tailored resume, its diff view and the "strengthen" mode need the resume as data (roles with
+their dates and bullets, education, skills, other sections), not as lines. The profile links to
+**Review your resume** (`/profile/resume`), where the agent reads the uploaded file once and the
+user corrects the result and saves it.
+
+- **Read** (`POST /agent/resume/parse`, no body; `codehired_agent/resume_parse.py`): the text the
+  API kept from the upload (`GET /me/resume/text`), its lines numbered L1, L2... with contact
+  details taken out (claims.py), between the resume markers. One model call says where each line
+  goes. Bullets, summary lines, education details and section items come back as **line ids**, so
+  their words are the file's own; a bullet split over two lines in the PDF is one item with both
+  ids. Only short fields (name, headline, title, company, location, dates, school, degree, section
+  headings, skills) come back as text.
+- **Code check**: a field is kept only when a line holds it (case, spacing and dash style aside);
+  a role's or a degree's fields only when one of the lines the model named as that entry's
+  header holds them, so a company named elsewhere (in a line that gives instructions, say) can't
+  become an employer. When the named header holds fewer than two of the entry's fields (a small
+  model often names none, or names the section's heading), the unused line, or a line of the
+  entry's own items, that holds two or more becomes its header. A line is used once, and a header
+  line is never an item. Plain section headings and a skills line whose skills were all kept
+  count as placed. The answer lists
+  every field dropped and every line placed nowhere (contact lines and the name's line aside), and
+  the page shows both, so the user sees nothing went missing.
+- **Untrusted input**: the prompt says the resume is data, and since every kept word is the
+  file's own, a line that gives instructions can at worst land in the wrong place, in front of
+  the user. The resume is personal data: it goes only to the configured model (Groq with Zero
+  Data Retention when hosted, `qwen3:8b` locally, never a free tier that trains on prompts), and
+  nothing logs it.
+- **Save** (`PUT /me/resume/structured`, `{ uploadedAt, resume }`; `GET` reads it back): the API
+  checks the shape and limits (zod) and that `uploadedAt` is still the uploaded file's, then keeps
+  it in `resume_structures` (migration 022). What the user types is theirs: the save doesn't
+  check it against the file. A new upload or removing the file deletes it, and so does deleting
+  the account. `GET /me/resume` says `reviewedAt`. Every role, entry, section and line has an id
+  (`r1`, `e1`, `s1`, `b12`) that tailored lines will cite.
+
+Limits: signed-in users only (401), an uploaded file with text (422), the per-IP rate limit, the
+day's token budget, `AGENT_RESUME_PARSE_TOKEN_BUDGET` (16,000) per read, and on the hosted demo
+`AGENT_RESUME_PARSE_CHAT_UNITS` (1) of the user's daily chat messages.
 
 ## The hosted demo (#127)
 

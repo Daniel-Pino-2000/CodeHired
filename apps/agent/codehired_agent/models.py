@@ -78,6 +78,8 @@ class ResumeText(ApiModel):
 
     text: str = ""
     truncated: bool = False
+    # When the file was uploaded: a structured resume is saved against this upload (#135)
+    uploaded_at: str = ""
 
 
 class ResumeFact(ApiModel):

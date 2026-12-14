@@ -1,5 +1,7 @@
-import { render, screen } from '@testing-library/react'
+import { render as renderInDom, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactElement } from 'react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { ResumeFile, ResumeStatus } from '@codehired/shared/api'
 import { ResumeUpload } from './ResumeUpload.tsx'
@@ -13,8 +15,12 @@ const FILE: ResumeFile = {
   sizeBytes: 182_000,
   uploadedAt: '2026-12-09T10:00:00Z',
   hasText: true,
-  suggestedSkills: ['typescript', 'node']
+  suggestedSkills: ['typescript', 'node'],
+  reviewedAt: null
 }
+
+// It links to the review page
+const render = (ui: ReactElement) => renderInDom(<MemoryRouter>{ui}</MemoryRouter>)
 
 const status = (overrides: Partial<ResumeStatus> = {}): ResumeStatus =>
   ({ uploadsEnabled: true, maxSizeBytes: 5 * 1024 * 1024, file: null, ...overrides })
@@ -112,5 +118,18 @@ describe('ResumeUpload', () => {
     render(<ResumeUpload userId={1} onAddSkills={() => {}} />)
 
     expect(await screen.findByText(/No text could be read from this file/)).toBeInTheDocument()
+  })
+
+  test('links to the review of the resume\'s sections, saying when it was reviewed', async () => {
+    stubFetch(json(status({ file: FILE })))
+    const { unmount } = render(<ResumeUpload userId={1} onAddSkills={() => {}} />)
+
+    expect(await screen.findByRole('link', { name: /Review how CodeHired reads it/ })).toHaveAttribute('href', '/profile/resume')
+    unmount()
+
+    stubFetch(json(status({ file: { ...FILE, reviewedAt: '2026-12-10T10:00:00Z' } })))
+    render(<ResumeUpload userId={1} onAddSkills={() => {}} />)
+    expect(await screen.findByRole('link', { name: "Edit your resume's sections" })).toBeInTheDocument()
+    expect(screen.getByText(/Reviewed/)).toBeInTheDocument()
   })
 })

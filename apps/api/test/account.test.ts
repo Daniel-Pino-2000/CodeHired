@@ -88,7 +88,11 @@ async function fillEverything ({ cookie, userId }: Awaited<ReturnType<typeof sig
 
   const pathname = `resumes/${userId}/${randomUUID()}.pdf`
   store.files.set(pathname, makePdf(['Ana Smith', 'React developer']))
-  assert.equal((await as(request(app).post('/me/resume')).send({ pathname, fileName: 'cv.pdf' })).status, 201)
+  const uploaded = await as(request(app).post('/me/resume')).send({ pathname, fileName: 'cv.pdf' })
+  assert.equal(uploaded.status, 201)
+  // The structured resume the user reviewed (#135)
+  const resume = { name: 'Ana Smith', headline: '', summary: [], experience: [], education: [], skills: ['React'], sections: [] }
+  assert.equal((await as(request(app).put('/me/resume/structured')).send({ uploadedAt: uploaded.body.uploadedAt, resume })).status, 200)
   // An upload that was never confirmed is in the store too
   store.files.set(`resumes/${userId}/${randomUUID()}.pdf`, makePdf(['draft']))
 

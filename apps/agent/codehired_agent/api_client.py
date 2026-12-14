@@ -185,12 +185,17 @@ class ApiClient:
 
     async def get_resume_text(self) -> str | None:
         """The text of the resume file the user uploaded (GET /me/resume/text), None without one."""
+        resume = await self.get_resume()
+        return resume.text if resume else None
+
+    async def get_resume(self) -> ResumeText | None:
+        """The uploaded resume's text, with when it was uploaded; None without one."""
         response = await self._get("/me/resume/text")
         if response.status_code == 401:
             raise NotSignedInError("their resume is unavailable")
         if response.status_code == 404:
             return None
-        return _parse(ResumeText, _ok(response)).text
+        return _parse(ResumeText, _ok(response))
 
     async def get_resume_facts(self) -> list[ResumeFact]:
         """The user's answers to the gap questions (GET /me/resume/facts, #135)."""

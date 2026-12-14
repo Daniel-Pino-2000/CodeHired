@@ -1,4 +1,4 @@
-import type { ResumeContentType, ResumeFact, ResumeFile, ResumeStatus, ResumeText } from '@codehired/shared/api'
+import type { ResumeContentType, ResumeFact, ResumeFile, ResumeStatus, ResumeText, ReviewedResume, StructuredResume } from '@codehired/shared/api'
 import { API_URL } from '../config.ts'
 import { deleteJson, getJson, postJson, putJson } from './api.ts'
 
@@ -60,3 +60,9 @@ export function formatFileSize (bytes: number) {
 export const saveResumeFact = (topic: string, question: string, answer: string) =>
   putJson<ResumeFact>(`${RESUME_PATH}/facts/${encodeURIComponent(topic)}`, { question, answer })
 export const removeResumeFact = (topic: string) => deleteJson(`${RESUME_PATH}/facts/${encodeURIComponent(topic)}`)
+
+// The structured resume the user reviewed (#135): the agent reads the file (services/agent.ts
+// readResume), the user corrects it, and this saves it for the upload it was read from
+export const getReviewedResume = (signal?: AbortSignal) => getJson<ReviewedResume>(`${RESUME_PATH}/structured`, { signal })
+export const saveReviewedResume = (uploadedAt: string, resume: StructuredResume) =>
+  putJson<ReviewedResume>(`${RESUME_PATH}/structured`, { uploadedAt, resume })
