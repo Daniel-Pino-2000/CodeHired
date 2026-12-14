@@ -37,7 +37,7 @@ from codehired_agent.db import Database, TursoDatabase, database_from_url
 from codehired_agent.fitcheck import FitCheckError, RequirementsStore, extract_requirements
 from codehired_agent.providers import provider_from_settings
 from codehired_agent.providers.base import ChatProvider, ProviderError, ProviderRateLimited
-from codehired_agent.providers.retry import RetryOnceOnRateLimit
+from codehired_agent.providers.retry import RetryOnRateLimit
 from codehired_agent.usage import DailyUsage
 
 
@@ -169,7 +169,7 @@ async def run(settings: Settings) -> ReadSummary | None:
     summary = await read_shortlisted(
         db=db,
         client=ApiClient(settings.codehired_api_url),
-        provider=RetryOnceOnRateLimit(provider),
+        provider=RetryOnRateLimit(provider),
         store=RequirementsStore(db),
         usage=DailyUsage(db, token_budget=settings.agent_daily_token_budget),
         max_reads=settings.agent_digest_max_reads,

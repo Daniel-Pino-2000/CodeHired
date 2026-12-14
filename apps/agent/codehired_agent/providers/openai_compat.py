@@ -88,10 +88,12 @@ class OpenAICompatProvider:
             raise ProviderUnavailable("The model could not be reached.") from exc
 
         if response.status_code == 429:
+            limits = _rate_limits(response)
             raise ProviderRateLimited(
                 "The model's rate limit was reached. Try again in a minute.",
                 _retry_after(response),
-                _rate_limits(response),
+                limits,
+                daily=_is_daily_limit(response, limits),
             )
         if response.status_code in _TRANSIENT_STATUSES:
             raise ProviderUnavailable(
@@ -231,6 +233,22 @@ def _retry_after(response: httpx.Response) -> float | None:
         return float(response.headers.get("retry-after", ""))
     except ValueError:
         return None
+
+
+def _is_daily_limit(response: httpx.Response, limits: dict[str, str]) -> bool:
+    """Whether a 429 is for a per-day limit. Groq names the limit in the error message ("on tokens
+    per day (TPD)", "on requests per day (RPD)"), and its `x-ratelimit-*-requests` headers count
+    requests per day, so none left means the day's requests are used up."""
+    if limits.get("x-ratelimit-remaining-requests") == "0":
+        return True
+    try:
+        error: Any = response.json().get("error")
+        message = (
+            str(cast(dict[str, Any], error).get("message", "")) if isinstance(error, dict) else ""
+        )
+    except (ValueError, AttributeError):
+        return False
+    return "per day" in message.lower()
 
 
 def _rate_limits(response: httpx.Response) -> dict[str, str]:

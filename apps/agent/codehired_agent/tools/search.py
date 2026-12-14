@@ -8,6 +8,76 @@ from codehired_agent.models import Job, Level, Workplace
 # Enough to judge a job at a glance; the full list is in get_job
 TOP_TECHNOLOGIES = 5
 
+# Two-letter code -> name, as packages/shared/us-states.json has them (a test keeps them the same;
+# the Vercel function ships without packages/)
+US_STATES: dict[str, str] = {
+    "AL": "Alabama",
+    "AK": "Alaska",
+    "AZ": "Arizona",
+    "AR": "Arkansas",
+    "CA": "California",
+    "CO": "Colorado",
+    "CT": "Connecticut",
+    "DE": "Delaware",
+    "DC": "District of Columbia",
+    "FL": "Florida",
+    "GA": "Georgia",
+    "HI": "Hawaii",
+    "ID": "Idaho",
+    "IL": "Illinois",
+    "IN": "Indiana",
+    "IA": "Iowa",
+    "KS": "Kansas",
+    "KY": "Kentucky",
+    "LA": "Louisiana",
+    "ME": "Maine",
+    "MD": "Maryland",
+    "MA": "Massachusetts",
+    "MI": "Michigan",
+    "MN": "Minnesota",
+    "MS": "Mississippi",
+    "MO": "Missouri",
+    "MT": "Montana",
+    "NE": "Nebraska",
+    "NV": "Nevada",
+    "NH": "New Hampshire",
+    "NJ": "New Jersey",
+    "NM": "New Mexico",
+    "NY": "New York",
+    "NC": "North Carolina",
+    "ND": "North Dakota",
+    "OH": "Ohio",
+    "OK": "Oklahoma",
+    "OR": "Oregon",
+    "PA": "Pennsylvania",
+    "RI": "Rhode Island",
+    "SC": "South Carolina",
+    "SD": "South Dakota",
+    "TN": "Tennessee",
+    "TX": "Texas",
+    "UT": "Utah",
+    "VT": "Vermont",
+    "VA": "Virginia",
+    "WA": "Washington",
+    "WV": "West Virginia",
+    "WI": "Wisconsin",
+    "WY": "Wyoming",
+}
+_CODE_BY_NAME = {name.lower(): code for code, name in US_STATES.items()}
+STATE_FORMAT = "a two-letter US state code such as 'FL' or 'NY', or a state's full name"
+
+
+def state_code(value: object) -> object:
+    """The `state` argument as a two-letter code: "fl" and "Florida" are both "FL", so the model
+    needn't spend a call on a validation error (#173). Anything else is refused with the format."""
+    if not isinstance(value, str):
+        return value
+    cleaned = " ".join(value.replace(".", "").split())
+    code = cleaned.upper() if cleaned.upper() in US_STATES else _CODE_BY_NAME.get(cleaned.lower())
+    if code is None:
+        raise ValueError(f"Unknown US state {value!r}: use {STATE_FORMAT}.")
+    return code
+
 
 class JobSummary(BaseModel):
     id: str

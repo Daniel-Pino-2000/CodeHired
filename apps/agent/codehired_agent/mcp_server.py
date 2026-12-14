@@ -218,9 +218,13 @@ def build_server(
         ] = None,
         state: Annotated[
             str | None,
+            # A full name is turned into its code; no `pattern` here, since Groq checks the schema
+            # itself and would refuse "Florida" before the tool could map it (#173)
+            BeforeValidator(search.state_code),
             Field(
-                description="Two-letter US state code for the job's location, e.g. 'TX', 'CA'.",
-                pattern=r"^[A-Za-z]{2}$",
+                description="Two-letter US state code (^[A-Za-z]{2}$) for the job's location, "
+                "e.g. 'TX', 'CA'.",
+                max_length=40,
             ),
         ] = None,
         min_salary: Annotated[

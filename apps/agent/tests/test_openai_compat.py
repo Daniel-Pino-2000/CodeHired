@@ -198,6 +198,37 @@ async def test_rate_limit_is_its_own_error(llm: respx.MockRouter) -> None:
     with pytest.raises(ProviderRateLimited) as error:
         await OpenAICompatProvider(BASE_URL, "m").complete([], [])
     assert error.value.retry_after == 7
+    assert not error.value.daily
+
+
+def groq_limit(per: str) -> dict[str, Any]:
+    return {
+        "error": {
+            "message": f"Rate limit reached for model `openai/gpt-oss-120b` on tokens per {per}: "
+            "Limit 8000, Used 7000, Requested 2700. Please try again in 14.2s.",
+            "type": "tokens",
+            "code": "rate_limit_exceeded",
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    ("body", "headers", "daily"),
+    [
+        (groq_limit("minute (TPM)"), {"x-ratelimit-remaining-requests": "990"}, False),
+        (groq_limit("day (TPD)"), {}, True),
+        ({"error": "not an object"}, {"x-ratelimit-remaining-requests": "0"}, True),
+        ("not json", {}, False),
+    ],
+)
+async def test_a_429_says_whether_a_daily_limit_ran_out(
+    llm: respx.MockRouter, body: Any, headers: dict[str, str], daily: bool
+) -> None:
+    content = {"json": body} if not isinstance(body, str) else {"text": body}
+    llm.post("chat/completions").respond(429, headers={"Retry-After": "14", **headers}, **content)
+    with pytest.raises(ProviderRateLimited) as error:
+        await OpenAICompatProvider(BASE_URL, "m").complete([], [])
+    assert error.value.daily is daily
 
 
 async def test_a_5xx_or_a_timeout_is_unavailable_and_keeps_the_rate_limit_headers(

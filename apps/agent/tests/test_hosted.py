@@ -16,9 +16,9 @@ from codehired_agent.app import create_app
 from codehired_agent.config import Settings
 from codehired_agent.db import SqliteDatabase
 from codehired_agent.hosted import GROQ_BASE_URL, GROQ_MODEL, create_hosted_app, hosted_settings
-from codehired_agent.loop import MODEL_LIMIT_MESSAGE
+from codehired_agent.loop import MODEL_BUSY_MESSAGE, MODEL_DAILY_LIMIT_MESSAGE
 from codehired_agent.providers.base import ChatResponse, Message, ProviderRateLimited
-from codehired_agent.providers.retry import RetryOnceOnRateLimit
+from codehired_agent.providers.retry import RetryOnRateLimit
 from codehired_agent.providers.scripted import ScriptedProvider, answer, call, tools
 from codehired_agent.trajectory import TrajectoryLog
 from tests.conftest import API_URL, page_json
@@ -220,21 +220,63 @@ async def test_the_daily_budget_stops_new_requests_and_bounds_a_running_one(
     assert used.rows == [(24_040, 1)]
 
 
-async def test_a_model_limit_that_outlasts_one_retry_gets_a_clear_answer(
+def rate_limited(retry_after: float | None, *, daily: bool = False) -> Any:
+    def limited(_: object) -> ChatResponse:
+        raise ProviderRateLimited("429", retry_after=retry_after, daily=daily)
+
+    return limited
+
+
+async def test_per_minute_limits_are_waited_out_and_the_chat_answers(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    signed_in(api)
+    api.get("/jobs").respond(json=page_json())
+    # Two 429s in one chat, on different model calls (#173)
+    script = [
+        rate_limited(0.01),
+        tools(call("search_jobs", text="AI Engineer")),
+        rate_limited(0.02),
+        answer("No AI Engineer jobs right now."),
+    ]
+
+    reply = (
+        await make_agent(ScriptedProvider(script)).post(
+            "/agent/chat", json={"message": "AI Engineer jobs in Florida"}, headers=COOKIE
+        )
+    ).json()
+
+    assert reply["answer"] == "No AI Engineer jobs right now."
+    assert reply["stop_reason"] == "answer"
+
+
+async def test_a_per_minute_limit_too_long_to_wait_says_the_model_is_busy(
     make_agent: AgentFactory, api: respx.MockRouter
 ) -> None:
     signed_in(api)
 
-    def limited(_: object) -> ChatResponse:
-        raise ProviderRateLimited("429", retry_after=3600)
-
     reply = (
-        await make_agent(ScriptedProvider([limited])).post(
+        await make_agent(ScriptedProvider([rate_limited(3600)])).post(
             "/agent/chat", json={"message": "hi"}, headers=COOKIE
         )
     ).json()
 
-    assert reply["answer"] == MODEL_LIMIT_MESSAGE
+    assert reply["answer"] == MODEL_BUSY_MESSAGE
+    assert reply["stop_reason"] == "provider_error"
+
+
+async def test_a_daily_limit_ends_the_chat_at_once_with_the_daily_message(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    signed_in(api)
+    provider = ScriptedProvider([rate_limited(0.01, daily=True), answer("never reached")])
+
+    reply = (
+        await make_agent(provider).post("/agent/chat", json={"message": "hi"}, headers=COOKIE)
+    ).json()
+
+    assert reply["answer"] == MODEL_DAILY_LIMIT_MESSAGE
+    assert "00:00 UTC" in reply["answer"]
     assert reply["stop_reason"] == "provider_error"
 
 
@@ -255,20 +297,78 @@ class Flaky:
         return answer("ok")
 
 
-async def test_a_short_retry_after_is_waited_out_once() -> None:
-    waits: list[float] = []
+class FakeTime:
+    """A clock that `sleep` moves forward, so waits take no real time."""
 
-    async def sleep(seconds: float) -> None:
-        waits.append(seconds)
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.waits: list[float] = []
 
-    flaky = Flaky([3.0])
-    response = await RetryOnceOnRateLimit(flaky, sleep=sleep).complete([], [])
+    def clock(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.waits.append(seconds)
+        self.now += seconds
+
+
+async def test_per_minute_429s_are_waited_out_more_than_once() -> None:
+    time = FakeTime()
+    flaky = Flaky([3.0, 20.0])
+    response = await RetryOnRateLimit(flaky, sleep=time.sleep, clock=time.clock).complete([], [])
     assert response.text == "ok"
-    assert (waits, flaky.calls) == ([3.0], 2)
+    assert (time.waits, flaky.calls) == ([3.0, 20.0], 3)
 
-    for failures in ([3.0, 3.0], [600.0], [None]):
-        with pytest.raises(ProviderRateLimited):
-            await RetryOnceOnRateLimit(Flaky(failures), sleep=sleep).complete([], [])
+
+@pytest.mark.parametrize("failures", [[30.0, 31.0], [61.0], [None]])
+async def test_a_429_past_the_wait_budget_goes_up(failures: list[float | None]) -> None:
+    time = FakeTime()
+    with pytest.raises(ProviderRateLimited):
+        await RetryOnRateLimit(Flaky(failures), sleep=time.sleep, clock=time.clock).complete([], [])
+    # The waits that fit were made; the one that didn't was not
+    assert sum(time.waits) <= 60
+
+
+async def test_a_daily_429_is_not_waited_for() -> None:
+    class Daily(Flaky):
+        async def complete(self, messages: list[Message], tools: Any, **_: Any) -> ChatResponse:
+            self.calls += 1
+            raise ProviderRateLimited("429", retry_after=1.0, daily=True)
+
+    time = FakeTime()
+    daily = Daily([])
+    with pytest.raises(ProviderRateLimited):
+        await RetryOnRateLimit(daily, sleep=time.sleep, clock=time.clock).complete([], [])
+    assert (time.waits, daily.calls) == ([], 1)
+
+
+async def test_one_request_shares_one_wait_budget_and_stops_before_the_deadline() -> None:
+    time = FakeTime()
+    flaky = Flaky([40.0])
+    chat = RetryOnRateLimit(flaky, sleep=time.sleep, clock=time.clock).for_request()
+    await chat.complete([], [])  # waits 40
+    flaky.failures = [15.0]
+    await chat.complete([], [])  # waits 15: 55 of 60
+    flaky.failures = [10.0]
+    with pytest.raises(ProviderRateLimited):
+        await chat.complete([], [])  # 10 more would make 65
+    assert time.waits == [40.0, 15.0]
+
+    # A new request starts with a fresh budget
+    time = FakeTime()
+    fresh = RetryOnRateLimit(Flaky([10.0]), sleep=time.sleep, clock=time.clock).for_request()
+    assert (await fresh.complete([], [])).text == "ok"
+
+    # Model calls take time too: a wait that would end past the deadline goes up
+    time = FakeTime()
+    flaky = Flaky([])
+    chat = RetryOnRateLimit(flaky, sleep=time.sleep, clock=time.clock).for_request()
+    await chat.complete([], [])  # the request's first call, at 0 s
+    time.now = 88.0
+    flaky.failures = [5.0]  # would end at 93 s, past the 90 s deadline
+    with pytest.raises(ProviderRateLimited):
+        await chat.complete([], [])
+    assert time.waits == []
 
 
 # The Vercel function's packaging
