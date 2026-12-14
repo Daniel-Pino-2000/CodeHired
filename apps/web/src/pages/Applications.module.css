@@ -40,6 +40,7 @@
 }
 
 .panel {
+  border: var(--border-strong);
   padding: 20px;
   margin-bottom: 32px;
   box-shadow: var(--shadow-sm);
