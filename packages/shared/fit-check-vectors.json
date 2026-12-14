@@ -448,5 +448,395 @@
         "Fit score 76/100: Strong fit."
       ]
     }
+  },
+  {
+    "name": "an on-site job in another state is not a fit (#171)",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ],
+      "location": "Miami, FL"
+    },
+    "score": 100,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Onsite in Grapevine, TX",
+        "quote": "This role is based in Grapevine, Texas.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "reasons": [
+        "Fit score 100/100: Strong fit.",
+        "Not a fit: the posting requires Onsite in Grapevine, TX; your profile says Miami, FL."
+      ]
+    }
+  },
+  {
+    "name": "a state's full name in the profile is read",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ],
+      "location": "Florida"
+    },
+    "score": 100,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Onsite in Grapevine, TX",
+        "quote": "This role is based in Grapevine, Texas.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "reasons": [
+        "Fit score 100/100: Strong fit.",
+        "Not a fit: the posting requires Onsite in Grapevine, TX; your profile says Florida."
+      ]
+    }
+  },
+  {
+    "name": "a hybrid job's state against a profile code alone",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "hybrid",
+        "remote"
+      ],
+      "location": "ny"
+    },
+    "score": 100,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Hybrid in Austin",
+        "quote": "Hybrid: three days a week in our Austin, TX office.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "reasons": [
+        "Fit score 100/100: Strong fit.",
+        "Not a fit: the posting requires Hybrid in Austin; your profile says ny."
+      ]
+    }
+  },
+  {
+    "name": "the same state is not compared by city",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ],
+      "location": "Dallas, TX"
+    },
+    "score": 100,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Onsite in Grapevine, TX",
+        "quote": "This role is based in Grapevine, Texas.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 100/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "a location with no state stays unknown",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ],
+      "location": "Miami"
+    },
+    "score": 100,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Onsite in Grapevine, TX",
+        "quote": "This role is based in Grapevine, Texas.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 100/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "no location in the profile stays unknown",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ]
+    },
+    "score": 100,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Onsite in Grapevine, TX",
+        "quote": "This role is based in Grapevine, Texas.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 100/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "a remote-only candidate is left to the office-days rule",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "remote"
+      ],
+      "location": "Miami, FL"
+    },
+    "score": 100,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Onsite in Grapevine, TX",
+        "quote": "This role is based in Grapevine, Texas.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 100/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "a requirement naming two states stays unknown",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ],
+      "location": "Miami, FL"
+    },
+    "score": 100,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Onsite in Austin or Denver",
+        "quote": "Work from our Austin, TX or Denver, CO offices.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 100/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "where remote workers must live is not read",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "remote"
+      ],
+      "location": "Miami, FL"
+    },
+    "score": 100,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Remote within Texas",
+        "quote": "This is a remote role open to residents of Texas.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 100/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "profile years below the posting's are a gap, whatever the level",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "onsite"
+      ],
+      "yearsOfExperience": 1
+    },
+    "score": 100,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "3+ years of Java",
+        "quote": "You have 3+ years of professional Java experience.",
+        "required": true,
+        "years": 3
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "reasons": [
+        "Fit score 100/100: Strong fit.",
+        "Not a fit: the posting requires 3+ years of Java; your profile says 1 year."
+      ]
+    }
+  },
+  {
+    "name": "profile years meet the posting's even above the level's ceiling",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ],
+      "yearsOfExperience": 6
+    },
+    "score": 100,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "5+ years of Java",
+        "quote": "You have 5+ years of professional Java experience.",
+        "required": true,
+        "years": 5
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 100/100: Strong fit."
+      ]
+    }
   }
 ]

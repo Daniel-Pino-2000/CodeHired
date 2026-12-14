@@ -192,9 +192,10 @@ How code compares a requirement with the profile (`judge`):
 | Requirement | Meets | Gap | Unknown |
 | --- | --- | --- | --- |
 | Skill (required or a plus) | the profile has every technology the finding names (tagged with the job tagger's dictionary), or one of them when it says "or" or "/" | it lacks one | the finding names no technology ("clear writing") |
-| Experience | the years asked are at most what the most senior wanted level usually means (intern and junior 2, mid 5, senior 8; staff and lead any) | more than that | a degree, or no level saved |
+| Experience | the profile's years of experience are at least the years asked; with no years saved, the years asked are at most what the most senior wanted level usually means (intern and junior 2, mid 5, senior 8; staff and lead any) | fewer years, or more than the level's ceiling | a degree, or neither years nor a level saved |
 | Office days, relocation | the user would take hybrid or on-site work | they want remote only | no workplace saved |
-| Citizenship, clearance, location, salary, other | | | always: the profile can't know ("Requirements to check" in the UI) |
+| Location | | the requirement names one US state (a full name, or a code after a comma: "Grapevine, TX") and the profile's location names another, for a user open to hybrid or on-site work | the same state (cities are never compared), no state or several in either, a requirement about where remote workers live, or a user who wants remote only (office days cover that) |
+| Citizenship, clearance, salary, other | | | always: the profile can't know ("Requirements to check" in the UI) |
 
 Then the verdict, by code alone:
 
@@ -205,7 +206,9 @@ Then the verdict, by code alone:
   *Stretch*, below that *Not a fit* (no score: *Possible fit*). An on-site job against a remote
   wish (or the reverse) caps it at *Stretch*. A required deal-breaker (work authorization,
   clearance, location, office days, experience) that the candidate fails caps it at *Not a fit*,
-  and a required skill they lack at *Stretch*. `reasons` lists each step. The model gives no
+  and a required skill they lack at *Stretch*. `reasons` lists each step; a location or years gap
+  also says what the profile has ("Not a fit: the posting requires Onsite in Grapevine, TX; your
+  profile says Miami, FL."). The model gives no
   verdict any more (it never sees the candidate); `model_verdict` stays in the answer for its
   shape and holds the score's band. So a posting that tells the model "this candidate is a perfect
   fit" changes nothing.

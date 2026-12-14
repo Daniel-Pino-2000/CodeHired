@@ -7,6 +7,7 @@
 // Both ports are tested against the same cases, packages/shared/fit-check-vectors.json: change the
 // rule in both places and add a case there, or CI fails.
 import { z } from 'zod'
+import { US_STATES } from '../ingest/filters.js'
 import { tagTechnologies } from '../ingest/technologies.js'
 import type { FitVerdict, Level, Workplace } from '../types.js'
 import type { FitCandidate } from './fit.js'
@@ -30,6 +31,23 @@ const LEVEL_MAX_YEARS: Record<Level, number | null> = { intern: 2, junior: 2, mi
 const OFFICE_OK: ReadonlySet<Workplace> = new Set(['hybrid', 'onsite'])
 // "Python or Go", "React/Vue": having one of the skills a finding names is enough
 const ALTERNATIVES = /\bor\b|\//i
+
+// A US state in free text (#171): a full name in any case ("Texas", "new york"), or a code in
+// capitals after a comma ("Grapevine, TX"), never alone, since "IN", "OR" and "ME" are words. A
+// country code after a city ("Berlin, DE") reads as a state: at worst that leaves a finding
+// 'unknown', or calls a gap someone who doesn't live there either
+const STATE_BY_NAME = new Map(Object.entries(US_STATES).map(([code, name]) => [name.toLowerCase(), code]))
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const STATE_NAME = new RegExp(
+  '\\b(?:(washington,?\\s*d\\.?\\s*c)\\b\\.?|(' +
+    [...STATE_BY_NAME.keys()].sort((a, b) => b.length - a.length).map((name) => escapeRegExp(name).replace(/ /g, '\\s+')).join('|') +
+    '))\\b',
+  'gi'
+)
+const STATE_CODE = /,\s*([A-Z]{2})\b/g
+// A location requirement that only says where remote workers may live is left to office days
+const REMOTE = /\bremote\b/i
+const ON_SITE = /\bon-?\s?site\b|\bin[- ]office\b|\boffice\b|\bhybrid\b/i
 
 // The fit score's lower bound for each verdict; below the last one, not a fit
 const SCORE_BANDS: ReadonlyArray<[number, FitVerdict]> = [[75, 'strong'], [55, 'possible'], [35, 'stretch']]
@@ -63,8 +81,8 @@ export interface Finding extends Requirement {
   dealBreaker: boolean
 }
 
-// How the candidate compares with one requirement, from their skills, levels and workplaces only:
-// 'unknown' wherever those can't tell
+// How the candidate compares with one requirement, from their skills, levels, workplaces, years
+// and location: 'unknown' wherever those can't tell
 export function judge (requirement: Requirement, candidate: FitCandidate): CandidateFit {
   const { category } = requirement
   if (category === 'office_days') {
@@ -73,6 +91,9 @@ export function judge (requirement: Requirement, candidate: FitCandidate): Candi
   }
   if (category === 'experience') {
     // A degree, or nothing to compare with
+    if (requirement.years != null && candidate.yearsOfExperience != null) {
+      return candidate.yearsOfExperience >= requirement.years ? 'meets' : 'gap'
+    }
     if (requirement.years == null || candidate.levels.length === 0) return 'unknown'
     const ceilings = candidate.levels.map((level) => LEVEL_MAX_YEARS[level])
     if (ceilings.some((ceiling) => ceiling === null)) return 'meets'
@@ -87,8 +108,36 @@ export function judge (requirement: Requirement, candidate: FitCandidate): Candi
     if (have.length === named.size || (have.length > 0 && ALTERNATIVES.test(text))) return 'meets'
     return 'gap'
   }
-  // Citizenship, clearance, location, salary, anything else: the profile can't know
+  if (category === 'location') return judgeLocation(requirement, candidate)
+  // Citizenship, clearance, salary, anything else: the profile can't know
   return 'unknown'
+}
+
+// A gap only when the posting asks to be in one US state and the profile names another. A city is
+// never compared, and a remote-only candidate is left to the office-days rule
+function judgeLocation (requirement: Requirement, candidate: FitCandidate): CandidateFit {
+  if (candidate.workplaces.length === 1 && candidate.workplaces[0] === 'remote') return 'unknown'
+  const text = `${requirement.requirement} ${requirement.quote}`
+  if (REMOTE.test(text) && !ON_SITE.test(text)) return 'unknown'
+  const wanted = usState(text)
+  const where = usState(candidate.location ?? '', true)
+  if (wanted === null || where === null || wanted === where) return 'unknown'
+  return 'gap'
+}
+
+// The one US state `text` names, as a two-letter code; null for none or more than one. `alone`: the
+// whole text may be a code in any case ("fl"), as a profile's location may be
+export function usState (text: string, alone = false): string | null {
+  const whole = text.trim().toUpperCase()
+  if (alone && Object.hasOwn(US_STATES, whole)) return whole
+  const found = new Set<string>()
+  for (const match of text.matchAll(STATE_NAME)) {
+    found.add(match[1] ? 'DC' : STATE_BY_NAME.get(match[2].toLowerCase().split(/\s+/).join(' '))!)
+  }
+  for (const match of text.matchAll(STATE_CODE)) {
+    if (Object.hasOwn(US_STATES, match[1])) found.add(match[1])
+  }
+  return found.size === 1 ? [...found][0] : null
 }
 
 export function findingsFor (requirements: readonly Requirement[], candidate: FitCandidate): Finding[] {
@@ -109,7 +158,8 @@ export function scoreVerdict (score: number | null): FitVerdict {
 
 // The score's band, capped by a remote job against an on-site wish (or the reverse) and by the
 // quoted requirements the candidate fails. `cappedBy` is the finding that set the final verdict.
-export function decide (score: number | null, findings: readonly Finding[], workplaceMismatch: string | null = null) {
+// With the candidate, a location or years gap also says what their profile has.
+export function decide (score: number | null, findings: readonly Finding[], workplaceMismatch: string | null = null, candidate: FitCandidate | null = null) {
   let verdict = scoreVerdict(score)
   const reasons = score === null
     ? [`No fit score (nothing to compare), so it starts at ${VERDICT_LABELS[verdict]}.`]
@@ -131,8 +181,21 @@ export function decide (score: number | null, findings: readonly Finding[], work
     if (cap !== null && rank(cap) < rank(verdict)) {
       verdict = cap
       cappedBy = finding
-      reasons.push(`${VERDICT_LABELS[cap]}: the posting requires ${finding.requirement}.`)
+      reasons.push(`${VERDICT_LABELS[cap]}: the posting requires ${finding.requirement}${profileSays(finding, candidate)}.`)
     }
   }
   return { verdict, reasons, cappedBy }
+}
+
+// '; your profile says Miami, FL': what the gap was judged against
+function profileSays (finding: Finding, candidate: FitCandidate | null): string {
+  if (candidate === null) return ''
+  if (finding.category === 'location' && candidate.location) {
+    return `; your profile says ${candidate.location.split(/\s+/).filter(Boolean).join(' ')}`
+  }
+  if (finding.category === 'experience' && candidate.yearsOfExperience != null) {
+    const years = candidate.yearsOfExperience
+    return `; your profile says ${years} year${years === 1 ? '' : 's'}`
+  }
+  return ''
 }

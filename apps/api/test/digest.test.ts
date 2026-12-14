@@ -35,7 +35,7 @@ describe('the requirements check', () => {
   for (const { name, candidate, score, workplaceMismatch, requirements, expected } of VECTORS) {
     test(`gives what the agent gives: ${name}`, () => {
       const findings = findingsFor(requirements, candidate)
-      const { verdict, reasons } = decide(score, findings, workplaceMismatch)
+      const { verdict, reasons } = decide(score, findings, workplaceMismatch, candidate)
       assert.deepEqual({ candidate: findings.map((finding) => finding.candidate), verdict, reasons }, expected)
     })
   }

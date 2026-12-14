@@ -28,7 +28,13 @@ const MAX_LOOKBACK_DAYS = 7
 
 async function candidateOf (userId: number): Promise<FitCandidate> {
   const profile = await ProfileModel.get(userId)
-  return { skills: profile.skills, levels: profile.desiredLevels, workplaces: profile.desiredWorkplaces }
+  return {
+    skills: profile.skills,
+    levels: profile.desiredLevels,
+    workplaces: profile.desiredWorkplaces,
+    location: profile.location,
+    yearsOfExperience: profile.yearsOfExperience
+  }
 }
 
 export interface PrepareSummary {

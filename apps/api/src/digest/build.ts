@@ -107,7 +107,7 @@ export async function assemble (candidate: FitCandidate, ranked: readonly Recomm
     const mismatch = job.fit.workplaceMatch === 'mismatch'
       ? `the job is ${job.workplace}, you want ${either(candidate.workplaces)}.`
       : null
-    const { verdict, cappedBy } = decide(job.fit.score, findings, mismatch)
+    const { verdict, cappedBy } = decide(job.fit.score, findings, mismatch, candidate)
     // Required, and the profile can't tell: the user should look before applying
     const toCheck = findings.filter((finding) => finding.dealBreaker && finding.candidate === 'unknown').map(quoted)
 
