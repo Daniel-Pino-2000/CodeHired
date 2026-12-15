@@ -1,9 +1,12 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { AGENT_TRANSCRIPT_URL } from '../config.ts'
 import { ApiError } from '../services/api.ts'
 import { confirmAction, sendChat, type ChatToolCall, type ChatTurn, type PendingAction } from '../services/agent.ts'
 import { useApplicationsStore } from '../store/applicationsStore.ts'
+import { useAuthStore } from '../store/authStore.ts'
+import { loadConversation, saveConversation } from '../utils/assistantConversation.ts'
+import { loginPath } from '../utils/auth.ts'
 import styles from './Assistant.module.css'
 
 const TOOL_LABELS: Record<string, string> = {
@@ -59,9 +62,11 @@ function ToolCalls ({ calls }: { calls: ChatToolCall[] }) {
   )
 }
 
-// A write the agent proposed: nothing is saved until the user clicks Confirm here
-function PendingCard ({ action }: { action: PendingAction }) {
-  const [confirmation, setConfirmation] = useState<Confirmation>({ status: 'idle' })
+
+// A write the agent proposed: nothing is saved until the user clicks Confirm here. Once confirmed it
+// stays confirmed, also after going to another page and back (the id is kept with the conversation).
+function PendingCard ({ action, confirmed, onConfirmed }: { action: PendingAction, confirmed: boolean, onConfirmed: (id: string) => void }) {
+  const [confirmation, setConfirmation] = useState<Confirmation>({ status: confirmed ? 'done' : 'idle' })
   const loadApplications = useApplicationsStore((state) => state.load)
 
   const confirm = async () => {
@@ -69,6 +74,7 @@ function PendingCard ({ action }: { action: PendingAction }) {
     try {
       await confirmAction(action.id)
       setConfirmation({ status: 'done' })
+      onConfirmed(action.id)
       // The job pages and the applications list show the new entry
       loadApplications()
     } catch (error) {
@@ -94,13 +100,32 @@ function PendingCard ({ action }: { action: PendingAction }) {
   )
 }
 
-// The job-search assistant (#127): a chat with the agent, which searches jobs, reads postings and
-// compares them with the user's profile through its tools, shown under each answer. A save it
-// proposes waits for the user's click. Behind ProtectedRoute; the hosted demo limits each account
-// to a few messages a day and shares a daily model budget.
-export default function AssistantPage () {
-  const [messages, setMessages] = useState<Message[]>([])
-  const [draft, setDraft] = useState('')
+// A draft from the page that linked here: "Ask the assistant about this job" (`?job=<id>`) or an
+// empty search (`?q=<terms>`). It only fills the message box: each message counts against the daily
+// limit, so nothing is sent until the user does.
+function draftFromLink (params: URLSearchParams) {
+  const job = params.get('job')?.trim()
+  if (job) return `Is this job a good fit for me, and what should I highlight? (job ${job})`
+  const terms = params.get('q')?.trim()
+  if (terms) return `Find jobs for "${terms.slice(0, 200)}", or similar ones if there are none`
+  return ''
+}
+
+// The saved conversation of this tab. A question still waiting for its answer when the user left
+// the page lost that answer: it comes back as the draft, to send again.
+function restore (userId: number) {
+  const { messages, confirmed } = loadConversation<Message>(userId)
+  const last = messages.at(-1)
+  if (last?.role === 'user') return { messages: messages.slice(0, -1), confirmed, unanswered: last.content }
+  return { messages, confirmed, unanswered: '' }
+}
+
+function Chat ({ userId }: { userId: number }) {
+  const [searchParams] = useSearchParams()
+  const [initial] = useState(() => restore(userId))
+  const [messages, setMessages] = useState<Message[]>(initial.messages)
+  const [confirmed, setConfirmed] = useState<string[]>(initial.confirmed)
+  const [draft, setDraft] = useState(() => draftFromLink(searchParams) || initial.unanswered)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<{ message: string, limit: boolean } | null>(null)
   const [chatsLeft, setChatsLeft] = useState<number | null>(null)
@@ -113,6 +138,9 @@ export default function AssistantPage () {
   useEffect(() => {
     if (messages.length > 0) endRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [messages, sending])
+  useEffect(() => {
+    saveConversation(userId, { messages, confirmed })
+  }, [userId, messages, confirmed])
 
   const send = async (text: string) => {
     const message = text.trim()
@@ -146,6 +174,14 @@ export default function AssistantPage () {
     }
   }
 
+  const startOver = () => {
+    controller.current?.abort()
+    setMessages([])
+    setConfirmed([])
+    setError(null)
+    setSending(false)
+  }
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
     send(draft)
@@ -158,6 +194,106 @@ export default function AssistantPage () {
       send(draft)
     }
   }
+
+  return (
+    <div className={styles.chat}>
+      {messages.length === 0
+        ? (
+          <div className={styles.examples}>
+            <p className={styles.muted}>Try one of these:</p>
+            {EXAMPLES.map((example) => (
+              <button key={example} type='button' className={styles.example} onClick={() => send(example)} disabled={sending}>
+                {example}
+              </button>
+            ))}
+          </div>
+          )
+        : (
+          <div className={styles.toolbar}>
+            <p className={styles.muted}>Kept in this tab until you close it or sign out.</p>
+            <button type='button' className='button button-secondary' onClick={startOver}>New conversation</button>
+          </div>
+          )}
+
+      <ol className={styles.messages} aria-live='polite' aria-busy={sending}>
+        {messages.map((message, index) => (
+          <li key={index} className={message.role === 'user' ? styles.user : styles.agent}>
+            <span className='visually-hidden'>{message.role === 'user' ? 'You:' : 'Assistant:'}</span>
+            {message.role === 'assistant' && <ToolCalls calls={message.toolCalls} />}
+            <p className={styles.text}>{message.content}</p>
+            {message.role === 'assistant' && message.pending.map((action) => (
+              <PendingCard
+                key={action.id}
+                action={action}
+                confirmed={confirmed.includes(action.id)}
+                onConfirmed={(id) => setConfirmed((list) => [...list, id])}
+              />
+            ))}
+          </li>
+        ))}
+        {sending && <li className={`${styles.agent} ${styles.thinking}`}>Working on it… this can take a few seconds.</li>}
+      </ol>
+      <div ref={endRef} />
+
+      {error && (
+        <p role='alert' className={styles.error}>
+          {error.message}
+          {error.limit && <> <a href={AGENT_TRANSCRIPT_URL} target='_blank' rel='noreferrer'>See a recorded conversation ↗</a></>}
+        </p>
+      )}
+
+      <form className={styles.form} onSubmit={handleSubmit}>
+        <label htmlFor={inputId} className='visually-hidden'>Message to the assistant</label>
+        <textarea
+          id={inputId}
+          className={`input ${styles.input}`}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder='For example: remote Python jobs that fit my profile'
+          rows={2}
+          maxLength={2000}
+          disabled={sending}
+        />
+        <button type='submit' className='button button-primary' disabled={sending || !draft.trim()}>
+          {sending ? 'Sending…' : 'Send'}
+        </button>
+      </form>
+      {chatsLeft !== null && (
+        <p className={styles.muted}>{chatsLeft === 1 ? '1 message' : `${chatsLeft} messages`} left today.</p>
+      )}
+    </div>
+  )
+}
+
+// Signed out (a recruiter looking at the demo, say): what the assistant does and how to try it, with
+// no message box and no call to the agent. Signing in comes back here, with the same draft link.
+function Preview () {
+  const location = useLocation()
+  return (
+    <div className={styles.chat}>
+      <p className={styles.muted}>Questions you could ask:</p>
+      <ul className={styles.previewExamples}>
+        {EXAMPLES.map((example) => <li key={example}>{example}</li>)}
+      </ul>
+      <p className={styles.previewActions}>
+        <Link to={loginPath(location)} className='button button-primary'>Sign in to try it</Link>
+        <a href={AGENT_TRANSCRIPT_URL} target='_blank' rel='noreferrer'>See a recorded conversation ↗</a>
+      </p>
+      <p className={styles.muted}>
+        No account yet? <Link to={loginPath(location, '/register')}>Create one</Link>: it's free.
+      </p>
+    </div>
+  )
+}
+
+// The job-search assistant (#127): a chat with the agent, which searches jobs, reads postings and
+// compares them with the user's profile through its tools, shown under each answer. A save it
+// proposes waits for the user's click. Public since #184: signed out it shows a preview; the hosted
+// demo limits each account to a few messages a day and shares a daily model budget.
+export default function AssistantPage () {
+  const user = useAuthStore((state) => state.user)
+  const status = useAuthStore((state) => state.status)
 
   return (
     <section className={`container ${styles.page}`}>
@@ -176,59 +312,12 @@ export default function AssistantPage () {
         </p>
       </header>
 
-      <div className={styles.chat}>
-        {messages.length === 0 && (
-          <div className={styles.examples}>
-            <p className={styles.muted}>Try one of these:</p>
-            {EXAMPLES.map((example) => (
-              <button key={example} type='button' className={styles.example} onClick={() => send(example)} disabled={sending}>
-                {example}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <ol className={styles.messages} aria-live='polite' aria-busy={sending}>
-          {messages.map((message, index) => (
-            <li key={index} className={message.role === 'user' ? styles.user : styles.agent}>
-              <span className='visually-hidden'>{message.role === 'user' ? 'You:' : 'Assistant:'}</span>
-              {message.role === 'assistant' && <ToolCalls calls={message.toolCalls} />}
-              <p className={styles.text}>{message.content}</p>
-              {message.role === 'assistant' && message.pending.map((action) => <PendingCard key={action.id} action={action} />)}
-            </li>
-          ))}
-          {sending && <li className={`${styles.agent} ${styles.thinking}`}>Working on it… this can take a few seconds.</li>}
-        </ol>
-        <div ref={endRef} />
-
-        {error && (
-          <p role='alert' className={styles.error}>
-            {error.message}
-            {error.limit && <> <a href={AGENT_TRANSCRIPT_URL} target='_blank' rel='noreferrer'>See a recorded conversation ↗</a></>}
-          </p>
-        )}
-
-        <form className={styles.form} onSubmit={handleSubmit}>
-          <label htmlFor={inputId} className='visually-hidden'>Message to the assistant</label>
-          <textarea
-            id={inputId}
-            className={`input ${styles.input}`}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder='For example: remote Python jobs that fit my profile'
-            rows={2}
-            maxLength={2000}
-            disabled={sending}
-          />
-          <button type='submit' className='button button-primary' disabled={sending || !draft.trim()}>
-            {sending ? 'Sending…' : 'Send'}
-          </button>
-        </form>
-        {chatsLeft !== null && (
-          <p className={styles.muted}>{chatsLeft === 1 ? '1 message' : `${chatsLeft} messages`} left today.</p>
-        )}
-      </div>
+      {/* Nothing until GET /auth/me answers, so a signed-in user never sees the preview flash */}
+      {status === 'loading'
+        ? <div className={styles.chat} aria-busy='true' />
+        : user
+          ? <Chat key={user.id} userId={user.id} />
+          : <Preview />}
     </section>
   )
 }

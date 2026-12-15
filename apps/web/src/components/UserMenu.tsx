@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import type { User } from '@codehired/shared/api'
-import { AGENT_URL } from '../config.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import styles from './UserMenu.module.css'
 
@@ -67,7 +66,6 @@ export function UserMenu ({ user }: { user: User }) {
           <Link to='/profile' className={styles.item} onClick={() => setOpen(false)}>Profile</Link>
           <Link to='/today' className={styles.item} onClick={() => setOpen(false)}>New for you today</Link>
           <Link to='/recommendations' className={styles.item} onClick={() => setOpen(false)}>Recommended for you</Link>
-          {AGENT_URL !== null && <Link to='/assistant' className={styles.item} onClick={() => setOpen(false)}>Job search assistant</Link>}
           <Link to='/saved' className={styles.item} onClick={() => setOpen(false)}>Saved jobs</Link>
           <Link to='/applications' className={styles.item} onClick={() => setOpen(false)}>Applications</Link>
           <Link to='/account' className={styles.item} onClick={() => setOpen(false)}>Account</Link>

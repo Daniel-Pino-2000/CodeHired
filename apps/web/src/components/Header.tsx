@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
+import { AGENT_URL } from '../config.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
 import { lastSearchPath } from '../utils/lastSearch.ts'
@@ -82,6 +83,12 @@ export function Header () {
             <NavLink to='/' end className={navClass} onClick={() => setOpenOn(null)}>Home</NavLink>
             {/* Brings back the last search of this tab, read on each render (the header re-renders on every navigation) */}
             <NavLink to={lastSearchPath()} className={navClass} onClick={() => setOpenOn(null)}>Jobs</NavLink>
+            {/* For everyone: signed out it shows a preview (#184). Only where the agent service runs (#127) */}
+            {AGENT_URL !== null && (
+              <NavLink to='/assistant' className={navClass} onClick={() => setOpenOn(null)}>
+                Assistant<span className={styles.badge} aria-hidden='true'>AI</span>
+              </NavLink>
+            )}
           </nav>
 
           {/* Nothing until GET /auth/me answers, so a signed-in user never sees "Sign in" flash */}

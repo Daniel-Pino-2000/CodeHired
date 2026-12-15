@@ -171,3 +171,37 @@
 .form + .muted {
   margin-top: 8px;
 }
+
+/* Above an ongoing conversation */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+}
+
+/* The signed-out preview (#184) */
+.previewExamples {
+  margin: 8px 0 18px;
+  padding-left: 20px;
+}
+
+.previewExamples li + li {
+  margin-top: 4px;
+}
+
+.previewActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.previewActions a:not(:global(.button)),
+.muted a {
+  color: var(--color-brand);
+  font-weight: 500;
+}

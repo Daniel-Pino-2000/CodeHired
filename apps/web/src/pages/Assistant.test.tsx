@@ -1,10 +1,14 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { User } from '@codehired/shared/api'
 import type { ChatReply } from '../services/agent.ts'
 import { useApplicationsStore } from '../store/applicationsStore.ts'
+import { useAuthStore } from '../store/authStore.ts'
 import AssistantPage from './Assistant.tsx'
+
+const USER: User = { id: 1, name: 'Ada', email: 'ada@example.com', role: 'candidate', createdAt: '2026-12-01T00:00:00.000Z' }
 
 const REPLY: ChatReply = {
   answer: 'One remote Python job: Backend Engineer at Acme.',
@@ -18,7 +22,7 @@ const REPLY: ChatReply = {
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
-const renderPage = () => render(<MemoryRouter><AssistantPage /></MemoryRouter>)
+const renderPage = (path = '/assistant') => render(<MemoryRouter initialEntries={[path]}><AssistantPage /></MemoryRouter>)
 
 async function ask (text: string) {
   await userEvent.type(screen.getByLabelText('Message to the assistant'), text)
@@ -26,7 +30,82 @@ async function ask (text: string) {
 }
 
 describe('AssistantPage', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    useAuthStore.setState({ user: USER, status: 'ready' })
+  })
   afterEach(() => { vi.unstubAllGlobals() })
+
+  test('signed out, shows a preview with "Sign in to try it" and never calls the agent', () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    useAuthStore.setState({ user: null, status: 'ready' })
+    renderPage('/assistant?job=42')
+
+    expect(screen.getByText('Find remote TypeScript jobs for a mid-level developer')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign in to try it' })).toHaveAttribute('href', `/login?next=${encodeURIComponent('/assistant?job=42')}`)
+    expect(screen.getByRole('link', { name: /recorded conversation/ })).toBeInTheDocument()
+    expect(screen.getByText(/5 messages a day/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Message to the assistant')).not.toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  test('"Ask the assistant about this job" fills in a draft the user can edit, and sends nothing', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    renderPage('/assistant?job=42')
+
+    const box = screen.getByLabelText('Message to the assistant')
+    expect(box).toHaveValue('Is this job a good fit for me, and what should I highlight? (job 42)')
+    await userEvent.type(box, ' Thanks')
+    expect(box).toHaveValue('Is this job a good fit for me, and what should I highlight? (job 42) Thanks')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  test('an empty search hands its terms over as a draft', () => {
+    renderPage('/assistant?q=rust%20embedded')
+    expect(screen.getByLabelText('Message to the assistant')).toHaveValue('Find jobs for "rust embedded", or similar ones if there are none')
+  })
+
+  test('the conversation survives leaving the page, until "New conversation"', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(REPLY)))
+    const first = renderPage()
+    await ask('remote python jobs?')
+    expect(await screen.findByText(REPLY.answer)).toBeInTheDocument()
+    first.unmount()
+
+    renderPage()
+    expect(screen.getByText('remote python jobs?')).toBeInTheDocument()
+    expect(screen.getByText(REPLY.answer)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'New conversation' }))
+    expect(screen.queryByText(REPLY.answer)).not.toBeInTheDocument()
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  test("another account in the same tab doesn't see the conversation", async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(REPLY)))
+    const first = renderPage()
+    await ask('remote python jobs?')
+    expect(await screen.findByText(REPLY.answer)).toBeInTheDocument()
+    first.unmount()
+
+    useAuthStore.setState({ user: { ...USER, id: 2 }, status: 'ready' })
+    renderPage()
+    expect(screen.queryByText(REPLY.answer)).not.toBeInTheDocument()
+  })
+
+  test('a question left before its answer came back returns as the draft', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+    const first = renderPage()
+    await ask('still waiting?')
+    expect(await screen.findByText(/Working on it/)).toBeInTheDocument()
+    first.unmount()
+
+    renderPage()
+    expect(screen.queryByText('still waiting?', { selector: 'p' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Message to the assistant')).toHaveValue('still waiting?')
+  })
 
   test('shows the answer, the tools it used and the messages left, and sends the history back', async () => {
     const fetch = vi.fn(async () => json(REPLY))
@@ -68,7 +147,7 @@ describe('AssistantPage', () => {
         pending_actions: [{ id: 'act-1', summary: 'Save "Backend Engineer" at Acme as applied', expires_at: '2026-12-09T12:10:00+00:00' }]
       }))
     vi.stubGlobal('fetch', fetch)
-    renderPage()
+    const page = renderPage()
 
     await ask('save the Acme one as applied')
     expect(await screen.findByText('Save "Backend Engineer" at Acme as applied')).toBeInTheDocument()
@@ -79,6 +158,12 @@ describe('AssistantPage', () => {
     expect(await screen.findByText(/Saved\. See it in/)).toBeInTheDocument()
     expect(fetch).toHaveBeenLastCalledWith('/agent/actions/act-1/confirm', expect.objectContaining({ method: 'POST' }))
     expect(load).toHaveBeenCalled()
+
+    // Coming back to the page doesn't offer Confirm again
+    page.unmount()
+    renderPage()
+    expect(screen.getByText(/Saved\. See it in/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
   })
 
   test("when the day's budget is used up it says so, links a recorded conversation and keeps the message", async () => {

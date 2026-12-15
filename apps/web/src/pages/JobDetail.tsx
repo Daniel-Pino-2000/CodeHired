@@ -120,6 +120,12 @@ function JobDetail ({ job }: { job: JobDetailData }) {
 
       {/* Only where the agent service runs: in development and on Vercel (#127) */}
       {AGENT_URL !== null && <FitCheck jobId={job.id} />}
+      {/* Only fills in a draft: each message counts against the daily limit, so the user sends it (#184) */}
+      {AGENT_URL !== null && (
+        <p className={styles.askAssistant}>
+          <Link to={`/assistant?${new URLSearchParams({ job: String(job.id) })}`}>Ask the assistant about this job →</Link>
+        </p>
+      )}
       {AGENT_URL !== null && <TailorApplication jobId={job.id} />}
 
       <AISummary jobId={job.id} />
