@@ -76,7 +76,7 @@ function ProfilePreview ({ name, values, errors }: { name: string, values: Profi
   })
   const facts = [draft.location, experienceLabel(years)].filter(Boolean)
   const lookingFor = [...draft.desiredLevels.map(levelLabel), ...draft.desiredWorkplaces.map(workplaceLabel)]
-  const isEmpty = !draft.headline && facts.length === 0 && !draft.bio && draft.skills.length === 0 && lookingFor.length === 0 && links.length === 0
+  const isEmpty = !draft.headline && facts.length === 0 && !draft.bio && draft.skills.length === 0 && draft.otherSkills.length === 0 && lookingFor.length === 0 && links.length === 0
 
   return (
     <article className={styles.preview} aria-labelledby='profile-preview-title'>
@@ -93,9 +93,10 @@ function ProfilePreview ({ name, values, errors }: { name: string, values: Profi
       {facts.length > 0 && <p className={styles.facts}>{facts.join(' · ')}</p>}
       {draft.bio && <p className={styles.about}>{draft.bio}</p>}
 
-      {draft.skills.length > 0 && (
+      {(draft.skills.length > 0 || draft.otherSkills.length > 0) && (
         <ul className={styles.tags} aria-label='Skills'>
           {draft.skills.map((slug) => <li key={slug} className='tag tag-brand'>{technologyLabel(slug)}</li>)}
+          {draft.otherSkills.map((name) => <li key={`other-${name}`} className='tag'>{name}</li>)}
         </ul>
       )}
 
@@ -162,9 +163,9 @@ function ProfileForm ({ profile, name, userId }: { profile: Profile, name: strin
   }
 
   // Skills found in the uploaded resume join the list, up to its limit
-  const addSkills = (slugs: string[]) => setValue('skills', [...new Set([...values.skills, ...slugs])].slice(0, PROFILE_LIMITS.skills))
+  const addSkills = (slugs: string[]) => setValue('skills', [...new Set([...values.skills, ...slugs])].slice(0, PROFILE_LIMITS.skills - values.otherSkills.length))
 
-  const fieldProps = (field: Exclude<ProfileField, 'skills'>) => ({ name: field, value: values[field], onChange: handleChange, error: errors[field] })
+  const fieldProps = (field: Exclude<ProfileField, 'skills' | 'otherSkills'>) => ({ name: field, value: values[field], onChange: handleChange, error: errors[field] })
 
   return (
     <div className={styles.layout}>
@@ -201,8 +202,10 @@ function ProfileForm ({ profile, name, userId }: { profile: Profile, name: strin
             label='Technologies you work with'
             value={values.skills}
             onChange={(skills) => setValue('skills', skills)}
-            error={errors.skills}
-            hint={`Up to ${PROFILE_LIMITS.skills}. "Jobs for you" shows jobs that use any of them.`}
+            otherValue={values.otherSkills}
+            onOtherChange={(otherSkills) => setValue('otherSkills', otherSkills)}
+            error={errors.skills ?? errors.otherSkills}
+            hint={`Up to ${PROFILE_LIMITS.skills}. "Jobs for you" shows jobs that use any of them. Not in the list? Add it as another skill.`}
           />
         </fieldset>
 

@@ -11,6 +11,7 @@ export const EMPTY_PROFILE: Profile = {
   location: null,
   bio: '',
   skills: [],
+  otherSkills: [],
   yearsOfExperience: null,
   desiredLevels: [],
   desiredWorkplaces: [],
@@ -25,6 +26,7 @@ function toProfile (row: Row): Profile {
     location: nullableString(row.location),
     bio: String(row.bio),
     skills: JSON.parse(String(row.skills)) as string[],
+    otherSkills: JSON.parse(String(row.other_skills)) as string[],
     yearsOfExperience: row.years_experience === null ? null : Number(row.years_experience),
     desiredLevels: JSON.parse(String(row.desired_levels)) as Level[],
     desiredWorkplaces: JSON.parse(String(row.desired_workplaces)) as Workplace[],
@@ -49,14 +51,15 @@ export class ProfileModel {
   static async save (userId: number, profile: ProfileInput): Promise<Profile> {
     const { rows } = await db.execute({
       sql: `
-        INSERT INTO profiles (user_id, headline, location, bio, skills, years_experience, desired_levels,
+        INSERT INTO profiles (user_id, headline, location, bio, skills, other_skills, years_experience, desired_levels,
                               desired_workplaces, github_url, linkedin_url, portfolio_url, resume_url)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (user_id) DO UPDATE SET
           headline           = excluded.headline,
           location           = excluded.location,
           bio                = excluded.bio,
           skills             = excluded.skills,
+          other_skills       = excluded.other_skills,
           years_experience   = excluded.years_experience,
           desired_levels     = excluded.desired_levels,
           desired_workplaces = excluded.desired_workplaces,
@@ -68,11 +71,29 @@ export class ProfileModel {
         RETURNING *
       `,
       args: [
-        userId, profile.headline, profile.location, profile.bio, JSON.stringify(profile.skills),
+        userId, profile.headline, profile.location, profile.bio, JSON.stringify(profile.skills), JSON.stringify(profile.otherSkills),
         profile.yearsOfExperience, JSON.stringify(profile.desiredLevels), JSON.stringify(profile.desiredWorkplaces),
         profile.links.github, profile.links.linkedin, profile.links.portfolio, profile.resumeUrl
       ]
     })
     return toProfile(rows[0])
+  }
+
+  // How many profiles list each other skill (#181), most common first, in one of its spellings
+  // (names that differ only in case count as one). Counts only: which profiles is never read.
+  // Names fewer than `minProfiles` list are left out, so a one-off entry can't point at anyone.
+  static async otherSkillCounts ({ minProfiles = 2, limit = 50 } = {}): Promise<Array<{ name: string, profiles: number }>> {
+    const { rows } = await db.execute({
+      sql: `
+        SELECT MIN(skill.value) AS name, COUNT(DISTINCT profiles.user_id) AS profiles
+        FROM profiles, json_each(profiles.other_skills) AS skill
+        GROUP BY lower(skill.value)
+        HAVING COUNT(DISTINCT profiles.user_id) >= ?
+        ORDER BY profiles DESC, lower(name)
+        LIMIT ?
+      `,
+      args: [minProfiles, limit]
+    })
+    return rows.map((row) => ({ name: String(row.name), profiles: Number(row.profiles) }))
   }
 }

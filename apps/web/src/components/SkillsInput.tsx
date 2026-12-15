@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { useTechnologyEntry } from '../hooks/useTechnologyEntry.ts'
 import { technologyLabel } from '../utils/format.ts'
-import { PROFILE_LIMITS } from '../utils/profile.ts'
+import { otherSkillError, PROFILE_LIMITS } from '../utils/profile.ts'
 import fieldStyles from './Field.module.css'
 import styles from './SkillsInput.module.css'
 
@@ -10,15 +10,27 @@ interface SkillsInputProps {
   // The skills' slugs
   value: string[]
   onChange: (skills: string[]) => void
+  // Skills the dictionary doesn't have, by name (#181)
+  otherValue: string[]
+  onOtherChange: (otherSkills: string[]) => void
   error?: string
   hint?: string
 }
 
 // Picks skills from the technology dictionary, so each one can match jobs. Type a name and press
-// Enter (or pick it from the suggestions); each skill is a chip that removes it.
-export function SkillsInput ({ label, value, onChange, error, hint }: SkillsInputProps) {
+// Enter (or pick it from the suggestions); each skill is a chip that removes it. A name the
+// dictionary doesn't have becomes another skill: shown on the profile, but it can't match jobs.
+export function SkillsInput ({ label, value, onChange, otherValue, onOtherChange, error, hint }: SkillsInputProps) {
   const id = useId()
-  const entry = useTechnologyEntry({ value, onChange, max: PROFILE_LIMITS.skills })
+
+  const addOther = (name: string) => {
+    const problem = otherSkillError(name)
+    if (problem) return problem
+    if (!otherValue.some((other) => other.toLowerCase() === name.toLowerCase())) onOtherChange([...otherValue, name])
+    return null
+  }
+
+  const entry = useTechnologyEntry({ value, onChange, max: PROFILE_LIMITS.skills - otherValue.length, onOther: addOther })
 
   const message = entry.error ?? error ?? hint
 
@@ -39,6 +51,27 @@ export function SkillsInput ({ label, value, onChange, error, hint }: SkillsInpu
         </ul>
       )}
 
+      {otherValue.length > 0 && (
+        <div className={styles.other}>
+          <ul className={styles.chips} aria-label='Your other skills'>
+            {otherValue.map((name) => (
+              <li key={name}>
+                <button
+                  type='button'
+                  className={`${styles.chip} ${styles.otherChip}`}
+                  onClick={() => onOtherChange(otherValue.filter((other) => other !== name))}
+                  aria-label={`Remove ${name}`}
+                >
+                  {name}
+                  <span aria-hidden='true' className={styles.remove}>×</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className={fieldStyles.hint}>Other skills are shown on your profile. Not used to match jobs yet.</p>
+        </div>
+      )}
+
       <div className={styles.row}>
         <input
           {...entry.inputProps}
@@ -54,6 +87,12 @@ export function SkillsInput ({ label, value, onChange, error, hint }: SkillsInpu
       <datalist id={`${id}-options`}>
         {entry.suggestions.map(({ slug, label: name }) => <option key={slug} value={name} />)}
       </datalist>
+
+      {entry.otherOffer && !entry.full && !entry.error && (
+        <button type='button' className={styles.offer} onClick={() => entry.add(entry.text)}>
+          Add “{entry.otherOffer}” as another skill
+        </button>
+      )}
 
       {message && (
         <p id={`${id}-message`} className={entry.error || error ? fieldStyles.error : fieldStyles.hint} aria-live='polite'>{message}</p>

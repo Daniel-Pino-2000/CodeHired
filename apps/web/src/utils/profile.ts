@@ -3,7 +3,11 @@
 import type { Level, Profile, ProfileLinks, Workplace } from '@codehired/shared/api'
 
 // The same limits as the API's schema (apps/api/src/schemas/profile.ts)
-export const PROFILE_LIMITS = { headline: 120, location: 100, bio: 2000, skills: 20, url: 2048, yearsOfExperience: 60 }
+// `skills` caps both lists together, the dictionary's and the other skills
+export const PROFILE_LIMITS = { headline: 120, location: 100, bio: 2000, skills: 20, otherSkill: 40, url: 2048, yearsOfExperience: 60 }
+
+// The characters another skill may have, as the API's OTHER_SKILL_PATTERN
+const OTHER_SKILL_PATTERN = /^[\p{L}\p{N} +#./-]+$/u
 
 interface LinkRules {
   // Only links to this site
@@ -23,12 +27,14 @@ const LINK_FIELDS: Record<LinkField, LinkRules> = {
   'links.portfolio': {}
 }
 
-// The profile form's fields: text as inputs hold it ('' for not set), and the skills' slugs
+// The profile form's fields: text as inputs hold it ('' for not set), the skills' slugs and the
+// other skills' names
 export interface ProfileFormValues extends Record<LinkField, string> {
   headline: string
   location: string
   bio: string
   skills: string[]
+  otherSkills: string[]
   yearsOfExperience: string
   desiredLevels: Level[]
   desiredWorkplaces: Workplace[]
@@ -44,6 +50,7 @@ export interface ProfileBody {
   location: string
   bio: string
   skills: string[]
+  otherSkills: string[]
   yearsOfExperience: number | null
   desiredLevels: Level[]
   desiredWorkplaces: Workplace[]
@@ -57,6 +64,7 @@ export function toFormValues (profile: Partial<Profile> | null | undefined): Pro
     location: profile?.location ?? '',
     bio: profile?.bio ?? '',
     skills: profile?.skills ?? [],
+    otherSkills: profile?.otherSkills ?? [],
     yearsOfExperience: profile?.yearsOfExperience == null ? '' : String(profile.yearsOfExperience),
     desiredLevels: profile?.desiredLevels ?? [],
     desiredWorkplaces: profile?.desiredWorkplaces ?? [],
@@ -76,6 +84,7 @@ export function toRequestBody (values: ProfileFormValues): ProfileBody {
     location: values.location.trim(),
     bio: values.bio.trim(),
     skills: values.skills,
+    otherSkills: values.otherSkills,
     yearsOfExperience: years === '' ? null : Number(years),
     desiredLevels: values.desiredLevels,
     desiredWorkplaces: values.desiredWorkplaces,
@@ -114,6 +123,11 @@ export function validateProfile (values: ProfileFormValues) {
   }
 
   if (values.skills.length > PROFILE_LIMITS.skills) errors.skills = `List at most ${PROFILE_LIMITS.skills} skills`
+  const otherSkillProblem = values.otherSkills.map(otherSkillError).find(Boolean)
+  if (otherSkillProblem) errors.otherSkills = otherSkillProblem
+  else if (values.skills.length + values.otherSkills.length > PROFILE_LIMITS.skills) {
+    errors.otherSkills = `List at most ${PROFILE_LIMITS.skills} skills, counting both lists`
+  }
 
   const links: [LinkField | 'resumeUrl', LinkRules][] = [...linkEntries, ['resumeUrl', {}]]
   for (const [name, rules] of links) {
@@ -124,13 +138,26 @@ export function validateProfile (values: ProfileFormValues) {
   return errors
 }
 
-// The technology a typed name means: its label ("Node.js") or its slug ("node"), any case. Null
-// when the dictionary (`labels`, slug → label) has no such technology.
-export function findSkill (text: string, labels: Record<string, string>) {
-  const wanted = text.trim().toLowerCase()
+// The technology a typed name means: its label ("Node.js"), its slug ("node") or, with `aliases`
+// (slug → a regex for the whole name), an alias ("NodeJS"), any case. Null when the dictionary
+// (`labels`, slug → label) has no such technology. The API's `findTechnology` does the same.
+export function findSkill (text: string, labels: Record<string, string>, aliases: Record<string, RegExp> = {}) {
+  const typed = text.trim()
+  const wanted = typed.toLowerCase()
   if (!wanted) return null
   if (Object.hasOwn(labels, wanted)) return wanted
-  return Object.keys(labels).find((slug) => labels[slug]?.toLowerCase() === wanted) ?? null
+  return Object.keys(labels).find((slug) => labels[slug]?.toLowerCase() === wanted) ??
+    Object.keys(aliases).find((slug) => aliases[slug]?.test(typed)) ??
+    null
+}
+
+// Why a name can't be another skill (#181), or null when it can: the API's rules
+export function otherSkillError (name: string) {
+  const trimmed = name.trim()
+  if (!trimmed) return 'Type a skill'
+  if (trimmed.length > PROFILE_LIMITS.otherSkill) return `Keep each skill to ${PROFILE_LIMITS.otherSkill} characters`
+  if (!OTHER_SKILL_PATTERN.test(trimmed)) return 'Use letters, digits, spaces and + # . / - only'
+  return null
 }
 
 // GET /jobs filters "Jobs for you" picks jobs by

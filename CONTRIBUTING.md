@@ -88,3 +88,11 @@ pnpm companies:check ~/candidates.json --write  # add the boards that pass
 Each board is read with the same request and filter as an ingestion run (no per-posting requests, nothing written to the database). The report has one line per candidate: `ok` (kept at least one US tech posting; `--min-kept=<n>` raises the bar), `too few`, `not-found` (a `404`), `failed` or `listed` (already in `companies.json`). With `--write`, the `ok` ones are added in alphabetical order within their platform. Check the names and websites by hand, and look at what a big board keeps before adding it. The title filter (`isTechRole` in `apps/api/src/ingest/filters.ts`) drops the other kinds of engineering ("Supplier Quality Engineer", "GNC Engineer") unless the title names software work; a big hardware or pharma board can still show a few it missed, which belong in that filter's word lists and tests. Then run `pnpm test`.
 
 If a company's board later disappears or moves, the run logs it as skipped every time; fix the token or remove the entry. If a company asks not to be listed, remove it.
+
+## How to add a technology
+
+Jobs are tagged with the technologies in [`packages/shared/technologies.json`](packages/shared/technologies.json), and a profile's skills match jobs only through it. Skills people type that aren't in it are kept as "other skills" (`profiles.other_skills`): shown on the profile, never matched with jobs.
+
+1. **See what people ask for**: `pnpm skills:other` (with `DATABASE_URL` set to the database to read) lists the other skills most profiles have, as counts only. `--min=<n>` sets how many profiles a skill needs to be listed (default 2, so a one-off entry never shows) and `--limit=<n>` how many lines to print.
+2. **Add the entry**: a slug, its `label` and `match` regexes that find it in job text without false hits (`"caseSensitive": true` for names that are also words, like "Go"). Add cases to `apps/api/test/technologies.test.ts`.
+3. **Move it over**: add a migration that moves the promoted names (any case) from `other_skills` to the slug in `skills`, so those profiles start matching jobs with it, then run `pnpm test`.

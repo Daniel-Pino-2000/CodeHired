@@ -290,6 +290,9 @@ export interface Profile {
   bio: string
   // Technology slugs (packages/shared/technologies.json), in the order the candidate listed them
   skills: string[]
+  // Skills the dictionary doesn't have, as the candidate typed them (#181): shown on the profile,
+  // never used to match jobs. Together with `skills`, at most 20.
+  otherSkills: string[]
   yearsOfExperience: number | null
   // The levels and workplaces they'd take, in the order GET /jobs lists them; empty for any
   desiredLevels: Level[]

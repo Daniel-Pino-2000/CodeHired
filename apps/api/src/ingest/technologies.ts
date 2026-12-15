@@ -28,6 +28,19 @@ const PATTERNS = ENTRIES.map(([slug, { match, caseSensitive = false }]) => ({
   regex: new RegExp(`${TERM_START}(?:${match.join('|')})${TERM_END}`, caseSensitive ? 'g' : 'gi')
 }))
 
+// A whole typed name against each entry's patterns, any case: "React.js" and "ReactJS" are React.
+// Case rules only matter in running text, where "go" and "rust" are words; a typed skill is a name.
+const WHOLE_NAMES = ENTRIES.map(([slug, { match }]) => ({ slug, regex: new RegExp(`^(?:${match.join('|')})$`, 'i') }))
+const BY_NAME = new Map(ENTRIES.flatMap(([slug, { label }]) => [[slug, slug], [label.toLowerCase(), slug]]))
+
+// The technology a typed skill names (its slug, label or an alias), or null when the dictionary has
+// none. The web app's `findSkill` (apps/web/src/utils/profile.ts) does the same.
+export function findTechnology (name: string): string | null {
+  const wanted = name.trim()
+  if (!wanted) return null
+  return BY_NAME.get(wanted.toLowerCase()) ?? WHOLE_NAMES.find(({ regex }) => regex.test(wanted))?.slug ?? null
+}
+
 // Every technology the text mentions, the earliest mention first
 export function tagTechnologies (text: string): string[] {
   const found: Array<{ slug: string, index: number }> = []

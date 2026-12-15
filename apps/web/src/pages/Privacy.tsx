@@ -67,7 +67,7 @@ export default function PrivacyPage () {
         <h2>What you choose to add</h2>
         <ul>
           <li>
-            <strong>Your profile:</strong> headline, location, bio, skills, years of experience, the levels and
+            <strong>Your profile:</strong> headline, location, bio, skills (and other skills you type in), years of experience, the levels and
             workplaces you want, and links to your GitHub, LinkedIn, portfolio and resume.
           </li>
           <li>
