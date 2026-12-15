@@ -33,7 +33,8 @@ async function candidateOf (userId: number): Promise<FitCandidate> {
     levels: profile.desiredLevels,
     workplaces: profile.desiredWorkplaces,
     location: profile.location,
-    yearsOfExperience: profile.yearsOfExperience
+    yearsOfExperience: profile.yearsOfExperience,
+    otherSkills: profile.otherSkills
   }
 }
 

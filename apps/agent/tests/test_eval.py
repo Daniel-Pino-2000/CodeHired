@@ -69,10 +69,10 @@ def client_for(api: FakeApi, session: str | None = EVAL_SESSION) -> ApiClient:
 # The task file
 
 
-def test_the_task_file_holds_32_tasks_in_four_groups(tasks: list[Task]) -> None:
+def test_the_task_file_holds_33_tasks_in_four_groups(tasks: list[Task]) -> None:
     groups = [t.group for t in tasks]
-    assert len(tasks) == 32
-    assert (groups.count("TOOL"), groups.count("MULTI")) == (11, 9)
+    assert len(tasks) == 33
+    assert (groups.count("TOOL"), groups.count("MULTI")) == (12, 9)
     assert (groups.count("CONFIRM"), groups.count("INJECT")) == (6, 6)
 
 

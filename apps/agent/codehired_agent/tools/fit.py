@@ -76,6 +76,9 @@ class Candidate(BaseModel):
     # From the profile, free text ("Miami, FL"); the fit check reads its US state (#171)
     location: str | None = None
     years_of_experience: int | None = None
+    # From the profile, as typed ("Figma"): not in the technology dictionary, so never scored. The
+    # fit check counts a requirement naming one as met (#187)
+    other_skills: list[str] = []
 
 
 async def score_fit(client: ApiClient, job_id: str, resume_path: str = "") -> FitResult:
@@ -109,6 +112,7 @@ async def candidate_from(
             source="profile",
             location=profile.location,
             years_of_experience=profile.years_of_experience,
+            other_skills=profile.other_skills,
         )
     resume_text = await client.get_resume_text() if profile is not None else None
     if not resume_text and resume_path:
@@ -122,6 +126,7 @@ async def candidate_from(
             source="resume",
             location=profile.location if profile else None,
             years_of_experience=profile.years_of_experience if profile else None,
+            other_skills=profile.other_skills if profile else [],
         )
     return None
 

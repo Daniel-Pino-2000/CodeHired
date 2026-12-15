@@ -26,6 +26,8 @@ def test_fit_check_vector(case: dict[str, Any]) -> None:
     # The vectors spell the profile's fields as the API does
     if "yearsOfExperience" in values:
         values["years_of_experience"] = values.pop("yearsOfExperience")
+    if "otherSkills" in values:
+        values["other_skills"] = values.pop("otherSkills")
     candidate = Candidate(source="profile", **values)
     requirements = [Requirement.model_validate(r) for r in case["requirements"]]
     judged = [judge(r, candidate) for r in requirements]

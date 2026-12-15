@@ -35,7 +35,7 @@ from codehired_agent.tools.technologies import known_slugs
 
 # Bump on any change to a tool's name, description or parameters: evaluation runs (#56, #57) record
 # the version they measured.
-TOOLS_VERSION = "13"
+TOOLS_VERSION = "15"
 
 SERVER_INSTRUCTIONS = (
     "Tools over CodeHired's database of US and remote tech jobs. Start with search_jobs whenever "
@@ -132,8 +132,10 @@ workplaces, unless the user asked for others; don't add `state`. For jobs near t
 its location's US state as `state`, without its levels or workplaces.
 
 Returns `signed_in` and the saved fields; empty levels or workplaces mean any. When the profile \
-lists no skills, `skills` are read from the resume (`skills_source`). Never the resume's text. \
-Signed out, `message` says what to ask the user."""
+lists no skills, `skills` are read from the resume (`skills_source`). `other_skills` are skills \
+the user says they have that aren't in the technology list, as typed: list them with their skills \
+when asked, but never pass them as `technology` or count them as a job match. Never the resume's \
+text. Signed out, `message` says what to ask the user."""
 
 JOB_ID_DESCRIPTION = (
     "The job's id, copied exactly from a search_jobs result in this conversation. Never a "

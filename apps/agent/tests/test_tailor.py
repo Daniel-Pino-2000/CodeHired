@@ -219,15 +219,12 @@ def test_asks_about_each_missing_technology_and_required_skill_with_answers_fill
             "Experience with payment systems is required.",
             candidate="unknown",
         ),
-        finding(
-            "required_skill",
-            "clear writing",
-            "Clear writing is required.",
-            candidate="meets",
-        ),
+        # Met by the profile's other skills (#187): the resume still doesn't show it
+        finding("required_skill", "Figma", "Figma is required.", candidate="meets"),
         finding("required_skill", "Python", "Build our billing APIs in Python", candidate="meets"),
     )
     payments = requirement_topic("experience with payment systems")
+    figma = requirement_topic("Figma")
     facts = [ResumeFact(topic="kafka", question="Kafka?", answer="Two years at Initech")]
 
     questions = gap_questions(job, RESUME, fit, facts)
@@ -235,10 +232,15 @@ def test_asks_about_each_missing_technology_and_required_skill_with_answers_fill
     assert [(q.topic, q.required, q.answer) for q in questions] == [
         ("kafka", True, "Two years at Initech"),
         (payments, True, None),
+        (figma, True, None),
         ("graphql", False, None),
     ]
     assert questions[0].quote == "You must know Kafka."
     assert questions[0].question.startswith("The posting asks for Kafka")
-    assert questions[2].question.startswith("The posting lists as a plus GraphQL")
+    assert questions[1].question.endswith("Have you done this? If so, where?")
+    assert questions[2].question == (
+        "The posting asks for Figma, and your profile lists it. Where have you used it?"
+    )
+    assert questions[3].question.startswith("The posting lists as a plus GraphQL")
     # Postgres in the resume counts as PostgreSQL
     assert all(q.topic != "postgresql" for q in questions)

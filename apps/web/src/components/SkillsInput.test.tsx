@@ -36,7 +36,7 @@ describe('SkillsInput', () => {
     await userEvent.keyboard('{Enter}')
 
     expect(screen.getByRole('list', { name: 'Your other skills' })).toHaveTextContent('Figma')
-    expect(screen.getByText(/Not used to match jobs yet/)).toBeInTheDocument()
+    expect(screen.getByText(/used by the assistant. Not used to match jobs yet/)).toBeInTheDocument()
     expect(screen.queryByText(/isn't in the list/)).not.toBeInTheDocument()
     expect(input()).toHaveValue('')
   })

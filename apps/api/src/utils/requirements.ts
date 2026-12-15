@@ -102,8 +102,9 @@ export function judge (requirement: Requirement, candidate: FitCandidate): Candi
   if (category === 'required_skill' || category === 'nice_to_have_skill') {
     const text = `${requirement.requirement} ${requirement.quote}`
     const named = new Set(tagTechnologies(text))
-    // "Strong communication", "distributed systems": the profile's skills can't tell
-    if (named.size === 0) return 'unknown'
+    // "Figma", "Salesforce": met when the user lists it among their other skills (#187).
+    // "Strong communication", "distributed systems": the profile can't tell
+    if (named.size === 0) return namesOtherSkill(text, candidate.otherSkills ?? []) ? 'meets' : 'unknown'
     const have = [...named].filter((slug) => candidate.skills.includes(slug))
     if (have.length === named.size || (have.length > 0 && ALTERNATIVES.test(text))) return 'meets'
     return 'gap'
@@ -111,6 +112,12 @@ export function judge (requirement: Requirement, candidate: FitCandidate): Candi
   if (category === 'location') return judgeLocation(requirement, candidate)
   // Citizenship, clearance, salary, anything else: the profile can't know
   return 'unknown'
+}
+
+// Whether `text` names one of the user's other skills, as a whole word in any case: "Figma" in "3+
+// years of Figma", never "Go" in "Google"
+export function namesOtherSkill (text: string, otherSkills: readonly string[]): boolean {
+  return otherSkills.some((skill) => skill.trim() !== '' && new RegExp(`(?<![a-z0-9])${escapeRegExp(skill.trim())}(?![a-z0-9])`, 'i').test(text))
 }
 
 // A gap only when the posting asks to be in one US state and the profile names another. A city is

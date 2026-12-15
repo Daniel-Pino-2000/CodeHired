@@ -68,6 +68,9 @@ class Profile(ApiModel):
     """GET /me/profile. `skills` are technology slugs, the same ones jobs are tagged with."""
 
     skills: list[str] = []
+    # Skills the technology dictionary doesn't have, as the user typed them ("Figma") (#181). Never
+    # used to match or score jobs
+    other_skills: list[str] = []
     # Every level and workplace they'd take; empty means any
     desired_levels: list[Level] = []
     desired_workplaces: list[Workplace] = []
