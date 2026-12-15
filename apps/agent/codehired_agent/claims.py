@@ -6,7 +6,8 @@ user's resume (`L3`) and their answers to the gap questions (`A1`). Code then ch
 model is most likely to invent, against the text of those sources:
 
 * numbers (`40%`, `3 years`, `2019`, `two`) and month names: every one must be in a source;
-* skills: every technology the line names (the job tagger's dictionary) must be in a source;
+* skills: every technology the line names (the job tagger's dictionary), also inside a word made
+  from one ("Dockerized"), must be in a source;
 * names: a capitalised word in mid-sentence (an employer, a school, a title, a certification)
   must be in a source, or be the job's company, title or location (a cover letter names them);
 * links and email addresses: never, since sources have theirs taken out.
