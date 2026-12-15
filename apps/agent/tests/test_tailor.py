@@ -10,6 +10,7 @@ from codehired_agent.fitcheck import Finding, FitCheck
 from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.providers.scripted import ScriptedProvider, answer
 from codehired_agent.tailor import (
+    NOT_A_LINE_CHANGE,
     TailorError,
     gap_questions,
     requirement_topic,
@@ -104,7 +105,7 @@ async def test_keeps_supported_text_and_shows_what_each_check_removed() -> None:
         ("suggestion", "verifier", "Built Python billing-ready REST APIs on AWS"),
     ]
     assert "Kafka" in result.removed[0].reason and "Google" in result.removed[0].reason
-    assert result.removed[1].reason == "It cites no line of your resume."
+    assert result.removed[1].reason == NOT_A_LINE_CHANGE
     assert {s.id for s in result.sources} == {"L2", "L3", "L4"}
     assert result.greeting == "Dear Hiring Manager," and result.closing == "Sincerely,"
     assert result.input_tokens == 200
@@ -282,8 +283,8 @@ async def test_tailors_from_the_structured_resume_citing_bullets_and_their_roles
     removed = {r.text: r.reason for r in result.removed}
     # A profile skill is background, never a source
     assert "Figma" in removed["I also designed interfaces in Figma."]
-    assert "a role, a heading or your skills alone" in removed["Backend Engineer, billing APIs"]
-    assert "a role, a heading or your skills alone" in removed["Skills: Python, AWS, Kafka"]
+    assert removed["Backend Engineer, billing APIs"] == NOT_A_LINE_CHANGE
+    assert removed["Skills: Python, AWS, Kafka"] == NOT_A_LINE_CHANGE
     generate, verify = (r.messages[-1].content for r in provider.requests)
     assert "Background only, not a source" in generate and "Python, Figma" in generate
     assert "Kafka at Google" not in generate and "ana@example.com" not in generate

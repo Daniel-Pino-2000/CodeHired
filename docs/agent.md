@@ -328,8 +328,8 @@ sentence that leans on the one before ("My work there...") can slip through: the
 should give the verifier that context.
 
 **Left for later** (unchecked in #135): the full rewritten resume with a side-by-side diff and an
-editor, opening it from a tracked application, and the "Strengthen my resume for my target roles"
-mode.
+editor (with it, suggestions that add a line or change the skills list), opening it from a tracked
+application, and the "Strengthen my resume for my target roles" mode.
 
 ### Tailoring from the structured resume (#135)
 
@@ -356,8 +356,11 @@ k1: Skills: Python, AWS, PostgreSQL
   (`h1`) and the skills (`k1`) are sources too. The ids are the review's own, kept only when they
   look like one (`b12`, `r1`, `e1`, `s1`), so a crafted save can't pass for an answer or a file line.
 - **A suggestion replaces a line, never a header**: it must cite a line (a bullet, a summary line,
-  a section item); one citing only a role, a heading or the skills is removed. `replaces` is the
-  first line it cites in resume order.
+  a section item); `replaces` is the first line it cites in resume order. One that names no line
+  (a new line from an answer, or a change to a role, a heading or the skills list) may be true,
+  but it has no place in the download, so it is removed and shown with that reason. That holds
+  for the file's lines too: before, such a suggestion was shown and then left out of the download
+  without a word. Adding new lines comes with the full rewritten resume.
 - **Profile skills are background, never a source.** The profile's skills and other skills
   (#181, "Figma") go to the generating call under "Background only, not a source", so the model
   knows what the user cares about. They get no id, so nothing can cite them; a sentence that

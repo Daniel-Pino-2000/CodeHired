@@ -81,6 +81,13 @@ _EDIT_NOTE = re.compile(
     re.I,
 )
 
+# A suggestion that names no line of the resume to replace: a new line (from an answer, say), or a
+# change to a role, a heading or the skills. It may be true, but it has no place in the download
+NOT_A_LINE_CHANGE = (
+    "It doesn't change one of your resume's lines (it adds a new line, or changes a role, a "
+    "heading or your skills), so it can't be placed in your resume."
+)
+
 RESUME_START = "<<<RESUME>>>"
 RESUME_END = "<<<END_RESUME>>>"
 
@@ -444,10 +451,7 @@ async def tailor(
                 Removed(
                     part="suggestion",
                     text=text,
-                    reason="It cites no line of your resume."
-                    if reviewed is None
-                    else "It cites no line of your resume to change: a role, a heading or your "
-                    "skills alone can't be replaced.",
+                    reason=NOT_A_LINE_CHANGE,
                     by="code",
                 )
             )

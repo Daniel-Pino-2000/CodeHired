@@ -201,7 +201,7 @@ function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) 
       {result.removed.length > 0 && (
         <details className={styles.removed}>
           <summary>Removed by the checks ({result.removed.length})</summary>
-          <p className={styles.hint}>These parts said something your resume and answers don't, so they were taken out.</p>
+          <p className={styles.hint}>These parts said something your resume and answers don't, or changed no line of your resume, so they were taken out. Each says why.</p>
           <ul>
             {result.removed.map((removed, index) => (
               <li key={index}>
