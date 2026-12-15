@@ -8,6 +8,7 @@ import { useApplicationsStore } from './store/applicationsStore.ts'
 import { useAuthStore } from './store/authStore.ts'
 import { useFavoritesStore } from './store/favoritesStore.ts'
 import { useProfileStore } from './store/profileStore.ts'
+import { clearConversation } from './utils/assistantConversation.ts'
 
 // Each page is its own chunk, so a visit downloads only the pages it opens. Layout wraps them in
 // Suspense while a chunk loads.
@@ -36,6 +37,7 @@ export default function App () {
   const fetchMe = useAuthStore((state) => state.fetchMe)
   const recheck = useAuthStore((state) => state.recheck)
   const userId = useAuthStore((state) => state.user?.id)
+  const authStatus = useAuthStore((state) => state.status)
   const loadFavorites = useFavoritesStore((state) => state.load)
   const resetFavorites = useFavoritesStore((state) => state.reset)
   const loadApplications = useApplicationsStore((state) => state.load)
@@ -93,6 +95,12 @@ export default function App () {
     }
   }, [userId, loadFavorites, resetFavorites, loadApplications, resetApplications, loadProfile, resetProfile])
 
+  // The assistant's conversation stays in this tab (sessionStorage) until sign-out, so the next
+  // person on a shared computer doesn't see it. Not while GET /auth/me is pending: a refresh keeps it.
+  useEffect(() => {
+    if (authStatus === 'ready' && !userId) clearConversation()
+  }, [authStatus, userId])
+
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -105,6 +113,9 @@ export default function App () {
         <Route path='register' element={<RegisterPage />} />
         <Route path='unsubscribe' element={<UnsubscribePage />} />
         <Route path='privacy' element={<PrivacyPage />} />
+        {/* Only where the agent service runs: in development and on Vercel (#127). Public: signed out it
+            shows a preview (#184) */}
+        {AGENT_URL !== null && <Route path='assistant' element={<AssistantPage />} />}
 
         {/* Pages that need an account */}
         <Route element={<ProtectedRoute />}>
@@ -115,8 +126,6 @@ export default function App () {
           <Route path='profile/resume' element={<ResumeReviewPage />} />
           <Route path='recommendations' element={<RecommendationsPage />} />
           <Route path='today' element={<TodayPage />} />
-          {/* Only where the agent service runs: in development and on Vercel (#127) */}
-          {AGENT_URL !== null && <Route path='assistant' element={<AssistantPage />} />}
         </Route>
 
         <Route path='*' element={<NotFoundPage />} />

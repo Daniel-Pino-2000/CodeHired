@@ -61,6 +61,20 @@
   font-weight: 700;
 }
 
+/* "AI" next to "Assistant": decoration only, the link reads as "Assistant" */
+.badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: 2px;
+}
+
 .end {
   display: flex;
   align-items: center;

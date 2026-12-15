@@ -274,3 +274,14 @@
     order: -1;
   }
 }
+
+/* Under the fit check: opens the assistant with an editable draft about this job (#184) */
+.askAssistant {
+  margin: -16px 0 28px;
+  font-size: 15px;
+}
+
+.askAssistant a {
+  color: var(--color-brand);
+  font-weight: 600;
+}

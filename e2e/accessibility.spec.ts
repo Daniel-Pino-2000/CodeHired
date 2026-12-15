@@ -58,7 +58,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test('signed-in pages and the user menu', async ({ page }) => {
       await registerUser(page)
 
-      for (const path of ['/profile', '/saved', '/applications', '/account']) {
+      for (const path of ['/profile', '/saved', '/applications', '/account', '/assistant']) {
         await page.goto(path)
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
         await expectNoViolations(page)

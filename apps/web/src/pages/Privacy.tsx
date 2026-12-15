@@ -123,7 +123,8 @@ export default function PrivacyPage () {
           <li>
             <strong>The assistant</strong> sends your messages to Groq, with what its tools look up for you: job
             listings, your tracked applications (with your notes) and your skills when you ask how well you fit
-            a job. Chats aren't stored. CodeHired keeps only how many messages you sent each day, for the daily
+            a job. Chats aren't stored on CodeHired's servers: the browser tab keeps the conversation until you close
+            it, sign out or start a new one. CodeHired keeps only how many messages you sent each day, for the daily
             limit. The assistant can't save anything for you without your confirmation.
           </li>
         </ul>

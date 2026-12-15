@@ -5,7 +5,7 @@ import { AlertButton } from '../components/AlertButton.tsx'
 import { JobList } from '../components/JobList.tsx'
 import { Pagination } from '../components/Pagination.tsx'
 import { SearchFilters } from '../components/SearchFilters.tsx'
-import { PAGE_SIZE, RELEVANCE_SORT, SORTS } from '../config.ts'
+import { AGENT_URL, PAGE_SIZE, RELEVANCE_SORT, SORTS } from '../config.ts'
 import type { FilterKey, SearchFilterValues } from '../config.ts'
 import { useJobs, useSources } from '../hooks/useJobs.ts'
 import { withoutValue } from '../utils/filterList.ts'
@@ -135,6 +135,15 @@ export default function SearchPage () {
       </div>
 
       <JobList jobs={jobs} loading={loading} error={error} headingLevel={2} />
+      {/* No jobs: the assistant can search in other words. The terms only fill in a draft (#184) */}
+      {AGENT_URL !== null && !loading && !error && jobs.length === 0 && (
+        <p className={styles.askAssistant}>
+          Not finding it?{' '}
+          <Link to={filters.text.trim() ? `/assistant?${new URLSearchParams({ q: filters.text.trim() })}` : '/assistant'}>
+            Ask the assistant
+          </Link>
+        </p>
+      )}
 
       <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={handlePageChange} />
     </section>
