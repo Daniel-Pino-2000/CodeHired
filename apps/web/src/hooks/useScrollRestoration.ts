@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigationType } from 'react-router'
 
 const STORAGE_KEY = 'codehired:scroll'
@@ -24,6 +24,14 @@ function savePositions (positions: Map<string, number>) {
   }
 }
 
+// True when this document came from loading a URL (a link from elsewhere, a typed URL), not from
+// a reload or Back/Forward. Such a load always gets the key 'default', which then holds the
+// position of an earlier load in the tab: it mustn't be restored (#190).
+function isFreshDocumentLoad () {
+  const entry = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined
+  return entry?.type === 'navigate'
+}
+
 // Scroll positions per history entry, the job of the browser in a plain site. Here pages are
 // lazy-loaded and fetch their data after the URL changes, so the browser restores on an empty
 // page and lands at the top. Instead: remember window.scrollY for each entry; on Back/Forward
@@ -34,6 +42,9 @@ export function useScrollRestoration () {
   const navigationType = useNavigationType()
   const positions = useRef<Map<string, number>>(null)
   const currentKey = useRef(location.key)
+  // The location the document loaded with (a later Back to that entry is a new object)
+  const [initialLocation] = useState(location)
+  const isFirstLocation = location === initialLocation
   // While restoring, the page is still short and scroll events report clamped positions: don't save them
   const restoring = useRef(false)
 
@@ -73,7 +84,12 @@ export function useScrollRestoration () {
     }
     if (navigationType === 'REPLACE') return
 
-    // POP: Back, Forward or a reload
+    // POP: Back, Forward, a reload, or the first render of a freshly loaded URL
+    if (isFirstLocation && isFreshDocumentLoad()) {
+      positions.current.delete(location.key)
+      if (!location.hash) window.scrollTo(0, 0)
+      return
+    }
     const target = positions.current.get(location.key) ?? 0
     if (target === 0) {
       if (!location.hash) window.scrollTo(0, 0)
@@ -106,5 +122,5 @@ export function useScrollRestoration () {
     window.addEventListener('keydown', stop)
     attempt()
     return stop
-  }, [location.key, location.hash, navigationType])
+  }, [location.key, location.hash, navigationType, isFirstLocation])
 }
