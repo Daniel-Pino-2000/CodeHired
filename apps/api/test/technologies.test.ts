@@ -6,7 +6,7 @@ import { refineWorkplace } from '../src/ingest/normalize.js'
 import { enrichJob } from '../src/ingest/runner.js'
 import { normalizedJobSchema } from '../src/ingest/schema.js'
 import { normalizeFixtureJob } from '../src/ingest/sources/fixture.js'
-import { TECHNOLOGY_SLUGS, tagTechnologies } from '../src/ingest/technologies.js'
+import { findTechnology, TECHNOLOGY_SLUGS, tagTechnologies } from '../src/ingest/technologies.js'
 
 describe('tagTechnologies', () => {
   test('finds the technologies a text mentions, in order of first mention', () => {
@@ -31,6 +31,27 @@ describe('tagTechnologies', () => {
     assert.deepEqual(tagTechnologies('Experience with Golang'), ['go'])
     assert.deepEqual(tagTechnologies('Our Spring 2027 internship'), [])
     assert.deepEqual(tagTechnologies('Java with Spring Boot'), ['java', 'spring'])
+  })
+})
+
+describe('findTechnology', () => {
+  test('knows a typed skill by its slug, label or an alias, in any case', () => {
+    assert.equal(findTechnology('react'), 'react')
+    assert.equal(findTechnology('  React.js '), 'react')
+    assert.equal(findTechnology('reactjs'), 'react')
+    assert.equal(findTechnology('React Native'), 'react-native')
+    assert.equal(findTechnology('node.js'), 'node')
+    assert.equal(findTechnology('NodeJS'), 'node')
+    assert.equal(findTechnology('golang'), 'go')
+    assert.equal(findTechnology('go'), 'go')
+    assert.equal(findTechnology('C++'), 'c++')
+  })
+
+  test('is null for names the dictionary does not have', () => {
+    assert.equal(findTechnology('Terraform and more'), null)
+    assert.equal(findTechnology('Figma'), null)
+    assert.equal(findTechnology('Java Script'), null)
+    assert.equal(findTechnology('   '), null)
   })
 })
 

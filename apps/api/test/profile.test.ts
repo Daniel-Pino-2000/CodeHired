@@ -4,6 +4,7 @@ import request from 'supertest'
 import { createApp } from '../src/app.js'
 import { db } from '../src/db/database.js'
 import { runMigrations } from '../src/db/migrations.js'
+import { ProfileModel } from '../src/models/profile.js'
 import type { Profile } from '../src/types.js'
 
 await runMigrations()
@@ -29,6 +30,7 @@ const FULL = {
   location: 'Austin, TX',
   bio: 'I build accessible web apps.',
   skills: ['React', 'typescript', 'react', 'node'],
+  otherSkills: [' Figma ', 'figma', 'Salesforce', 'golang'],
   yearsOfExperience: 4,
   desiredLevels: ['junior', 'intern', 'junior'],
   desiredWorkplaces: ['remote', 'hybrid'],
@@ -57,6 +59,7 @@ describe('/me/profile', () => {
       location: null,
       bio: '',
       skills: [],
+      otherSkills: [],
       yearsOfExperience: null,
       desiredLevels: [],
       desiredWorkplaces: [],
@@ -77,7 +80,9 @@ describe('/me/profile', () => {
     assert.deepEqual({ ...profile, updatedAt: undefined }, {
       ...FULL,
       headline: 'Frontend developer',
-      skills: ['react', 'typescript', 'node'],
+      // A name the dictionary knows moves to the matched skills
+      skills: ['react', 'typescript', 'node', 'go'],
+      otherSkills: ['Figma', 'Salesforce'],
       desiredLevels: ['intern', 'junior'],
       updatedAt: undefined
     })
@@ -114,6 +119,13 @@ describe('/me/profile', () => {
   for (const [name, body, field] of [
     ['a skill outside the technology list', { skills: ['react', 'cobol-on-rails'] }, 'skills'],
     ['more than 20 skills', { skills: Array.from({ length: 21 }, () => 'react') }, 'skills'],
+    ['another skill over 40 characters', { otherSkills: ['x'.repeat(41)] }, 'otherSkills'],
+    ['another skill with symbols', { otherSkills: ['Figma <script>'] }, 'otherSkills'],
+    ['a blank other skill', { otherSkills: ['  '] }, 'otherSkills'],
+    ['more than 20 skills counting both lists', {
+      skills: ['react', 'node'],
+      otherSkills: Array.from({ length: 19 }, (_, index) => `Tool ${index}`)
+    }, 'otherSkills'],
     ['an unknown level', { desiredLevels: ['junior', 'principal'] }, 'desiredLevels'],
     ['an unknown workplace', { desiredWorkplaces: ['moon'] }, 'desiredWorkplaces'],
     ['a single level instead of a list', { desiredLevels: 'junior' }, 'desiredLevels'],
@@ -150,5 +162,23 @@ describe('/me/profile', () => {
 
     const { rows } = await db.execute({ sql: 'SELECT 1 FROM profiles WHERE user_id = ?', args: [user.id] })
     assert.equal(rows.length, 0)
+  })
+})
+
+describe('ProfileModel.otherSkillCounts', () => {
+  test('counts the profiles listing each other skill, any case, leaving out rare ones', async () => {
+    await db.execute('DELETE FROM profiles')
+    for (const otherSkills of [['Figma', 'Unity'], ['figma', 'Salesforce'], ['FIGMA', 'Unity'], ['Salesforce']]) {
+      assert.equal((await put(await signUp(), { otherSkills })).status, 200)
+    }
+    await put(await signUp(), { otherSkills: ['Only Mine'] })
+
+    assert.deepEqual(await ProfileModel.otherSkillCounts(), [
+      { name: 'FIGMA', profiles: 3 },
+      { name: 'Salesforce', profiles: 2 },
+      { name: 'Unity', profiles: 2 }
+    ])
+    assert.equal((await ProfileModel.otherSkillCounts({ minProfiles: 1 })).length, 4)
+    assert.equal((await ProfileModel.otherSkillCounts({ limit: 1 })).length, 1)
   })
 })

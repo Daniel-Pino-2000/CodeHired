@@ -35,3 +35,31 @@
   display: flex;
   gap: 8px;
 }
+
+/* Other skills (#181) can't match jobs, so they look apart from the brand-colored ones */
+.other {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.otherChip {
+  border-color: var(--color-text-muted);
+  background: transparent;
+  color: var(--color-text);
+  font-weight: 400;
+}
+
+.offer {
+  align-self: flex-start;
+  width: fit-content;
+  text-align: left;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-brand);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  cursor: pointer;
+}

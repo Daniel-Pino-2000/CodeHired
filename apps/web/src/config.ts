@@ -33,6 +33,12 @@ export const TECHNOLOGY_LABELS: Record<string, string> = Object.fromEntries(
   Object.entries(technologies).map(([slug, { label }]) => [slug, label])
 )
 
+// Each technology's other names as a typed skill ("React.js", "Golang"): its whole-term patterns,
+// any case. Case rules only matter in running text, where "go" is a word.
+export const TECHNOLOGY_ALIASES: Record<string, RegExp> = Object.fromEntries(
+  Object.entries(technologies).map(([slug, { match }]) => [slug, new RegExp(`^(?:${match.join('|')})$`, 'i')])
+)
+
 // GET /jobs takes at most this many technologies (MAX_TECHNOLOGY_FILTER in the API)
 export const MAX_TECHNOLOGY_FILTER = 20
 

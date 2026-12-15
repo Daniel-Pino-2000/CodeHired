@@ -4,6 +4,7 @@ import type { Profile } from '@codehired/shared/api'
 import {
   experienceLabel,
   findSkill,
+  otherSkillError,
   jobsForYouFilters,
   jobsForYouPath,
   profileLinks,
@@ -17,6 +18,7 @@ const PROFILE: Profile = {
   location: 'Austin, TX',
   bio: 'I build web apps.',
   skills: ['react', 'typescript'],
+  otherSkills: ['Figma'],
   yearsOfExperience: 4,
   desiredLevels: ['mid'],
   desiredWorkplaces: ['remote'],
@@ -30,6 +32,7 @@ const EMPTY: Profile = {
   location: null,
   bio: '',
   skills: [],
+  otherSkills: [],
   yearsOfExperience: null,
   desiredLevels: [],
   desiredWorkplaces: [],
@@ -51,6 +54,7 @@ describe('the profile form', () => {
       location: 'Austin, TX',
       bio: 'I build web apps.',
       skills: ['react', 'typescript'],
+      otherSkills: ['Figma'],
       yearsOfExperience: 4,
       desiredLevels: ['mid'],
       desiredWorkplaces: ['remote'],
@@ -97,6 +101,19 @@ describe('the profile form', () => {
     assert.ok(validateProfile({ ...values, yearsOfExperience: '61' }).yearsOfExperience)
     assert.ok(validateProfile({ ...values, yearsOfExperience: '-1' }).yearsOfExperience)
   })
+
+  test('checks other skills like the API, and caps both skill lists together', () => {
+    const values = toFormValues(EMPTY)
+
+    assert.deepEqual(validateProfile({ ...values, otherSkills: ['Figma', 'CI/CD', 'Unity 3D', 'F#', 'Résumé.io'] }), {})
+    assert.ok(validateProfile({ ...values, otherSkills: ['x'.repeat(41)] }).otherSkills)
+    assert.ok(validateProfile({ ...values, otherSkills: ['Figma <b>'] }).otherSkills)
+    assert.ok(validateProfile({
+      ...values,
+      skills: ['react', 'node'],
+      otherSkills: Array.from({ length: 19 }, (_, index) => `Tool ${index}`)
+    }).otherSkills)
+  })
 })
 
 describe('findSkill', () => {
@@ -106,10 +123,28 @@ describe('findSkill', () => {
     assert.equal(findSkill('Next.js', LABELS), 'next.js')
   })
 
+  test('finds one by an alias when given them', () => {
+    const aliases = { react: /^(?:React(?:\.js|JS)?)$/i, node: /^(?:Node\.?js)$/i }
+    assert.equal(findSkill('React.js', LABELS, aliases), 'react')
+    assert.equal(findSkill(' reactjs ', LABELS, aliases), 'react')
+    assert.equal(findSkill('NodeJS', LABELS, aliases), 'node')
+    assert.equal(findSkill('React.js', LABELS), null)
+  })
+
   test('is null for anything else', () => {
     assert.equal(findSkill('', LABELS), null)
     assert.equal(findSkill('cobol', LABELS), null)
     assert.equal(findSkill('constructor', LABELS), null)
+  })
+})
+
+describe('otherSkillError', () => {
+  test('takes 1 to 40 letters, digits, spaces and + # . / -', () => {
+    assert.equal(otherSkillError(' Figma '), null)
+    assert.equal(otherSkillError('x'.repeat(40)), null)
+    assert.ok(otherSkillError('   '))
+    assert.ok(otherSkillError('x'.repeat(41)))
+    assert.ok(otherSkillError('Figma!'))
   })
 })
 
