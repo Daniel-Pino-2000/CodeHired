@@ -23,7 +23,37 @@ LETTER = json.dumps(
 CHECKED = json.dumps({"items": [{"id": "C1", "supported": True, "unsupported": ""}]})
 
 
-def mock_api(api: respx.MockRouter, resume: str | None = RESUME, user_id: int = 7) -> None:
+REVIEWED = {
+    "uploadedAt": "x",
+    "reviewedAt": "2026-12-14T10:00:00Z",
+    "resume": {
+        "name": "Ana Smith",
+        "headline": "",
+        "summary": [],
+        "experience": [
+            {
+                "id": "r1",
+                "title": "Backend Engineer",
+                "company": "Initech",
+                "location": "",
+                "start": "2020",
+                "end": "2024",
+                "bullets": [{"id": "b1", "text": "Built Python APIs on AWS and Docker"}],
+            }
+        ],
+        "education": [],
+        "skills": [],
+        "sections": [],
+    },
+}
+
+
+def mock_api(
+    api: respx.MockRouter,
+    resume: str | None = RESUME,
+    user_id: int = 7,
+    reviewed: dict[str, object] | None = None,
+) -> None:
     api.get(f"/jobs/{JOB_ID}").respond(
         json=job_detail_json(
             technologies=["python", "aws", "kafka"], description="Python, AWS and Kafka."
@@ -47,8 +77,17 @@ def mock_api(api: respx.MockRouter, resume: str | None = RESUME, user_id: int = 
             ]
         }
     )
+    if reviewed is None:
+        api.get("/me/resume/structured").respond(404, json={"error": "Not reviewed yet"})
+    else:
+        api.get("/me/resume/structured").respond(json=reviewed)
     api.get("/me/profile").respond(
-        json={"skills": [], "desiredLevels": [], "desiredWorkplaces": []}
+        json={
+            "skills": ["python"],
+            "otherSkills": ["Figma"],
+            "desiredLevels": [],
+            "desiredWorkplaces": [],
+        }
     )
     api.get("/auth/me").respond(json={"user": {"id": user_id, "email": "a@b.c", "name": "A"}})
 
@@ -91,6 +130,43 @@ async def test_tailors_from_the_resume_and_answers(
     ]
     assert body["answers_used"] == 1
     assert body["removed"] == []
+    assert body["resume_reviewed_at"] is None
+
+
+async def test_tailors_from_the_reviewed_resume_with_profile_skills_as_background(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    mock_api(api, reviewed=REVIEWED)
+    letter = json.dumps(
+        {
+            "cover_letter": [{"text": "At Initech I built Python APIs on AWS.", "sources": ["b1"]}],
+            "suggestions": [
+                {"sources": ["b1"], "text": "Built Python REST APIs on AWS", "why": "APIs"}
+            ],
+        }
+    )
+    checked = json.dumps(
+        {
+            "items": [
+                {"id": "C1", "supported": True, "unsupported": ""},
+                {"id": "S1", "supported": True, "unsupported": ""},
+            ]
+        }
+    )
+    provider = ScriptedProvider([answer(letter), answer(checked)])
+
+    response = await post(make_agent(provider), "/agent/tailor")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["resume_reviewed_at"] == "2026-12-14T10:00:00Z"
+    # The bullet brings the role it is under
+    assert body["cover_letter"][0]["sources"] == ["b1", "r1"]
+    assert body["suggestions"][0]["replaces"] == "b1"
+    request = provider.requests[0].messages[-1].content
+    assert "r1: Backend Engineer at Initech, 2020 - 2024" in request
+    assert "  b1: Built Python APIs on AWS and Docker" in request
+    assert "Python, Figma" in request
 
 
 async def test_signed_out_no_model_and_no_resume_are_clear_errors(

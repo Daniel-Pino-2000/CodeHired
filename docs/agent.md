@@ -291,10 +291,13 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
 2. **Answers** are stored by the API as facts the user added (`resume_facts`, migration 018;
    `GET /me/resume/facts`, `PUT` and `DELETE /me/resume/facts/:topic`). A skipped question stays a
    gap; an answer that says no ("no", "never") is not a fact.
-3. **Generate** (`POST /agent/tailor`): one model call reads the resume's lines numbered L1, L2...
-   (email addresses, phone numbers and links taken out first: no step needs them), the answers
-   numbered A1, A2..., and the posting between its untrusted-text markers. It answers with JSON:
-   the letter's paragraphs and up to 6 suggested lines, each citing the lines it comes from.
+3. **Generate** (`POST /agent/tailor`): one model call reads the resume (the structured one the
+   user reviewed, [below](#tailoring-from-the-structured-resume-135); without one, the file's
+   lines numbered L1, L2...), with email addresses, phone numbers and links taken out first (no
+   step needs them), the answers numbered A1, A2..., the profile's skills as background it may not
+   cite, and the posting between its untrusted-text markers. It answers with JSON: the letter's
+   paragraphs and up to 6 suggested lines, each citing the lines it comes from. A suggestion's
+   first cited line is the one it replaces (`replaces` in the answer).
 4. **Code checks** (`codehired_agent/claims.py`), per letter sentence and per suggestion: every
    number (`40%`, `2019`, `two`), month, technology (the job tagger's dictionary), capitalised name
    in mid-sentence (employers, schools, certifications) and link must appear in a cited source. The
@@ -324,9 +327,53 @@ posting the fit check hasn't read yet (results in
 sentence that leans on the one before ("My work there...") can slip through: the next version
 should give the verifier that context.
 
-**Left for later** (unchecked in #135): tailoring from the structured resume below (bullet ids
-instead of lines), the full rewritten resume with a side-by-side diff and an editor, opening it
-from a tracked application, and the "Strengthen my resume for my target roles" mode.
+**Left for later** (unchecked in #135): the full rewritten resume with a side-by-side diff and an
+editor (with it, suggestions that add a line or change the skills list), opening it from a tracked
+application, and the "Strengthen my resume for my target roles" mode.
+
+### Tailoring from the structured resume (#135)
+
+When the user has reviewed their resume ([below](#resume-parsing-the-structured-resume-the-user-reviews-135))
+for the file they uploaded, `POST /agent/tailor` reads that instead of the file's lines
+(`GET /me/resume/structured`; `structured_view` in `tailor.py`). The model sees it by section:
+
+```text
+Experience:
+r1: Backend Engineer at Initech, Remote, 2020 - 2024
+  b2: Built Python REST APIs on AWS Lambda serving 3 million requests a day
+  b3: Cut Postgres query time by 35%
+Education:
+e1: BSc Computer Science, State University, 2019
+k1: Skills: Python, AWS, PostgreSQL
+```
+
+- **Every tailored line cites bullet ids.** A letter sentence or suggestion cites lines (`b2`),
+  and code adds the role, education entry or section each is under (`r1`), so "At Initech I..."
+  is checked against the role it was written under, by code and by the verifier. Citing a header
+  brings the lines under it the same way: a small model cites `r1` for "I built Go services
+  there", and the verifier must read that work, not only the role's title and dates (the first
+  structured eval run showed one such sentence passing). The headline
+  (`h1`) and the skills (`k1`) are sources too. The ids are the review's own, kept only when they
+  look like one (`b12`, `r1`, `e1`, `s1`), so a crafted save can't pass for an answer or a file line.
+- **A suggestion replaces a line, never a header**: it must cite a line (a bullet, a summary line,
+  a section item); `replaces` is the first line it cites in resume order. One that names no line
+  (a new line from an answer, or a change to a role, a heading or the skills list) may be true,
+  but it has no place in the download, so it is removed and shown with that reason. That holds
+  for the file's lines too: before, such a suggestion was shown and then left out of the download
+  without a word. Adding new lines comes with the full rewritten resume.
+- **Profile skills are background, never a source.** The profile's skills and other skills
+  (#181, "Figma") go to the generating call under "Background only, not a source", so the model
+  knows what the user cares about. They get no id, so nothing can cite them; a sentence that
+  names one the resume and answers don't (a name mid-sentence) is removed by code, and the
+  verifier never sees them. A skill's name on a list supports no claim.
+- **Same checks, same guarantee**: the code checks, the verifier and the fail-closed rule are the
+  ones above. The answer says which resume it came from: `resume_reviewed_at` is the review's
+  `reviewedAt`, or null for the file's lines.
+- **The download** (#159) builds the resume from the reviewed one: name, headline, the contact
+  lines from the top of the file (the structured resume keeps none), then each part under its
+  heading, each accepted suggestion in place of the bullet it replaces. It is refused if the user
+  reviewed the resume again since (a different `reviewedAt`) or a replaced bullet is gone.
+  Without a review it is built from the file's lines, as before, and the page links to the review.
 
 ### Resume parsing: the structured resume the user reviews (#135)
 
@@ -362,7 +409,7 @@ user corrects the result and saves it.
   it in `resume_structures` (migration 022). What the user types is theirs: the save doesn't
   check it against the file. A new upload or removing the file deletes it, and so does deleting
   the account. `GET /me/resume` says `reviewedAt`. Every role, entry, section and line has an id
-  (`r1`, `e1`, `s1`, `b12`) that tailored lines will cite.
+  (`r1`, `e1`, `s1`, `b12`) that tailored lines cite ([above](#tailoring-from-the-structured-resume-135)).
 
 Limits: signed-in users only (401), an uploaded file with text (422), the per-IP rate limit, the
 day's token budget, `AGENT_RESUME_PARSE_TOKEN_BUDGET` (16,000) per read, and on the hosted demo

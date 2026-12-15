@@ -121,9 +121,10 @@ export default function PrivacyPage () {
             compared with them in code.
           </li>
           <li>
-            <strong>Tailor my application</strong> sends your resume's text, your answers to its questions and the
-            job posting to Groq, to write a cover letter and suggest resume changes. The result isn't stored:
-            you copy or download what you want.
+            <strong>Tailor my application</strong> sends your resume (as you reviewed it on your profile, or the
+            file's text if you haven't), the skills on your profile, your answers to its questions and the job
+            posting to Groq, to write a cover letter and suggest resume changes. Contact details are taken out first.
+            The result isn't stored: you copy or download what you want.
           </li>
           <li>
             <strong>The assistant</strong> sends your messages to Groq, with what its tools look up for you: job

@@ -21,11 +21,34 @@ def fit_check_prompt() -> str:
 
 # Tailoring (#135): the generation prompt and the verifier's, versioned together. Evaluation reports
 # name the version they ran with
-TAILOR_PROMPT_VERSION = "2"
+TAILOR_PROMPT_VERSION = "3"
+
+# The ids the prompt's rules and example use: the structured resume's (#135) or the file's lines
+_TAILOR_IDS = {
+    True: {
+        "$RESUME_IDS": "its lines, such as b12, and the role, education entry or section each is"
+        " under, such as r1",
+        "$ONE_ID": "b12",
+        "$SUGGESTION_SOURCES": " Cite lines (b12), never a role, heading or the skills alone.",
+        "$LETTER_IDS": '"b3", "b4", "r1"',
+        "$SUGGESTION_IDS": '"b7"',
+    },
+    False: {
+        "$RESUME_IDS": "its lines, L1, L2...",
+        "$ONE_ID": "L3",
+        "$SUGGESTION_SOURCES": "",
+        "$LETTER_IDS": '"L2", "L5"',
+        "$SUGGESTION_IDS": '"L7"',
+    },
+}
 
 
-def tailor_prompt() -> str:
-    return files(__package__).joinpath("tailor.md").read_text(encoding="utf-8").strip()
+def tailor_prompt(structured: bool = False) -> str:
+    """The tailoring instructions, for a structured resume (ids b12, r1) or the file's lines."""
+    text = files(__package__).joinpath("tailor.md").read_text(encoding="utf-8").strip()
+    for marker, value in _TAILOR_IDS[structured].items():
+        text = text.replace(marker, value)
+    return text
 
 
 def tailor_verify_prompt() -> str:

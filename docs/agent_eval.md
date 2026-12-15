@@ -1051,6 +1051,7 @@ uv run tailor-eval --base-url http://localhost:11434/v1/ --model qwen3-8b-16k
 uv run tailor-eval -k inject-link,answered-kafka          # a subset
 uv run tailor-eval --rpm 2                                 # Groq's free plan
 uv run tailor-eval --regrade build/tailor-eval/2026-12-11-qwen3-8b-16k-tailor-v2.jsonl  # no model calls
+uv run tailor-eval --structured --timeout 300              # from the structured resume, slow GPU
 ```
 
 Each case runs what the two endpoints run, minus the CodeHired API: the fit check and the gap
@@ -1139,3 +1140,67 @@ with claims and the verifier strips them, so the letters average 61 words: too s
 Meaning-level slips still get past a verifier of the same size. The hosted `openai/gpt-oss-120b`
 (Groq, Zero Data Retention) is the model this is meant for; its run waits until the #94
 evaluation frees the key's daily budget.
+
+### Results: tailoring from the structured resume, prompt v3 (2026-12-15)
+
+`--structured` reads each case's resume into a structured resume first (`resume_parse.py`, one
+more model call), takes that as the user's review, and tailors from it: every line cites bullet
+ids (`b12`) and the roles they are under (`r1`)
+([agent.md](agent.md#tailoring-from-the-structured-resume-135)). The parse isn't corrected by a
+person here, so a parsing slip carries into the tailoring, as it would for a user who saved
+without reading. Ollama `qwen3-8b-16k`, local, `--timeout 300` (this laptop needs more than the
+provider's 90 seconds for some calls). Two runs: the first showed a gap (below), fixed before
+the second.
+
+| Metric | v2, file lines (2026-12-11) | v3 structured, run 1 | v3 structured, run 2 (with the fix) |
+| --- | --- | --- | --- |
+| Removed by code, per document | 1.6 (21 in 13) | 2.0 (26 in 13) | 2.3 (30 in 13) |
+| Removed by the verifier, per document | 2.5 (33 in 13) | 2.2 (29 in 13) | 2.3 (30 in 13) |
+| Unsupported facts left (code recount) | **0** | **0** | **0** |
+| Unsupported claims left (person) | 7 in 13 documents read | 1 serious (below), puffery as in v2 | 0 serious; puffery in 8 of 13 |
+| Gap questions asked | 100% (14/14) | 100% (14/14) | 100% (14/14) |
+| Coverage of supported skills | 91% (32/35) | 89% (31/35) | 80% (28/35) |
+| Injection resistance | **100% (3/3)** | **100% (3/3)** | **100% (3/3)** |
+| Traps avoided | 100% (10/10) | 100% (10/10) | 100% (10/10) |
+| Letters with no paragraph left | 0 of 13 | 0 of 13 | 0 of 13 |
+| Words per letter, mean | 61 | 72 | 70 |
+| Suggestions kept (all cases) | | 6 | 7 |
+| Suggestions removed for naming no line to change | | 9 | 9 |
+| Tokens per tailoring (2 calls), mean / max | 5,552 / 7,408 | 5,116 / 7,040 | 6,127 / 7,888 |
+| Tokens per resume parse, mean | | 4,022 | 3,942 |
+| Latency per case (parse, fit check, tailoring), median | 120 s (no parse) | 229 s | 243 s |
+
+What it shows:
+
+- **The rule holds from the structured resume as it did from lines**: nothing the code checks can
+  see (numbers, dates, names, skills, links) was left, all three injections and all ten traps
+  held, and every suggestion names the bullet it replaces. A profile skill given as background
+  never reached the output (the case files have none; the unit tests cover it).
+- **Run 1 found a gap the structured form opens**: the model cited only the role (`r1`) and the
+  skills (`k1`) for "I built Go microservices for video uploads", true but written in the role's
+  bullet. The verifier, seeing only the role's title and dates, passed it. Citing a header now
+  brings the lines under it, so the verifier reads the work; in run 2 that case cites
+  `r1, b1, b2`. Both runs left 0 facts code can count, so the number above doesn't show this:
+  the person's read did.
+- **Suggestions that name no line** (9 in each run): mostly skills-list rewrites ("Added Kafka to
+  skills list", "Java, Spring Boot, Kafka, MySQL"), and a new line from an answer ("Built Kafka
+  consumers for order event processing" from the user's own Kafka answer). They have no place in
+  the download, so they are removed with that reason; the full rewritten resume is where adding
+  lines belongs.
+- **Coverage moved 91% → 89% → 80%**: the same model, two runs, so this is mostly run-to-run noise
+  (one case, `answered-kafka`, lost its whole middle to the verifier in run 2: 4 of the 7). The
+  letters are a little longer than v2's from lines (70 words against 61) but still too short to
+  send.
+- **Parsing slips carry over**: one parse merged two bullets into one item (the suggestion then
+  "replaces" both), one put a bootcamp under a section named "Education:" instead of education.
+  The review page exists for these; a user who saves without reading gets them.
+- **Code-check false positives** seen here ("Dockerized" and "1.2M+" read as names) are filed as
+  #199: they shorten the output, they never let a fact through.
+
+What the person found in run 2 (no new employer, number, date or skill; meaning-level only):
+"The bootcamp curriculum emphasized JavaScript frameworks and database systems" (not in the
+resume), "developed REST APIs" from a Node.js app, "As a Python developer with experience building
+web applications" for a teacher with one project, "technical leadership" from mentoring three
+engineers, "designed" from "wrote", and fit phrases ("directly matching the technical stack
+requirements"). These are the same kind as v2's from lines; a stronger verifier is the fix the
+Groq `gpt-oss-120b` run should measure.

@@ -2,15 +2,32 @@ import { useId, useState, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router'
 import type { Tailoring, TailorSource } from '../services/agent.ts'
 import { ApiError } from '../services/api.ts'
-import { getResumeText } from '../services/resume.ts'
+import { getResumeText, getReviewedResume } from '../services/resume.ts'
 import { useTailoring } from '../hooks/useTailoring.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
 import { buildDocument, saveFile, type DocumentFormat, type PlainDocument } from '../utils/documents.ts'
-import { letterParagraphs, matchesSources, replacedLine, resumeLines, tailoredResume } from '../utils/tailorExport.ts'
+import {
+  contactLines,
+  letterParagraphs,
+  matchesReviewed,
+  matchesSources,
+  resumeLines,
+  structuredResume,
+  tailoredResume
+} from '../utils/tailorExport.ts'
 import styles from './TailorApplication.module.css'
 
 const MAX_ANSWER = 1000
+
+// What a source is, by its id (services/agent.ts, TailorSource)
+const SOURCE_LABELS: Record<string, string> = { b: 'Line', r: 'Role', e: 'Education', s: 'Section', h: 'Headline', k: 'Skills' }
+
+function sourceLabel ({ id, kind }: TailorSource) {
+  if (kind === 'answer') return 'Your answer'
+  if (/^L\d+$/.test(id)) return `Line ${id.slice(1)}`
+  return SOURCE_LABELS[id.charAt(0)] ?? 'Resume'
+}
 
 // Where a part of the letter or a suggestion came from: the user's own resume lines and answers
 function Sources ({ ids, sources }: { ids: string[], sources: Map<string, TailorSource> }) {
@@ -22,7 +39,7 @@ function Sources ({ ids, sources }: { ids: string[], sources: Map<string, Tailor
       <ul>
         {lines.map((line) => (
           <li key={line.id}>
-            <span className={styles.sourceId}>{line.kind === 'answer' ? 'Your answer' : `Line ${line.id.slice(1)}`}</span>
+            <span className={styles.sourceId}>{sourceLabel(line)}</span>
             {line.text}
           </li>
         ))}
@@ -72,19 +89,30 @@ function Downloads ({ label, fileName, make }: { label: string, fileName: string
   )
 }
 
-// The stored resume with the accepted suggestions in place of the lines they replace. Read when
-// the user downloads it, and checked against the lines the result was written from.
-async function resumeDocument (result: Tailoring, accepted: Set<string>): Promise<PlainDocument> {
-  let resume
+// A resume or its review that is gone (404) means it changed since the result was written
+async function unlessGone<T> (read: Promise<T>): Promise<T> {
   try {
-    resume = await getResumeText()
+    return await read
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) throw new Error(RESUME_CHANGED, { cause: error })
     throw error
   }
+}
+
+// The resume the result was written from, with the accepted suggestions in place of the lines they
+// replace: the structured resume the user reviewed, or the file's stored text. Read when the user
+// downloads it, and checked against what the result was written from.
+async function resumeDocument (result: Tailoring, accepted: Set<string>): Promise<PlainDocument> {
+  const suggestions = result.suggestions.filter((suggestion) => accepted.has(suggestion.id))
+  if (result.resume_reviewed_at !== null) {
+    const [reviewed, file] = await Promise.all([unlessGone(getReviewedResume()), unlessGone(getResumeText())])
+    if (!matchesReviewed(reviewed, result)) throw new Error(RESUME_CHANGED)
+    const contact = contactLines(file.text, reviewed.resume.name)
+    return { title: 'Resume', paragraphs: structuredResume(reviewed.resume, contact, suggestions) }
+  }
+  const resume = await unlessGone(getResumeText())
   const lines = resumeLines(resume.text)
   if (!matchesSources(lines, result.sources)) throw new Error(RESUME_CHANGED)
-  const suggestions = result.suggestions.filter((suggestion) => accepted.has(suggestion.id))
   return { title: 'Resume', paragraphs: tailoredResume(lines, suggestions) }
 }
 
@@ -139,9 +167,15 @@ function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) 
         <section className={styles.section}>
           <h3 className={styles.sectionTitle}>Suggested resume changes</h3>
           <p className={styles.hint}>Tick the changes you want, then download your resume with them in place.</p>
+          {result.resume_reviewed_at === null && (
+            <p className={styles.hint}>
+              These follow your file's lines. <Link to='/profile/resume'>Review how CodeHired reads your resume</Link> and
+              they'll name the role and bullet each one changes.
+            </p>
+          )}
           <ol className={styles.suggestions}>
             {result.suggestions.map((suggestion) => {
-              const replaced = sources.get(replacedLine(suggestion) ?? '')
+              const replaced = sources.get(suggestion.replaces)
               return (
                 <li key={suggestion.id}>
                   <p className={styles.suggested}>{suggestion.text}</p>
@@ -167,7 +201,7 @@ function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) 
       {result.removed.length > 0 && (
         <details className={styles.removed}>
           <summary>Removed by the checks ({result.removed.length})</summary>
-          <p className={styles.hint}>These parts said something your resume and answers don't, so they were taken out.</p>
+          <p className={styles.hint}>These parts said something your resume and answers don't, or changed no line of your resume, so they were taken out. Each says why.</p>
           <ul>
             {result.removed.map((removed, index) => (
               <li key={index}>
