@@ -205,6 +205,32 @@ def numbers(text: str) -> set[str]:
     return {n.rstrip("0").rstrip(".") if "." in n else n for n in found}
 
 
+# "1.2M+" is a number, not the word "M+"
+_SCALED_PLUS = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s?[kKmMbB]\b\+?")
+
+# A word made from a technology's name: "Dockerized", "containerising", "Kubernetes-native"
+_DERIVED = re.compile(
+    r"(?<=[A-Za-z0-9.+#]{3})(?:i[sz](?:ed|ing|ation|es|e))$"
+    r"|-(?:based|powered|native|driven|backed|enabled|ready|first|centric|heavy)$",
+    re.I,
+)
+
+
+def derived_skills(word: str) -> list[str]:
+    """The technologies a word is made from ("Dockerized" is Docker), when the dictionary's own
+    match misses it."""
+    stem = _DERIVED.sub("", word.strip(".,;:'’"))
+    return tag_technologies(stem) if stem != word.strip(".,;:'’") else []
+
+
+def skills(text: str) -> list[str]:
+    """Every technology the text names, also inside words made from one ("Dockerized")."""
+    found = tag_technologies(text)
+    for word in _WORD.findall(text):
+        found += [s for s in derived_skills(word) if s not in found]
+    return found
+
+
 def months(text: str) -> set[str]:
     return {m.group(0).rstrip(".")[:3].casefold() for m in _MONTH.finditer(text)}
 
@@ -226,13 +252,15 @@ def names(text: str) -> list[str]:
     certification. The first word of each sentence, and of each part after a colon or a
     semicolon, is left out: it is capitalised anyway."""
     found: list[str] = []
-    for sentence in split_sentences(SOURCE_IDS.sub("", text)):
+    text = _SCALED_PLUS.sub("0", SOURCE_IDS.sub("", text))
+    for sentence in split_sentences(text):
         for part in re.split(r"[:;]\s+", sentence):
             for word in _WORD.findall(part)[1:]:
                 clean = _POSSESSIVE.sub("", word.strip(".'’-"))
                 if not clean or not clean[0].isupper() or clean.casefold() in _COMMON:
                     continue
-                if tag_technologies(clean) or _MONTH.fullmatch(clean):
+                # A technology's name is a skill, checked as one ("Docker", "Dockerized")
+                if tag_technologies(clean) or derived_skills(clean) or _MONTH.fullmatch(clean):
                     continue
                 found.append(clean)
     return found
@@ -279,8 +307,8 @@ def problems(text: str, sources: Sequence[str], extra: Sequence[str] = ()) -> li
     have_numbers = numbers(allowed)
     found += [Problem("number", n) for n in sorted(numbers(text) - have_numbers)]
     found += [Problem("date", m) for m in sorted(months(text) - months(allowed))]
-    have_skills = set(tag_technologies(joined))
-    found += [Problem("skill", s) for s in tag_technologies(text) if s not in have_skills]
+    have_skills = set(skills(joined))
+    found += [Problem("skill", s) for s in skills(text) if s not in have_skills]
     words = {name_key(w) for w in _WORD.findall(allowed)}
     seen: set[str] = set()
     for name in names(text):
@@ -319,7 +347,7 @@ def problems_of_kind(problem: Problem, text: str) -> bool:
     if problem.kind == "date":
         return problem.value not in months(text)
     if problem.kind == "skill":
-        return problem.value not in tag_technologies(text)
+        return problem.value not in skills(text)
     if problem.kind == "name":
         words = {name_key(w) for w in _WORD.findall(text)}
         key = name_key(problem.value)
