@@ -6,9 +6,13 @@ A fixed workflow, not the chat loop, each step with typed input and output:
 1. Gap questions (`gap_questions`), by code, from the fit check (#132): the job's technologies the
    resume never names, and the required skills the fit check found the candidate lacks. The user's
    answers are stored by the API as facts (GET /me/resume/facts); a skipped question stays a gap.
-2. Generate (`tailor`): one model call reads the resume's lines (L1, L2..., contact details taken
-   out), the answers (A1, A2...) and the posting, and writes the cover letter's paragraphs and up
-   to six suggested resume lines, each citing the lines it comes from.
+2. Generate (`tailor`): one model call reads the resume, the answers (A1, A2...) and the posting,
+   and writes the cover letter's paragraphs and up to six suggested resume lines, each citing the
+   resume lines it comes from. The resume is the structured one the user reviewed (#178): roles,
+   education and sections (r1, e1, s1) with the lines under them (b12), so a suggestion names the
+   bullet it replaces. Without a reviewed one, it is the file's lines (L1, L2...). Contact details
+   are taken out either way. The profile's skills come along as background the model can't cite:
+   a skill's name alone supports no claim.
 3. Code checks (claims.py), per cover-letter sentence and per suggestion: every number, month,
    skill, name and link must be in a cited source (or, once linked again, in another one).
 4. Verify: a second model call sees each remaining item with its sources only (never the posting,
@@ -25,6 +29,7 @@ logs any of its text or the answers.
 import hashlib
 import re
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -37,10 +42,17 @@ from codehired_agent.claims import (
     answer_sources,
     relink,
     resume_sources,
+    source_text,
     split_sentences,
 )
 from codehired_agent.fitcheck import FitCheck
-from codehired_agent.models import JobDetail, ResumeFact
+from codehired_agent.models import (
+    JobDetail,
+    ResumeFact,
+    ResumeItem,
+    ResumeRole,
+    ReviewedResume,
+)
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION, tailor_prompt, tailor_verify_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
 from codehired_agent.tools.job import format_job
@@ -52,6 +64,10 @@ MAX_SUGGESTIONS = 6
 # About one page with the greeting and the closing
 MAX_LETTER_WORDS = 400
 MAX_ITEM_CHARS = 600
+# The structured resume's lines and headers the model reads; the file's lines stop at 120
+MAX_STRUCTURED_SOURCES = 160
+# Profile skills shown as background
+MAX_BACKGROUND_SKILLS = 60
 
 GREETING = "Dear Hiring Manager,"
 CLOSING = "Sincerely,"
@@ -165,6 +181,105 @@ def fact_label(fact: ResumeFact) -> str:
     return technology_label(fact.topic) or fact.topic
 
 
+# --- The resume as the model reads it ----------------------------------------------------------
+
+# The ids the structured resume's parser and review page give (#178): r1, e1, s1 for a role, an
+# education entry and a section, b12 for a line under one or in the summary. Anything else (a
+# crafted save) is left out, so an id can never pass for an answer (A1) or a file line (L3).
+_STRUCTURED_ID = re.compile(r"^[bers]\d{1,4}$")
+
+
+@dataclass
+class ResumeView:
+    """The resume's sources in order, and the lines the model reads them in."""
+
+    sources: list[Source] = field(default_factory=lambda: [])
+    listing: list[str] = field(default_factory=lambda: [])
+    # A line under a role, an education entry or a section: that header's id. Citing the line
+    # cites its header too, so "At Acme I..." is checked against the role it was under
+    parents: dict[str, str] = field(default_factory=lambda: {})
+    # The ids a suggestion can take the place of, in resume order: the structured resume's lines
+    # (never a header or the skills), or every line of the file
+    replaceable: list[str] = field(default_factory=lambda: [])
+    # When the user reviewed the structured resume it came from; None for the file's lines
+    reviewed_at: str | None = None
+    intro: str = "The candidate's resume, one line each (contact details removed):"
+
+
+def line_view(resume_text: str) -> ResumeView:
+    lines = resume_sources(resume_text)
+    return ResumeView(
+        sources=lines,
+        listing=[f"{s.id}: {s.text}" for s in lines],
+        replaceable=[s.id for s in lines],
+    )
+
+
+def _between(*parts: str) -> str:
+    return " ".join(" ".join(p.split()) for p in parts if p.strip())
+
+
+def _role_header(role: ResumeRole) -> str:
+    who = " at ".join(p for p in (role.title.strip(), role.company.strip()) if p)
+    dates = " - ".join(p for p in (role.start.strip(), role.end.strip()) if p)
+    return ", ".join(p for p in (who, role.location.strip(), dates) if p)
+
+
+def structured_view(reviewed: ReviewedResume) -> ResumeView:
+    """The reviewed resume by section: each header (`r1: Backend Engineer at Initech, 2020 -
+    2024`) with its lines under it (`b3: Built Python APIs`)."""
+    resume = reviewed.resume
+    view = ResumeView(
+        reviewed_at=reviewed.reviewed_at,
+        intro="The candidate's resume by section, contact details removed. r1, e1 and s1 are a "
+        "role, an education entry and a section; b3 is a line, listed under the role, entry or "
+        "section it belongs to:",
+    )
+    used: set[str] = set()
+
+    def add(source_id: str, text: str, parent: str | None = None, line: bool = False) -> bool:
+        text = source_text(text)
+        if not text or source_id in used or len(view.sources) >= MAX_STRUCTURED_SOURCES:
+            return False
+        used.add(source_id)
+        view.sources.append(Source(source_id, "resume", text))
+        view.listing.append(f"{'  ' if parent else ''}{source_id}: {text}")
+        if parent:
+            view.parents[source_id] = parent
+        if line:
+            view.replaceable.append(source_id)
+        return True
+
+    def lines(items: Sequence[ResumeItem], parent: str | None) -> None:
+        for item in items:
+            if _STRUCTURED_ID.match(item.id):
+                add(item.id, item.text, parent, line=True)
+
+    def header(source_id: str, text: str) -> str | None:
+        return source_id if _STRUCTURED_ID.match(source_id) and add(source_id, text) else None
+
+    if resume.headline.strip():
+        add("h1", f"Headline: {resume.headline}")
+    if resume.summary:
+        view.listing.append("Summary:")
+        lines(resume.summary, None)
+    if resume.experience:
+        view.listing.append("Experience:")
+        for role in resume.experience:
+            lines(role.bullets, header(role.id, _role_header(role)))
+    if resume.education:
+        view.listing.append("Education:")
+        for entry in resume.education:
+            dates = " - ".join(p for p in (entry.start.strip(), entry.end.strip()) if p)
+            text = ", ".join(p for p in (entry.degree.strip(), entry.school.strip(), dates) if p)
+            lines(entry.details, header(entry.id, text))
+    for section in resume.sections:
+        lines(section.items, header(section.id, f"{_between(section.heading) or 'Other'}:"))
+    if resume.skills:
+        add("k1", "Skills: " + ", ".join(_between(skill) for skill in resume.skills))
+    return view
+
+
 # --- What the model answers with ---------------------------------------------------------------
 
 
@@ -215,8 +330,12 @@ class LetterParagraph(BaseModel):
 
 class Suggestion(BaseModel):
     id: str
-    # The resume lines it changes (and answers it uses)
+    # The resume lines it changes (and the headers and answers it uses)
     sources: list[str]
+    # The line it takes the place of: the first resume line it cites (a bullet such as `b12`, or
+    # `L3` without a structured resume). The other lines it cites back it up and stay. Empty only in
+    # eval runs stored before it existed
+    replaces: str = ""
     text: str
     why: str
 
@@ -241,6 +360,9 @@ class Tailoring(BaseModel):
     removed: list[Removed]
     # The lines and answers the output cites, so the page can show where each part came from
     sources: list[SourceLine]
+    # When the user reviewed the structured resume it was written from (GET /me/resume/structured
+    # gives the same `reviewedAt`), or None when it was written from the file's lines
+    resume_reviewed_at: str | None = None
     answers_used: int
     model: str
     prompt_version: str
@@ -258,23 +380,31 @@ async def tailor(
     resume_text: str,
     facts: Sequence[ResumeFact] = (),
     *,
+    reviewed: ReviewedResume | None = None,
+    profile_skills: Sequence[str] = (),
     token_budget: int,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Tailoring:
-    """Raises `TailorError`, or the provider's `ProviderError`."""
-    lines = resume_sources(resume_text)
-    if not lines:
+    """Tailors from the structured resume when the user reviewed one (`reviewed`), else from the
+    file's lines. `profile_skills` (names, as the profile shows them) are background only: never
+    a source. Raises `TailorError`, or the provider's `ProviderError`."""
+    view = structured_view(reviewed) if reviewed is not None else line_view(resume_text)
+    if not view.sources:
         raise TailorError("Your resume has no text to work from. Upload it again as a PDF or DOCX.")
     answers = answer_sources((fact_label(f), f.answer) for f in facts)
-    every = [*lines, *answers]
-    by_id = {s.id: s for s in every}
+    every = [*view.sources, *answers]
+    by_id = {s.id.casefold(): s for s in every}
+    order = {source_id: n for n, source_id in enumerate(view.replaceable)}
 
     usage = Usage()
     generated, usage = await ask_json(
         provider,
         [
-            Message(role="system", content=tailor_prompt()),
-            Message(role="user", content=_generate_request(job, lines, answers)),
+            Message(role="system", content=tailor_prompt(structured=reviewed is not None)),
+            Message(
+                role="user",
+                content=_generate_request(job, view, answers, _background(profile_skills)),
+            ),
         ],
         TAILOR_SCHEMA,
         ModelTailoring,
@@ -287,7 +417,7 @@ async def tailor(
     # (paragraph index, sentence, sources) and (suggestion, sources), after the code checks
     sentences: list[tuple[int, str, list[Source]]] = []
     for index, paragraph in enumerate(generated.cover_letter[:MAX_PARAGRAPHS]):
-        cited = _cited(paragraph.sources, by_id)
+        cited = _cited(paragraph.sources, by_id, view.parents)
         # Source ids belong in `sources`, not in the letter's text
         text = SOURCE_IDS.sub("", paragraph.text[: MAX_ITEM_CHARS * 4])
         for sentence in split_sentences(text):
@@ -299,18 +429,23 @@ async def tailor(
             else:
                 sentences.append((index, sentence, linked))
 
-    suggestions: list[tuple[ModelSuggestion, list[Source]]] = []
+    # (suggestion, the line it replaces, its sources)
+    suggestions: list[tuple[ModelSuggestion, str, list[Source]]] = []
     for suggestion in generated.suggestions[:MAX_SUGGESTIONS]:
         text = " ".join(SOURCE_IDS.sub("", suggestion.text).split())[:MAX_ITEM_CHARS]
-        cited = _cited(suggestion.sources, by_id)
+        cited = _cited(suggestion.sources, by_id, view.parents)
         if not text:
             continue
-        if not cited:
+        lines = sorted((s.id for s in cited if s.id in order), key=order.__getitem__)
+        if not lines:
             removed.append(
                 Removed(
                     part="suggestion",
                     text=text,
-                    reason="It cites no line of your resume.",
+                    reason="It cites no line of your resume."
+                    if reviewed is None
+                    else "It cites no line of your resume to change: a role, a heading or your "
+                    "skills alone can't be replaced.",
                     by="code",
                 )
             )
@@ -333,10 +468,10 @@ async def tailor(
                 Removed(part="suggestion", text=text, reason=_reason(problems), by="code")
             )
         else:
-            suggestions.append((suggestion.model_copy(update={"text": text}), linked))
+            suggestions.append((suggestion.model_copy(update={"text": text}), lines[0], linked))
 
     items = [(f"C{i}", s, src) for i, (_, s, src) in enumerate(sentences, 1)]
-    items += [(f"S{i}", s.text, src) for i, (s, src) in enumerate(suggestions, 1)]
+    items += [(f"S{i}", s.text, src) for i, (s, _, src) in enumerate(suggestions, 1)]
     verdicts: dict[str, ModelItemCheck] = {}
     if items:
         verification, usage = await ask_json(
@@ -387,12 +522,13 @@ async def tailor(
         ids.extend(s.id for s in linked if s.id not in ids)
 
     kept_suggestions: list[Suggestion] = []
-    for number, (suggestion, linked) in enumerate(suggestions, 1):
+    for number, (suggestion, replaces, linked) in enumerate(suggestions, 1):
         if confirmed(f"S{number}", "suggestion", suggestion.text):
             kept_suggestions.append(
                 Suggestion(
                     id=f"S{len(kept_suggestions) + 1}",
                     sources=[s.id for s in linked],
+                    replaces=replaces,
                     text=suggestion.text,
                     why=" ".join(suggestion.why.split())[:300],
                 )
@@ -413,6 +549,7 @@ async def tailor(
         suggestions=kept_suggestions,
         removed=removed,
         sources=[SourceLine(id=s.id, kind=s.kind, text=s.text) for s in every if s.id in cited_ids],
+        resume_reviewed_at=view.reviewed_at,
         answers_used=len(answers),
         model=provider.model,
         prompt_version=TAILOR_PROMPT_VERSION,
@@ -422,13 +559,31 @@ async def tailor(
     )
 
 
-def _cited(ids: Sequence[str], by_id: dict[str, Source]) -> list[Source]:
+def _cited(
+    ids: Sequence[str], by_id: dict[str, Source], parents: dict[str, str] | None = None
+) -> list[Source]:
+    """The sources the ids name, each line followed by the role, entry or section it is under."""
     found: list[Source] = []
     for raw in ids:
-        source = by_id.get(raw.strip().upper())
-        if source is not None and source not in found:
-            found.append(source)
+        source = by_id.get(raw.strip().casefold())
+        if source is None:
+            continue
+        parent = by_id.get((parents or {}).get(source.id, "").casefold())
+        for one in (source, parent):
+            if one is not None and one not in found:
+                found.append(one)
     return found
+
+
+def _background(skills: Sequence[str]) -> list[str]:
+    seen: set[str] = set()
+    kept: list[str] = []
+    for skill in skills:
+        name = source_text(skill)[:60]
+        if name and name.casefold() not in seen and len(kept) < MAX_BACKGROUND_SKILLS:
+            seen.add(name.casefold())
+            kept.append(name)
+    return kept
 
 
 def _reason(problems: Sequence[Problem]) -> str:
@@ -497,16 +652,28 @@ def _parse[T: BaseModel](model: type[T], text: str) -> T:
         ) from exc
 
 
-def _generate_request(job: JobDetail, lines: Sequence[Source], answers: Sequence[Source]) -> str:
+def _generate_request(
+    job: JobDetail, view: ResumeView, answers: Sequence[Source], background: Sequence[str]
+) -> str:
     parts = [
-        "The candidate's resume, one line each (contact details removed):",
+        view.intro,
         RESUME_START,
-        *(f"{s.id}: {s.text}" for s in lines),
+        *view.listing,
         RESUME_END,
         "",
         "The candidate's own answers to questions about skills the resume doesn't show:",
         *((f"{s.id}: {s.text}" for s in answers) if answers else ["none"]),
         "",
+    ]
+    if background:
+        parts += [
+            "Background only, not a source: skills the candidate lists on their profile. Use them"
+            " to see what they care about. Never cite them, and never state a skill or tool that"
+            " only this list names: a name on a list supports no claim.",
+            ", ".join(background),
+            "",
+        ]
+    parts += [
         "The posting:",
         format_job(job),
         "",

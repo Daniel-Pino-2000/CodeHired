@@ -1,6 +1,15 @@
 import { describe, expect, test } from 'vitest'
+import type { ReviewedResume } from '@codehired/shared/api'
 import type { TailorSuggestion } from '../services/agent.ts'
-import { letterParagraphs, matchesSources, replacedLine, resumeLines, tailoredResume } from './tailorExport.ts'
+import {
+  contactLines,
+  letterParagraphs,
+  matchesReviewed,
+  matchesSources,
+  resumeLines,
+  structuredResume,
+  tailoredResume
+} from './tailorExport.ts'
 
 const RESUME = [
   'Ada Lovelace',
@@ -14,7 +23,9 @@ const RESUME = [
   '- Ran   the deploys'
 ].join('\r\n')
 
-const suggestion = (id: string, sources: string[], text: string): TailorSuggestion => ({ id, sources, text, why: '' })
+// `replaces` is the first line it cites, as the agent picks it
+const suggestion = (id: string, sources: string[], text: string, replaces = sources[0] ?? ''): TailorSuggestion =>
+  ({ id, sources, replaces, text, why: '' })
 
 describe('resumeLines', () => {
   test('numbers the non-empty lines like the agent, markers out and whitespace collapsed', () => {
@@ -71,13 +82,6 @@ describe('matchesSources', () => {
   })
 })
 
-describe('replacedLine', () => {
-  test('is the first resume line the suggestion cites', () => {
-    expect(replacedLine(suggestion('S1', ['A1', 'L12', 'L5'], 'x'))).toBe('L5')
-    expect(replacedLine(suggestion('S1', ['A1'], 'x'))).toBeNull()
-  })
-})
-
 describe('tailoredResume', () => {
   const lines = resumeLines(RESUME)
 
@@ -97,7 +101,7 @@ describe('tailoredResume', () => {
   test('puts each accepted change in place of its line, keeping the lines it only cites', () => {
     const result = tailoredResume(lines, [
       suggestion('S1', ['L5', 'A1'], '- Built Python REST APIs on AWS'),
-      suggestion('S2', ['L6', 'L4'], '- Led the move to Kubernetes at Initech'),
+      suggestion('S2', ['L6', 'L4'], '- Led the move to Kubernetes at Initech', 'L4'),
       suggestion('S3', ['L5'], '- Ran Kafka consumers')
     ])
     expect(result).toEqual([
@@ -121,4 +125,69 @@ test('letterParagraphs: greeting, paragraphs and closing, empty parts left out',
     closing: 'Sincerely,\nAda'
   }
   expect(letterParagraphs(result)).toEqual(['Dear Hiring Manager,', 'First.', 'Sincerely,\nAda'])
+})
+
+const REVIEWED: ReviewedResume = {
+  uploadedAt: '2026-12-01T09:00:00Z',
+  reviewedAt: '2026-12-02T09:00:00Z',
+  resume: {
+    name: 'Ada Lovelace',
+    headline: 'Backend engineer',
+    summary: [{ id: 'b1', text: 'Builds billing systems' }],
+    experience: [{
+      id: 'r1',
+      title: 'Backend Engineer',
+      company: 'Initech',
+      location: '',
+      start: '2020',
+      end: '2024',
+      bullets: [{ id: 'b2', text: 'Built Python APIs on AWS' }, { id: 'b3', text: 'Ran the deploys' }]
+    }],
+    education: [{ id: 'e1', school: 'State University', degree: 'BSc', start: '', end: '2019', details: [] }],
+    skills: ['Python', 'AWS'],
+    sections: [{ id: 's1', heading: 'Projects', items: [{ id: 'b4', text: 'Open-source CLI' }] }]
+  }
+}
+
+describe('from the structured resume', () => {
+  test('matchesReviewed: the same review, and every replaced line still there', () => {
+    const result = { resume_reviewed_at: REVIEWED.reviewedAt, suggestions: [suggestion('S1', ['b2', 'r1'], 'x')] }
+    expect(matchesReviewed(REVIEWED, result)).toBe(true)
+    expect(matchesReviewed({ ...REVIEWED, reviewedAt: '2026-12-03T09:00:00Z' }, result)).toBe(false)
+    expect(matchesReviewed(REVIEWED, { ...result, suggestions: [suggestion('S1', ['b9'], 'x')] })).toBe(false)
+  })
+
+  test('contactLines: the top lines with an email, a link or a phone number, without the name', () => {
+    const text = 'Ada Lovelace | ada@example.com\nlinkedin.com/in/ada  ·  +1 (555) 123-4567\nBackend Engineer, 2020 - 2024\n- Built APIs'
+    expect(contactLines(text, 'Ada Lovelace')).toEqual(['ada@example.com', 'linkedin.com/in/ada · +1 (555) 123-4567'])
+  })
+
+  test('structuredResume: each part under its heading, changes in place of the lines they replace', () => {
+    const changes = [
+      suggestion('S1', ['b3', 'b2'], 'Built Python REST APIs on AWS', 'b2'),
+      suggestion('S2', ['b4'], 'Open-source Python CLI')
+    ]
+    expect(structuredResume(REVIEWED.resume, ['ada@example.com'], changes)).toEqual([
+      'Ada Lovelace',
+      'Backend engineer',
+      'ada@example.com',
+      '',
+      'Summary',
+      'Builds billing systems',
+      '',
+      'Experience',
+      'Backend Engineer | Initech | 2020 – 2024',
+      '• Built Python REST APIs on AWS',
+      '• Ran the deploys',
+      '',
+      'Education',
+      'BSc | State University | 2019',
+      '',
+      'Skills',
+      'Python, AWS',
+      '',
+      'Projects',
+      '• Open-source Python CLI'
+    ])
+  })
 })

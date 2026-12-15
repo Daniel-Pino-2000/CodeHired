@@ -28,6 +28,13 @@ from typing import Annotated, Any
 from pydantic import BaseModel, BeforeValidator, Field
 
 from codehired_agent.claims import Source, resume_sources
+from codehired_agent.models import (
+    ResumeEducation,
+    ResumeItem,
+    ResumeRole,
+    ResumeSection,
+    StructuredResume,
+)
 from codehired_agent.prompts import RESUME_PARSE_PROMPT_VERSION, resume_parse_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
 from codehired_agent.tailor import ask_json
@@ -143,49 +150,8 @@ PARSE_SCHEMA = JsonSchema(name="resume", schema=ModelResume.model_json_schema())
 
 
 # --- What the endpoint answers with ------------------------------------------------------------
-# The structured resume uses one-word keys, so the API (camelCase) and the agent (snake_case) store
-# and send the same object. An empty string means "not stated".
-
-
-class ResumeItem(BaseModel):
-    # Unique in the resume: tailored lines will cite it
-    id: str
-    text: str
-
-
-class ResumeRole(BaseModel):
-    id: str
-    title: str
-    company: str
-    location: str
-    start: str
-    end: str
-    bullets: list[ResumeItem]
-
-
-class ResumeEducation(BaseModel):
-    id: str
-    school: str
-    degree: str
-    start: str
-    end: str
-    details: list[ResumeItem]
-
-
-class ResumeSection(BaseModel):
-    id: str
-    heading: str
-    items: list[ResumeItem]
-
-
-class StructuredResume(BaseModel):
-    name: str
-    headline: str
-    summary: list[ResumeItem]
-    experience: list[ResumeRole]
-    education: list[ResumeEducation]
-    skills: list[str]
-    sections: list[ResumeSection]
+# The structured resume's models (ResumeItem, ResumeRole... StructuredResume) are in models.py: the
+# API client reads the reviewed one back for tailoring.
 
 
 class DroppedField(BaseModel):

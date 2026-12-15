@@ -66,6 +66,7 @@ from codehired_agent.tools.fit import (
     load_candidate,
     read_resume_file,
 )
+from codehired_agent.tools.technologies import technology_label
 from codehired_agent.trajectory import StopReason, Trajectory, TrajectoryLog
 from codehired_agent.usage import BUDGET_USED_MESSAGE, ChatsUsedUp, DailyUsage
 
@@ -492,6 +493,16 @@ def create_app(
         Nothing is stored."""
         client, job, resume_text, facts = await tailoring_inputs(session, body.job_id)
         user_id = await verified_user_id(client, SIGN_IN_TO_TAILOR_MESSAGE)
+        try:
+            # The structured resume the user reviewed, when they did; the profile's skills as
+            # background the model can't cite
+            reviewed = await client.get_reviewed_resume()
+            profile = await client.get_profile()
+        except NotSignedInError as exc:
+            raise HTTPException(401, SIGN_IN_TO_TAILOR_MESSAGE) from exc
+        except ApiError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        skills = [technology_label(slug) or slug for slug in profile.skills]
         rate_limit(request)
         tokens_left = await tokens_left_or_stop()
         if usage.chats_per_user > 0:
@@ -509,7 +520,15 @@ def create_app(
             budget = min(budget, tokens_left)
         assert model is not None
         try:
-            result = await tailor(model, job, resume_text, facts, token_budget=budget)
+            result = await tailor(
+                model,
+                job,
+                resume_text,
+                facts,
+                reviewed=reviewed,
+                profile_skills=[*skills, *profile.other_skills],
+                token_budget=budget,
+            )
         except ProviderRateLimited as exc:
             raise model_busy(exc) from exc
         except (ProviderError, TailorError) as exc:

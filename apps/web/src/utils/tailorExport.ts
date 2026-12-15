@@ -1,8 +1,10 @@
+import type { ReviewedResume, StructuredResume } from '@codehired/shared/api'
 import type { Tailoring, TailorSource, TailorSuggestion } from '../services/agent.ts'
 
 // What "Tailor my application" (#135) lets the user download: the cover letter, and their resume
-// with the suggested changes they accepted. Built here from the agent's result and the resume's
-// stored text, with no model call.
+// with the suggested changes they accepted. Built here from the agent's result and the resume the
+// result was written from, with no model call: the structured resume the user reviewed, or the
+// file's stored text when they haven't reviewed one.
 
 // The agent's numbering (apps/agent/codehired_agent/claims.py, resume_sources): Python's
 // splitlines(), markers such as <<<RESUME>>> taken out, whitespace collapsed, and the non-empty
@@ -50,24 +52,21 @@ export function matchesSources (lines: ResumeLine[], sources: TailorSource[]) {
     })
 }
 
-const lineNumber = (id: string) => (/^L(\d+)$/.exec(id) ? Number(id.slice(1)) : Infinity)
-
-// The resume line a suggestion takes the place of: the first one it cites. The other lines it
-// cites back it up and stay.
-export function replacedLine (suggestion: TailorSuggestion): string | null {
-  const ids = suggestion.sources.filter((id) => lineNumber(id) !== Infinity)
-  if (ids.length === 0) return null
-  return ids.reduce((first, id) => (lineNumber(id) < lineNumber(first) ? id : first))
+// Each replaced line's id, with the suggestions that take its place (`replaces`, the first line a
+// suggestion cites: the agent picks it), in order
+function replacements (suggestions: TailorSuggestion[]) {
+  const replacing = new Map<string, string[]>()
+  for (const suggestion of suggestions) {
+    const id = suggestion.replaces
+    if (id) replacing.set(id, [...(replacing.get(id) ?? []), suggestion.text])
+  }
+  return replacing
 }
 
 // The resume as paragraphs, each accepted suggestion in place of the line it replaces (two on the
 // same line both go there, in order). Runs of blank lines become one; leading and trailing go.
 export function tailoredResume (lines: ResumeLine[], suggestions: TailorSuggestion[]): string[] {
-  const replacing = new Map<string, string[]>()
-  for (const suggestion of suggestions) {
-    const id = replacedLine(suggestion)
-    if (id) replacing.set(id, [...(replacing.get(id) ?? []), suggestion.text])
-  }
+  const replacing = replacements(suggestions)
   const out: string[] = []
   for (const line of lines) {
     const texts = (line.id && replacing.get(line.id)) || [line.text]
@@ -84,4 +83,73 @@ export function letterParagraphs (result: Pick<Tailoring, 'greeting' | 'cover_le
   return [result.greeting, ...result.cover_letter.map((p) => p.text), result.closing]
     .map((text) => text.trim())
     .filter(Boolean)
+}
+
+// --- From the structured resume the user reviewed ------------------------------------------------
+
+// False when the reviewed resume isn't the one the result was written from (reviewed again since),
+// or a line a suggestion replaces is gone
+export function matchesReviewed (reviewed: ReviewedResume, result: Pick<Tailoring, 'resume_reviewed_at' | 'suggestions'>) {
+  if (reviewed.reviewedAt !== result.resume_reviewed_at) return false
+  const { resume } = reviewed
+  const ids = new Set([
+    ...resume.summary,
+    ...resume.experience.flatMap((role) => role.bullets),
+    ...resume.education.flatMap((entry) => entry.details),
+    ...resume.sections.flatMap((section) => section.items)
+  ].map((item) => item.id))
+  return result.suggestions.every((suggestion) => ids.has(suggestion.replaces))
+}
+
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/
+const LINK = /\bhttps?:\/\/|\bwww\.|\b(?:linkedin|github)\.com\b|\b[\w-]+\.(?:com|io|dev|org|net|me|co|app)\/\S/i
+const PHONE = /\+?\(?\d[\d ().-]{5,}\d/
+const YEARS = /^\s*(?:19|20)\d\d\s*[-–/]\s*(?:19|20)\d\d\s*$/
+const SEPARATORS = /^[\s|·•,;/–—-]+/
+
+function hasPhone (line: string) {
+  const match = PHONE.exec(line)
+  return match !== null && match[0].replace(/\D/g, '').length >= 7 && !YEARS.test(match[0])
+}
+
+// The structured resume keeps no contact details (the agent never reads them): the lines of the
+// file's top that hold an email address, a link or a phone number, with the name taken off the front
+export function contactLines (resumeText: string, name: string): string[] {
+  const top = resumeLines(resumeText).filter((line) => line.id).slice(0, 10)
+  return top
+    .filter((line) => EMAIL.test(line.text) || LINK.test(line.text) || hasPhone(line.text))
+    .map((line) => (name && line.text.toLowerCase().startsWith(name.toLowerCase())
+      ? line.text.slice(name.length).replace(SEPARATORS, '')
+      : line.text))
+    .filter(Boolean)
+}
+
+const joined = (parts: string[], separator: string) => parts.map((part) => part.trim()).filter(Boolean).join(separator)
+const dates = (start: string, end: string) => joined([start, end], ' – ')
+
+// The reviewed resume as paragraphs: name, headline and contact lines, then each part under its
+// heading, each accepted suggestion in place of the line it replaces
+export function structuredResume (resume: StructuredResume, contact: string[], suggestions: TailorSuggestion[]): string[] {
+  const replacing = replacements(suggestions)
+  const lines = (items: { id: string, text: string }[], bullet: string) =>
+    items.flatMap((item) => (replacing.get(item.id) ?? [item.text]).map((text) => `${bullet}${text}`))
+  const blocks: string[][] = [
+    [resume.name, resume.headline, ...contact].filter((text) => text.trim()),
+    resume.summary.length > 0 ? ['Summary', ...lines(resume.summary, '')] : [],
+    resume.experience.length > 0
+      ? ['Experience', ...resume.experience.flatMap((role) => [
+          joined([role.title, role.company, role.location, dates(role.start, role.end)], ' | '),
+          ...lines(role.bullets, '• ')
+        ])]
+      : [],
+    resume.education.length > 0
+      ? ['Education', ...resume.education.flatMap((entry) => [
+          joined([entry.degree, entry.school, dates(entry.start, entry.end)], ' | '),
+          ...lines(entry.details, '• ')
+        ])]
+      : [],
+    resume.skills.length > 0 ? ['Skills', resume.skills.join(', ')] : [],
+    ...resume.sections.map((section) => [section.heading, ...lines(section.items, '• ')])
+  ]
+  return blocks.filter((block) => block.length > 0).flatMap((block, index) => (index > 0 ? ['', ...block] : block))
 }

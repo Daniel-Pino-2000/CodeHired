@@ -113,7 +113,9 @@ export interface GapQuestions {
   fit_cached: boolean
 }
 
-// A line of the user's resume (`L3`) or one of their answers (`A1`)
+// A line of the user's resume or one of their answers (`A1`). From the structured resume they
+// reviewed (#135): a line (`b12`) or the role, education entry or section it is under (`r1`, `e1`,
+// `s1`), their headline (`h1`) or skills (`k1`). Without one, a line of the file (`L3`).
 export interface TailorSource {
   id: string
   kind: 'resume' | 'answer'
@@ -127,8 +129,10 @@ export interface TailorParagraph {
 
 export interface TailorSuggestion {
   id: string
-  // The resume lines it changes, and the answers it uses
+  // The resume lines it changes, and the headers and answers it uses
   sources: string[]
+  // The line it takes the place of (`b12`, or `L3` without a structured resume)
+  replaces: string
   text: string
   why: string
 }
@@ -148,6 +152,9 @@ export interface Tailoring {
   suggestions: TailorSuggestion[]
   removed: TailorRemoved[]
   sources: TailorSource[]
+  // The `reviewedAt` of the structured resume it was written from; null when written from the
+  // file's lines
+  resume_reviewed_at: string | null
   answers_used: number
   model: string
   prompt_version: string

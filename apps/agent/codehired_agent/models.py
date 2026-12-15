@@ -117,6 +117,60 @@ class ResumeFacts(ApiModel):
     facts: list[ResumeFact] = []
 
 
+# The structured resume (#135): what POST /agent/resume/parse reads from the file and the user
+# reviews. One-word keys, so the API (camelCase) and the agent (snake_case) store and send the
+# same object. An empty string means "not stated".
+
+
+class ResumeItem(BaseModel):
+    # Unique in the resume (`b12`): tailored lines cite it
+    id: str
+    text: str
+
+
+class ResumeRole(BaseModel):
+    id: str
+    title: str
+    company: str
+    location: str
+    start: str
+    end: str
+    bullets: list[ResumeItem]
+
+
+class ResumeEducation(BaseModel):
+    id: str
+    school: str
+    degree: str
+    start: str
+    end: str
+    details: list[ResumeItem]
+
+
+class ResumeSection(BaseModel):
+    id: str
+    heading: str
+    items: list[ResumeItem]
+
+
+class StructuredResume(BaseModel):
+    name: str
+    headline: str
+    summary: list[ResumeItem]
+    experience: list[ResumeRole]
+    education: list[ResumeEducation]
+    skills: list[str]
+    sections: list[ResumeSection]
+
+
+class ReviewedResume(ApiModel):
+    """GET /me/resume/structured: the structured resume the user confirmed for their upload."""
+
+    resume: StructuredResume
+    uploaded_at: str
+    reviewed_at: str
+
+
 class Application(ApiModel):
     """An application the signed-in user tracks (GET/POST /me/applications)."""
 

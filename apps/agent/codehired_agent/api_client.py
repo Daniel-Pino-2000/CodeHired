@@ -27,6 +27,7 @@ from codehired_agent.models import (
     ResumeFacts,
     ResumeStatus,
     ResumeText,
+    ReviewedResume,
     Workplace,
 )
 
@@ -207,6 +208,16 @@ class ApiClient:
         if response.status_code == 404:
             return None
         return _parse(ResumeText, _ok(response))
+
+    async def get_reviewed_resume(self) -> ReviewedResume | None:
+        """The structured resume the user reviewed for their current upload (GET
+        /me/resume/structured, #135); None until they review one."""
+        response = await self._get("/me/resume/structured")
+        if response.status_code == 401:
+            raise NotSignedInError("their resume is unavailable")
+        if response.status_code == 404:
+            return None
+        return _parse(ReviewedResume, _ok(response))
 
     async def get_resume_status(self) -> ResumeStatus:
         """Whether a resume file is uploaded and reviewed (GET /me/resume), without its text."""

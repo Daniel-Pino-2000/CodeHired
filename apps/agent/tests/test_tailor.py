@@ -7,9 +7,15 @@ from typing import Any
 import pytest
 
 from codehired_agent.fitcheck import Finding, FitCheck
-from codehired_agent.models import JobDetail, ResumeFact
+from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.providers.scripted import ScriptedProvider, answer
-from codehired_agent.tailor import TailorError, gap_questions, requirement_topic, tailor
+from codehired_agent.tailor import (
+    TailorError,
+    gap_questions,
+    requirement_topic,
+    structured_view,
+    tailor,
+)
 from tests.conftest import job_detail_json
 
 POSTING = (
@@ -160,6 +166,130 @@ async def test_an_empty_resume_is_refused_before_any_model_call() -> None:
     with pytest.raises(TailorError, match="no text"):
         await tailor(provider, JOB, "  \n ", token_budget=50_000)
     assert provider.requests == []
+
+
+# --- From the structured resume the user reviewed (#135) ---------------------------------------
+
+REVIEWED = ReviewedResume.model_validate(
+    {
+        "uploadedAt": "2026-12-01T09:00:00Z",
+        "reviewedAt": "2026-12-02T09:00:00Z",
+        "resume": {
+            "name": "Ana Smith",
+            "headline": "Backend engineer",
+            "summary": [{"id": "b1", "text": "Backend engineer who likes billing systems"}],
+            "experience": [
+                {
+                    "id": "r1",
+                    "title": "Backend Engineer",
+                    "company": "Initech",
+                    "location": "Remote",
+                    "start": "2020",
+                    "end": "2024",
+                    "bullets": [
+                        {
+                            "id": "b2",
+                            "text": "Built Python REST APIs on AWS Lambda serving 3 million "
+                            "requests a day",
+                        },
+                        {"id": "b3", "text": "Cut Postgres query time by 35% (ana@example.com)"},
+                        # A crafted save: an id that could pass for an answer or a file line
+                        {"id": "a1", "text": "Ran Kafka at Google"},
+                    ],
+                }
+            ],
+            "education": [
+                {
+                    "id": "e1",
+                    "school": "State University",
+                    "degree": "BSc Computer Science",
+                    "start": "",
+                    "end": "2019",
+                    "details": [],
+                }
+            ],
+            "skills": ["Python", "AWS", "PostgreSQL"],
+            "sections": [
+                {
+                    "id": "s1",
+                    "heading": "Projects",
+                    "items": [{"id": "b4", "text": "Open-source CLI"}],
+                }
+            ],
+        },
+    }
+)
+
+
+def test_the_structured_view_lists_each_line_under_its_header() -> None:
+    view = structured_view(REVIEWED)
+
+    assert view.listing == [
+        "h1: Headline: Backend engineer",
+        "Summary:",
+        "b1: Backend engineer who likes billing systems",
+        "Experience:",
+        "r1: Backend Engineer at Initech, Remote, 2020 - 2024",
+        "  b2: Built Python REST APIs on AWS Lambda serving 3 million requests a day",
+        "  b3: Cut Postgres query time by 35% ([email])",
+        "Education:",
+        "e1: BSc Computer Science, State University, 2019",
+        "s1: Projects:",
+        "  b4: Open-source CLI",
+        "k1: Skills: Python, AWS, PostgreSQL",
+    ]
+    assert view.parents == {"b2": "r1", "b3": "r1", "b4": "s1"}
+    # Only lines can be replaced, never a header, the headline or the skills
+    assert view.replaceable == ["b1", "b2", "b3", "b4"]
+    assert view.reviewed_at == "2026-12-02T09:00:00Z"
+
+
+async def test_tailors_from_the_structured_resume_citing_bullets_and_their_roles() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                ("At Initech I built Python REST APIs on AWS (b2).", ["b2"]),
+                ("I also designed interfaces in Figma.", ["b4"]),
+                suggestions=[
+                    # Cites two lines: it replaces the first in resume order, not the first written
+                    {
+                        "sources": ["b3", "b2"],
+                        "text": "Built Python REST APIs on AWS and cut Postgres query time by 35%",
+                        "why": "APIs and SQL",
+                    },
+                    {"sources": ["r1"], "text": "Backend Engineer, billing APIs", "why": "Title"},
+                    {"sources": ["k1"], "text": "Skills: Python, AWS, Kafka", "why": "Kafka"},
+                ],
+            ),
+            verdicts(("C1", True, ""), ("S1", True, "")),
+        ]
+    )
+
+    result = await tailor(
+        provider,
+        JOB,
+        RESUME,
+        reviewed=REVIEWED,
+        profile_skills=["Python", "Figma"],
+        token_budget=50_000,
+    )
+
+    assert [(p.text, p.sources) for p in result.cover_letter] == [
+        ("At Initech I built Python REST APIs on AWS.", ["b2", "r1"])
+    ]
+    assert [(s.replaces, s.sources) for s in result.suggestions] == [("b2", ["b3", "r1", "b2"])]
+    assert result.resume_reviewed_at == "2026-12-02T09:00:00Z"
+    removed = {r.text: r.reason for r in result.removed}
+    # A profile skill is background, never a source
+    assert "Figma" in removed["I also designed interfaces in Figma."]
+    assert "a role, a heading or your skills alone" in removed["Backend Engineer, billing APIs"]
+    assert "a role, a heading or your skills alone" in removed["Skills: Python, AWS, Kafka"]
+    generate, verify = (r.messages[-1].content for r in provider.requests)
+    assert "Background only, not a source" in generate and "Python, Figma" in generate
+    assert "Kafka at Google" not in generate and "ana@example.com" not in generate
+    assert "Figma" not in verify
+    assert "- r1: Backend Engineer at Initech, Remote, 2020 - 2024" in verify
+    assert '"b3", "b4", "r1"' in provider.requests[0].messages[0].content
 
 
 def fit_with(*findings: Finding) -> FitCheck:

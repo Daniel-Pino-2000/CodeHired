@@ -87,6 +87,12 @@ def _clean(text: str) -> str:
     return redact(" ".join(_MARKERS.sub(" ", text).split()))
 
 
+def source_text(text: str) -> str:
+    """Text a model may read as a source: one line, redacted, without prompt markers, cut to
+    `MAX_LINE_CHARS`. For the structured resume's lines and headers (tailor.py)."""
+    return _clean(text)[:MAX_LINE_CHARS]
+
+
 def is_yes_answer(answer: str) -> bool:
     text = " ".join(answer.split()).casefold().rstrip(".!")
     return bool(text) and text not in _NO_ANSWERS
@@ -204,7 +210,9 @@ def months(text: str) -> set[str]:
 
 
 # A source id a model writes into its text: "(L5)", "[L3, A1]"
-SOURCE_IDS = re.compile(r"\s*[(\[]\s*[LA]\d{1,3}(?:\s*[,;/]\s*[LA]\d{1,3})*\s*[)\]]")
+# A source id written in the text: "(L3)", "[A1, L4]", "(b12, r1)" from a structured resume
+_ID = r"(?:[LA]\d{1,3}|[brehsk]\d{1,4})"
+SOURCE_IDS = re.compile(rf"\s*[(\[]\s*{_ID}(?:\s*[,;/]\s*{_ID})*\s*[)\]]")
 _POSSESSIVE = re.compile(r"['’]s$")
 
 

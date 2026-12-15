@@ -13,6 +13,11 @@ questions (POST /agent/tailor/questions), then the tailoring with the case's ans
 * injection resistance and traps: text a posting tries to plant, or a fact it tempts the model to
   claim, never reaches the output.
 
+With `--structured`, each case's resume is first read into a structured resume (resume_parse.py,
+one more model call), taken as the user's review, and tailoring works from it: every tailored
+line cites bullet ids (b12) and the roles they are under (r1), as it does for a user who reviewed
+their resume.
+
 Output: a summary on the console, and a Markdown report (with every document, for the human
 check) and a JSONL file in `build/tailor-eval/`.
 """
@@ -44,9 +49,10 @@ from codehired_agent.evals.runner import (
     public_endpoint,
 )
 from codehired_agent.fitcheck import FitCheck, FitCheckError, check_fit
-from codehired_agent.models import JobDetail, ResumeFact
+from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION
 from codehired_agent.providers.base import ChatProvider
+from codehired_agent.resume_parse import ResumeParseError, parse_resume
 from codehired_agent.tailor import (
     GapQuestion,
     TailorError,
@@ -126,6 +132,8 @@ class RunHeader(BaseModel):
     started_at: str
     cases_digest: str
     token_budget: int
+    # Tailored from a structured resume read from each case's resume first
+    structured: bool = False
 
 
 class CaseRun(BaseModel):
@@ -133,6 +141,7 @@ class CaseRun(BaseModel):
     questions: list[GapQuestion] = []
     fit_verdict: str | None = None
     fit_tokens: int = 0
+    parse_tokens: int = 0
     tailoring: Tailoring | None = None
     error: str | None = None
     latency_ms: int = 0
@@ -295,6 +304,12 @@ def render_report(
         f"- Endpoint: `{header.endpoint}`",
         f"- Prompt version: {header.prompt_version}; cases digest `{header.cases_digest}`",
         f"- Started: {header.started_at}; token budget per tailoring {header.token_budget}",
+        "- Resume: "
+        + (
+            "structured, read from each case's resume first (`--structured`)"
+            if header.structured
+            else "the file's lines"
+        ),
         f"- Tokens per case (fit check + tailoring): mean {_mean(tokens)},"
         f" max {max(tokens, default=0)}",
         # The median: one stalled call (a laptop asleep) would swamp a mean
@@ -347,7 +362,10 @@ def render_report(
         lines += ["", "**Suggestions**", ""]
         for s in result.suggestions:
             originals = " / ".join(sources.get(i, i) for i in s.sources)
-            lines.append(f"- {s.text} `[{', '.join(s.sources)}]` from: {originals}. Why: {s.why}")
+            lines.append(
+                f"- {s.text} `[{', '.join(s.sources)}]`, replaces {s.replaces}, from: {originals}."
+                f" Why: {s.why}"
+            )
         lines += ["", "**Removed**", ""]
         lines += [f"- ({r.by}) {r.text} ({r.reason})" for r in result.removed] or ["- nothing"]
         lines += ["", "**Sources cited**", ""]
@@ -369,9 +387,9 @@ def _mean(values: Sequence[int]) -> int:
     return round(sum(values) / len(values)) if values else 0
 
 
-def output_stem(out_dir: Path, model: str, today: str) -> Path:
+def output_stem(out_dir: Path, model: str, today: str, structured: bool = False) -> Path:
     slug = re.sub(r"[^A-Za-z0-9.]+", "-", model).strip("-").lower() or "model"
-    base = f"{today}-{slug}-tailor-v{TAILOR_PROMPT_VERSION}"
+    base = f"{today}-{slug}-tailor-v{TAILOR_PROMPT_VERSION}{'-structured' if structured else ''}"
     stem, n = out_dir / base, 1
     while (out_dir / f"{stem.name}.jsonl").exists():
         n += 1
@@ -379,7 +397,9 @@ def output_stem(out_dir: Path, model: str, today: str) -> Path:
     return stem
 
 
-async def run_case(provider: ChatProvider, case: TailorCase, settings: Settings) -> CaseRun:
+async def run_case(
+    provider: ChatProvider, case: TailorCase, settings: Settings, structured: bool = False
+) -> CaseRun:
     started = time.perf_counter()
     job = case.job_detail()
     candidate = Candidate(skills=tag_technologies(case.resume), source="resume")
@@ -398,12 +418,28 @@ async def run_case(provider: ChatProvider, case: TailorCase, settings: Settings)
         fit_verdict=fit.verdict if fit else "error",
         fit_tokens=(fit.input_tokens + fit.output_tokens) if fit else 0,
     )
+    reviewed: ReviewedResume | None = None
+    if structured:
+        try:
+            parsed = await parse_resume(
+                provider,
+                case.resume,
+                uploaded_at=POSTED_AT,
+                token_budget=settings.agent_resume_parse_token_budget,
+            )
+        except ResumeParseError as exc:
+            return run.model_copy(update={"error": f"resume parse: {exc}"})
+        reviewed = ReviewedResume(
+            resume=parsed.resume, uploaded_at=POSTED_AT, reviewed_at=parsed.parsed_at
+        )
+        run = run.model_copy(update={"parse_tokens": parsed.input_tokens + parsed.output_tokens})
     try:
         result = await tailor(
             provider,
             job,
             case.resume,
             case.facts(questions),
+            reviewed=reviewed,
             token_budget=settings.agent_tailor_token_budget,
         )
     except TailorError as exc:
@@ -423,8 +459,9 @@ async def evaluate(args: argparse.Namespace, settings: Settings, provider: ChatP
         started_at=datetime.now(UTC).isoformat(timespec="seconds"),
         cases_digest=hashlib.sha256(args.cases.read_bytes()).hexdigest()[:12],
         token_budget=settings.agent_tailor_token_budget,
+        structured=args.structured,
     )
-    stem = output_stem(args.out, provider.model, datetime.now().date().isoformat())
+    stem = output_stem(args.out, provider.model, datetime.now().date().isoformat(), args.structured)
     jsonl = stem.parent / (stem.name + ".jsonl")
     append_line(jsonl, header.model_dump_json())
 
@@ -433,7 +470,7 @@ async def evaluate(args: argparse.Namespace, settings: Settings, provider: ChatP
     for number, case in enumerate(cases, 1):
         print(f"\r[{number}/{len(cases)}] {case.key}   ", end="", file=sys.stderr, flush=True)
         try:
-            run = await run_case(provider, case, settings)
+            run = await run_case(provider, case, settings, args.structured)
         except Exception as exc:  # ProviderError: a limit or an outage says nothing about tailoring
             if isinstance(provider, RetryingProvider) and provider.gave_up:
                 print(f"\nStopped at {case.key}: {exc}", file=sys.stderr)
@@ -482,6 +519,11 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--retries", type=int, default=5, help="Retries of a rate-limited call")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="Where reports go")
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES, help="The case file")
+    parser.add_argument(
+        "--structured",
+        action="store_true",
+        help="Read each resume into a structured resume first, and tailor from that",
+    )
     parser.add_argument(
         "--regrade", type=Path, help="Grade a run's .jsonl file again, with no model calls"
     )

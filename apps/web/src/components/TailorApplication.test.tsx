@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import type { User } from '@codehired/shared/api'
+import type { ReviewedResume, User } from '@codehired/shared/api'
 import type { GapQuestions, Tailoring } from '../services/agent.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { buildDocument, saveFile } from '../utils/documents.ts'
@@ -47,17 +47,51 @@ const RESULT: Tailoring = {
   greeting: 'Dear Hiring Manager,',
   cover_letter: [{ text: 'At Initech I built Python APIs on AWS.', sources: ['L2', 'A1'] }],
   closing: 'Sincerely,',
-  suggestions: [{ id: 'S1', sources: ['L3'], text: 'Built Python REST APIs on AWS', why: 'The posting asks for APIs.' }],
+  suggestions: [{ id: 'S1', sources: ['L3'], replaces: 'L3', text: 'Built Python REST APIs on AWS', why: 'The posting asks for APIs.' }],
   removed: [{ part: 'cover_letter', text: 'I led a team of 12.', reason: "Not in your resume or answers: the number '12'.", by: 'code' }],
   sources: [
     { id: 'L2', kind: 'resume', text: 'Backend Engineer, Initech, 2020 - 2024' },
     { id: 'L3', kind: 'resume', text: '- Built Python APIs on AWS' },
     { id: 'A1', kind: 'answer', text: 'Kafka: Ran consumers at Initech' }
   ],
+  resume_reviewed_at: null,
   answers_used: 1,
   model: 'scripted',
   prompt_version: '1',
   generated_at: '2026-12-09T00:00:00+00:00'
+}
+
+const REVIEWED: ReviewedResume = {
+  uploadedAt: 'x',
+  reviewedAt: '2026-12-08T00:00:00Z',
+  resume: {
+    name: 'Ada Lovelace',
+    headline: '',
+    summary: [],
+    experience: [{
+      id: 'r1',
+      title: 'Backend Engineer',
+      company: 'Initech',
+      location: '',
+      start: '2020',
+      end: '2024',
+      bullets: [{ id: 'b1', text: 'Built Python APIs on AWS' }, { id: 'b2', text: 'Ran the deploys' }]
+    }],
+    education: [],
+    skills: [],
+    sections: []
+  }
+}
+
+const STRUCTURED_RESULT: Tailoring = {
+  ...RESULT,
+  cover_letter: [{ text: 'At Initech I built Python APIs on AWS.', sources: ['b1', 'r1'] }],
+  suggestions: [{ id: 'S1', sources: ['b1', 'r1'], replaces: 'b1', text: 'Built Python REST APIs on AWS', why: 'The posting asks for APIs.' }],
+  sources: [
+    { id: 'r1', kind: 'resume', text: 'Backend Engineer at Initech, 2020 - 2024' },
+    { id: 'b1', kind: 'resume', text: 'Built Python APIs on AWS' }
+  ],
+  resume_reviewed_at: REVIEWED.reviewedAt
 }
 
 const RESUME_TEXT = 'Ada Lovelace\n\nBackend Engineer, Initech, 2020 - 2024\n- Built Python APIs on AWS\n- Ran the deploys'
@@ -127,10 +161,11 @@ describe('TailorApplication', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
-  async function showResult (resumeText: string | null = RESUME_TEXT) {
+  async function showResult (resumeText: string | null = RESUME_TEXT, result: Tailoring = RESULT, reviewed: ReviewedResume | null = null) {
     const fetch = vi.fn(async (url: string) => {
       if (url.endsWith('/agent/tailor/questions')) return json({ ...QUESTIONS, questions: [] })
-      if (url.endsWith('/agent/tailor')) return json(RESULT)
+      if (url.endsWith('/agent/tailor')) return json(result)
+      if (url.endsWith('/me/resume/structured')) return reviewed ? json(reviewed) : json({ error: 'Not reviewed' }, 404)
       if (url.endsWith('/me/resume/text')) {
         return resumeText === null
           ? json({ error: 'No resume file' }, 404)
@@ -170,6 +205,42 @@ describe('TailorApplication', () => {
       paragraphs: ['Ada Lovelace', '', 'Backend Engineer, Initech, 2020 - 2024', 'Built Python REST APIs on AWS', '- Ran the deploys']
     })
     expect(saveFile).toHaveBeenCalledWith(expect.any(Blob), 'resume-tailored.pdf')
+  })
+
+  test('from the file\'s lines, suggests reviewing the resume', async () => {
+    await showResult()
+    expect(screen.getByRole('link', { name: 'Review how CodeHired reads your resume' })).toHaveAttribute('href', '/profile/resume')
+  })
+
+  test('from the reviewed resume, names roles and bullets and downloads it with the changes in place', async () => {
+    const fetch = await showResult(`Ada Lovelace\nada@example.com\n${RESUME_TEXT}`, STRUCTURED_RESULT, REVIEWED)
+    expect(screen.queryByRole('link', { name: 'Review how CodeHired reads your resume' })).not.toBeInTheDocument()
+    expect(screen.getByText('Replaces: Built Python APIs on AWS')).toBeInTheDocument()
+    expect(screen.getAllByText('Role').length).toBeGreaterThan(0)
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Use this change' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Download my resume with 1 change as DOCX' }))
+
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([expect.stringMatching(/\/me\/resume\/structured$/)]))
+    expect(buildDocument).toHaveBeenCalledWith('docx', {
+      title: 'Resume',
+      paragraphs: [
+        'Ada Lovelace',
+        'ada@example.com',
+        '',
+        'Experience',
+        'Backend Engineer | Initech | 2020 – 2024',
+        '• Built Python REST APIs on AWS',
+        '• Ran the deploys'
+      ]
+    })
+  })
+
+  test("won't download from a resume reviewed again since the result was written", async () => {
+    await showResult(RESUME_TEXT, STRUCTURED_RESULT, { ...REVIEWED, reviewedAt: '2026-12-10T00:00:00Z' })
+    await userEvent.click(screen.getByRole('button', { name: 'Download my resume with 0 changes as PDF' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your resume changed since this was written.')
+    expect(buildDocument).not.toHaveBeenCalled()
   })
 
   test('with no change ticked, the resume downloads as it is', async () => {
