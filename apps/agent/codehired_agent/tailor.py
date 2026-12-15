@@ -196,7 +196,8 @@ class ResumeView:
     sources: list[Source] = field(default_factory=lambda: [])
     listing: list[str] = field(default_factory=lambda: [])
     # A line under a role, an education entry or a section: that header's id. Citing the line
-    # cites its header too, so "At Acme I..." is checked against the role it was under
+    # cites its header too, so "At Acme I..." is checked against the role it was under; citing the
+    # header cites its lines, since "r1" stands for the work in that role (`_cited`)
     parents: dict[str, str] = field(default_factory=lambda: {})
     # The ids a suggestion can take the place of, in resume order: the structured resume's lines
     # (never a header or the skills), or every line of the file
@@ -417,7 +418,7 @@ async def tailor(
     # (paragraph index, sentence, sources) and (suggestion, sources), after the code checks
     sentences: list[tuple[int, str, list[Source]]] = []
     for index, paragraph in enumerate(generated.cover_letter[:MAX_PARAGRAPHS]):
-        cited = _cited(paragraph.sources, by_id, view.parents)
+        _, cited = _cited(paragraph.sources, by_id, view.parents)
         # Source ids belong in `sources`, not in the letter's text
         text = SOURCE_IDS.sub("", paragraph.text[: MAX_ITEM_CHARS * 4])
         for sentence in split_sentences(text):
@@ -433,10 +434,11 @@ async def tailor(
     suggestions: list[tuple[ModelSuggestion, str, list[Source]]] = []
     for suggestion in generated.suggestions[:MAX_SUGGESTIONS]:
         text = " ".join(SOURCE_IDS.sub("", suggestion.text).split())[:MAX_ITEM_CHARS]
-        cited = _cited(suggestion.sources, by_id, view.parents)
+        direct, cited = _cited(suggestion.sources, by_id, view.parents)
         if not text:
             continue
-        lines = sorted((s.id for s in cited if s.id in order), key=order.__getitem__)
+        # The line it replaces is one it names: a role's lines back it up, never become its target
+        lines = sorted((s.id for s in direct if s.id in order), key=order.__getitem__)
         if not lines:
             removed.append(
                 Removed(
@@ -561,18 +563,25 @@ async def tailor(
 
 def _cited(
     ids: Sequence[str], by_id: dict[str, Source], parents: dict[str, str] | None = None
-) -> list[Source]:
-    """The sources the ids name, each line followed by the role, entry or section it is under."""
+) -> tuple[list[Source], list[Source]]:
+    """The sources the ids name, and those with what each stands for: a line brings the role,
+    entry or section it is under, and a header the lines under it. A model that cites "r1" for
+    "I built Go services there" means the role's work, so the checks read that work, not only
+    the role's title and dates."""
+    parents = parents or {}
+    direct: list[Source] = []
     found: list[Source] = []
     for raw in ids:
         source = by_id.get(raw.strip().casefold())
-        if source is None:
+        if source is None or source in direct:
             continue
-        parent = by_id.get((parents or {}).get(source.id, "").casefold())
-        for one in (source, parent):
+        direct.append(source)
+        related = [parents.get(source.id, "")]
+        related += [line for line, header in parents.items() if header == source.id]
+        for one in [source, *(by_id.get(i.casefold()) for i in related if i)]:
             if one is not None and one not in found:
                 found.append(one)
-    return found
+    return direct, found
 
 
 def _background(skills: Sequence[str]) -> list[str]:

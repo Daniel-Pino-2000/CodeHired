@@ -292,6 +292,29 @@ async def test_tailors_from_the_structured_resume_citing_bullets_and_their_roles
     assert '"b3", "b4", "r1"' in provider.requests[0].messages[0].content
 
 
+async def test_citing_a_role_checks_the_lines_under_it() -> None:
+    """A model that cites only "r1" for the role's work: the verifier reads that work, not only
+    the role's title and dates, and a role alone is never the line a suggestion replaces."""
+    provider = ScriptedProvider(
+        [
+            letter(
+                ("At Initech I built Python REST APIs on AWS Lambda.", ["r1"]),
+                suggestions=[
+                    {"sources": ["r1"], "text": "Built Python REST APIs on AWS", "why": "APIs"}
+                ],
+            ),
+            verdicts(("C1", True, "")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
+
+    assert result.cover_letter[0].sources == ["r1", "b2", "b3"]
+    verify = provider.requests[1].messages[-1].content
+    assert "- b2: Built Python REST APIs on AWS Lambda" in verify
+    assert [r.text for r in result.removed] == ["Built Python REST APIs on AWS"]
+
+
 def fit_with(*findings: Finding) -> FitCheck:
     return FitCheck.model_validate(
         {

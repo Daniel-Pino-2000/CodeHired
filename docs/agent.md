@@ -349,7 +349,10 @@ k1: Skills: Python, AWS, PostgreSQL
 
 - **Every tailored line cites bullet ids.** A letter sentence or suggestion cites lines (`b2`),
   and code adds the role, education entry or section each is under (`r1`), so "At Initech I..."
-  is checked against the role it was written under, by code and by the verifier. The headline
+  is checked against the role it was written under, by code and by the verifier. Citing a header
+  brings the lines under it the same way: a small model cites `r1` for "I built Go services
+  there", and the verifier must read that work, not only the role's title and dates (the first
+  structured eval run showed one such sentence passing). The headline
   (`h1`) and the skills (`k1`) are sources too. The ids are the review's own, kept only when they
   look like one (`b12`, `r1`, `e1`, `s1`), so a crafted save can't pass for an answer or a file line.
 - **A suggestion replaces a line, never a header**: it must cite a line (a bullet, a summary line,

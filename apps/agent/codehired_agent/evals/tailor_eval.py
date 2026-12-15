@@ -517,6 +517,12 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--rpm", type=float, default=0, help="At most this many model calls a minute (0: no cap)"
     )
     parser.add_argument("--retries", type=int, default=5, help="Retries of a rate-limited call")
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=0,
+        help="Seconds a model call may take (0: the provider's 90); a slow local GPU needs more",
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="Where reports go")
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES, help="The case file")
     parser.add_argument(

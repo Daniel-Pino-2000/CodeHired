@@ -230,6 +230,12 @@ def build_provider(args: argparse.Namespace, settings: Settings) -> ChatProvider
     # The configured key goes only to the configured endpoint, never to one named on the command
     # line (a local Ollama needs none)
     key = settings.agent_api_key if base_url == settings.agent_base_url else ""
+    # A slow local GPU can need more than the default per call (`--timeout`, tailor-eval)
+    seconds: float | None = getattr(args, "timeout", None)
+    if seconds:
+        return OpenAICompatProvider(
+            base_url, model, key, timeout=httpx.Timeout(seconds, connect=10.0)
+        )
     return OpenAICompatProvider(base_url, model, key)
 
 
