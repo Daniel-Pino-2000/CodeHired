@@ -112,7 +112,8 @@ async def test_write_tool_is_served_only_where_a_user_can_confirm(
     async with Client(build_server(ApiClient(API_URL), pending=store)) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
 
-    assert without_store == {"search_jobs", "get_job", "score_fit", "list_applications"}
+    read_tools = {"search_jobs", "get_job", "score_fit", "list_applications", "get_my_profile"}
+    assert without_store == read_tools
     assert set(tools) == without_store | {"save_application"}
     # No tool confirms, and none takes a pending action's id
     for tool in tools.values():

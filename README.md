@@ -79,7 +79,7 @@ Jobs by source on the live site, 2026-12-09 (9,333 in all). Terms, attribution a
 User ──► FastAPI /agent/chat ──► agent loop (Python) ──► LLM with tool calling
                                      │ MCP client
                                      ▼
-                  MCP server (Python): search_jobs · get_job · score_fit
+                  MCP server (Python): search_jobs · get_job · score_fit · get_my_profile
                                        list_applications · save_application (confirm first)
                                      │ HTTP
                                      ▼
@@ -127,7 +127,7 @@ The reply's `pending_actions` held `Save "Frontend Engineer (React)" at Lumen La
 <details>
 <summary><strong>Transcript: the MCP server, called over the protocol</strong> (<code>search_jobs</code>, <code>score_fit</code>)</summary>
 
-The same demo data and profile, with the MCP server started the way a client starts it (`uv run --project apps/agent codehired-mcp`) and called by a small MCP client script, so no model is involved. The server lists four tools (`search_jobs`, `get_job`, `score_fit`, `list_applications`); `save_application` is only offered by the chat endpoint, which holds the confirmation step.
+The same demo data and profile, with the MCP server started the way a client starts it (`uv run --project apps/agent codehired-mcp`) and called by a small MCP client script, so no model is involved. The server listed four tools (`search_jobs`, `get_job`, `score_fit`, `list_applications`; `get_my_profile` came later, #172); `save_application` is only offered by the chat endpoint, which holds the confirmation step.
 
 ```text
 search_jobs(technology=["typescript"], workplace="remote", limit=3)

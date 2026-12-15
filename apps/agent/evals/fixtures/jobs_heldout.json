@@ -11,8 +11,10 @@
       "typescript",
       "sql"
     ],
-    "desiredLevel": "mid",
-    "desiredWorkplace": "remote"
+    "desiredLevels": ["mid"],
+    "desiredWorkplaces": ["remote"],
+    "location": "Austin, TX",
+    "yearsOfExperience": 3
   },
   "applications": [
     {
