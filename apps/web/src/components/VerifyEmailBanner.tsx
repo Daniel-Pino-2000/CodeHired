@@ -40,10 +40,10 @@ export function VerifyEmailBanner () {
     <section className={styles.banner} aria-label='Email verification'>
       <div className={`container ${styles.inner}`}>
         <p className={styles.text}>
-          {what} Check your inbox for the link we sent to <strong>{user.email}</strong>.
+          {what} Check your inbox, and your spam folder, for the link we sent to <strong>{user.email}</strong>.
         </p>
         {status === 'sent'
-          ? <p className={styles.status} role='status'>Sent. Check your inbox.</p>
+          ? <p className={styles.status} role='status'>Sent. Check your inbox and your spam folder.</p>
           : (
             <button
               type='button'

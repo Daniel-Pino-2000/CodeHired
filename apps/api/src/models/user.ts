@@ -2,6 +2,7 @@ import type { Row } from '@libsql/client'
 import { db } from '../db/database.js'
 import type { User, UserRole } from '../types.js'
 import { toIsoSeconds } from '../utils/dates.js'
+import { emailKey } from '../utils/email-domain.js'
 
 const USER_COLUMNS = 'id, email, name, role, created_at, email_verified_at, verify_by'
 
@@ -51,16 +52,20 @@ function toUser (row: Row, now = new Date()): User {
 }
 
 export class UserModel {
-  // Null when the email is taken. `email` must already be normalized (trimmed, lowercase).
-  // `verifyBy` gives the new account a grace period (when no verification email can be sent).
+  // Null when the email is taken, or another address of the same Gmail inbox is (`emailKey`).
+  // `email` must already be normalized (trimmed, lowercase). `verifyBy` gives the new account a
+  // grace period (when no verification email can be sent). One statement, so two sign-ups at once
+  // can't both get the same inbox.
   static async create ({ email, name, passwordHash, verifyBy = null }: { email: string, name: string, passwordHash: string, verifyBy?: string | null }): Promise<User | null> {
+    const key = emailKey(email)
     const { rows } = await db.execute({
       sql: `
-        INSERT INTO users (email, name, password_hash, verify_by) VALUES (?, ?, ?, ?)
+        INSERT INTO users (email, email_key, name, password_hash, verify_by)
+        SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE email_key = ?)
         ON CONFLICT (email) DO NOTHING
         RETURNING ${USER_COLUMNS}
       `,
-      args: [email, name, passwordHash, verifyBy]
+      args: [email, key, name, passwordHash, verifyBy, key]
     })
     return rows.length > 0 ? toUser(rows[0]) : null
   }

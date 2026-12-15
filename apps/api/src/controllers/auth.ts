@@ -7,6 +7,7 @@ import { UserModel, VERIFY_GRACE_DAYS } from '../models/user.js'
 import { loginSchema, registerSchema, verifyEmailSchema } from '../schemas/auth.js'
 import type { ApiErrorBody, User } from '../types.js'
 import { toIsoSeconds } from '../utils/dates.js'
+import { isGmail } from '../utils/email-domain.js'
 import { hashPassword, verifyNothing, verifyPassword } from '../utils/password.js'
 import { readSessionCookie, sessionCookieOptions, signSession } from '../utils/session.js'
 import { sendVerificationEmail, type VerificationMail } from '../verification/send.js'
@@ -49,7 +50,11 @@ export function createAuthController (verification: VerificationMail | null) {
       const verifyBy = verification ? null : toIsoSeconds(new Date(Date.now() + VERIFY_GRACE_DAYS * 24 * 60 * 60 * 1000))
       const user = await UserModel.create({ email, name, passwordHash: await hashPassword(password), verifyBy })
       if (!user) {
-        return res.status(409).json({ error: 'An account with this email already exists' })
+        // Another address of the same Gmail inbox counts as taken too: say why
+        const error = isGmail(email)
+          ? 'An account already uses this Gmail inbox. Gmail ignores dots and anything after + in an address, so those count as the same email.'
+          : 'An account with this email already exists'
+        return res.status(409).json({ error })
       }
 
       // Signed in either way, so the first visit isn't held up. A link that couldn't go out (the
