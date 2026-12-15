@@ -96,6 +96,7 @@ async def test_example_request_searches_then_scores_each_job_then_answers(
         "get_job",
         "score_fit",
         "list_applications",
+        "get_my_profile",
         "save_application",
     }
     scores = [json.loads(text) for text in last_tool_results(last.messages)]

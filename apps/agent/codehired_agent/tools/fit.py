@@ -85,9 +85,22 @@ async def score_fit(client: ApiClient, job_id: str, resume_path: str = "") -> Fi
 
 
 async def load_candidate(client: ApiClient, resume_path: str) -> Candidate:
-    profile: Profile | None = None
-    if client.has_session:
-        profile = await client.get_profile()
+    profile = await client.get_profile() if client.has_session else None
+    candidate = await candidate_from(client, profile, resume_path)
+    if candidate is None:
+        raise CandidateError(
+            "No resume to score against: the user has no skills saved in their CodeHired profile, "
+            "no resume uploaded to it, and no resume file is configured (AGENT_RESUME_PATH). Ask "
+            "them to add skills to their profile or upload their resume there."
+        )
+    return candidate
+
+
+async def candidate_from(
+    client: ApiClient, profile: Profile | None, resume_path: str
+) -> Candidate | None:
+    """The candidate from a profile already read (None when signed out): its skills, or else the
+    resume's. None when there are no skills to be had."""
     if profile is not None and profile.skills:
         return Candidate(
             skills=profile.skills,
@@ -97,7 +110,7 @@ async def load_candidate(client: ApiClient, resume_path: str) -> Candidate:
             location=profile.location,
             years_of_experience=profile.years_of_experience,
         )
-    resume_text = await client.get_resume_text() if client.has_session else None
+    resume_text = await client.get_resume_text() if profile is not None else None
     if not resume_text and resume_path:
         resume_text = read_resume_file(resume_path)
     if resume_text:
@@ -110,11 +123,7 @@ async def load_candidate(client: ApiClient, resume_path: str) -> Candidate:
             location=profile.location if profile else None,
             years_of_experience=profile.years_of_experience if profile else None,
         )
-    raise CandidateError(
-        "No resume to score against: the user has no skills saved in their CodeHired profile, "
-        "no resume uploaded to it, and no resume file is configured (AGENT_RESUME_PATH). Ask them "
-        "to add skills to their profile or upload their resume there."
-    )
+    return None
 
 
 def read_resume_file(path: str) -> str:

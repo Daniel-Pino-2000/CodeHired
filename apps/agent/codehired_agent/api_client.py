@@ -25,6 +25,7 @@ from codehired_agent.models import (
     Profile,
     ResumeFact,
     ResumeFacts,
+    ResumeStatus,
     ResumeText,
     Workplace,
 )
@@ -196,6 +197,13 @@ class ApiClient:
         if response.status_code == 404:
             return None
         return _parse(ResumeText, _ok(response))
+
+    async def get_resume_status(self) -> ResumeStatus:
+        """Whether a resume file is uploaded and reviewed (GET /me/resume), without its text."""
+        response = await self._get("/me/resume")
+        if response.status_code == 401:
+            raise NotSignedInError("their resume is unavailable")
+        return _parse(ResumeStatus, _ok(response))
 
     async def get_resume_facts(self) -> list[ResumeFact]:
         """The user's answers to the gap questions (GET /me/resume/facts, #135)."""

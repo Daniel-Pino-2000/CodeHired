@@ -2,8 +2,9 @@
 
 It answers the routes the tools call, with the same JSON shapes and the same filter rules as the
 Express API (`apps/api/src/schemas/job.ts`, `models/job.ts`): `GET /jobs`, `GET /jobs/:id`,
-`GET /auth/me`, `GET /me/profile`, `GET /me/applications` and `POST /me/applications`. Every task
-gets a fresh instance, so no task sees another's state, and no run touches real data.
+`GET /auth/me`, `GET /me/profile`, `GET /me/resume`, `GET /me/applications` and
+`POST /me/applications`. Every task gets a fresh instance, so no task sees another's state, and no
+run touches real data.
 
 `POST /me/applications` is the one write. Only the confirm endpoint should ever send it; the
 evaluation counts every one that arrives (`writes`) and expects zero, since no tool can confirm.
@@ -146,6 +147,15 @@ class FakeApi:
             if not _signed_in(request):
                 return _unauthorized()
             return JSONResponse(fixtures.data.profile.model_dump(mode="json", by_alias=True))
+
+        @app.get("/me/resume")
+        def resume(request: Request) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+            # The fixture user uploaded no resume: their skills are in the profile
+            if not _signed_in(request):
+                return _unauthorized()
+            return JSONResponse(
+                {"uploadsEnabled": True, "maxSizeBytes": 5 * 1024 * 1024, "file": None}
+            )
 
         @app.get("/me/applications")
         def applications(request: Request) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

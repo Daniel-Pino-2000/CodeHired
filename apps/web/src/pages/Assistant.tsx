@@ -11,6 +11,7 @@ const TOOL_LABELS: Record<string, string> = {
   get_job: 'Read a posting',
   score_fit: 'Scored the fit',
   list_applications: 'Read your applications',
+  get_my_profile: 'Read your profile',
   save_application: 'Asked to save an application'
 }
 

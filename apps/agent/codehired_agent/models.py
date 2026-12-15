@@ -85,6 +85,22 @@ class ResumeText(ApiModel):
     uploaded_at: str = ""
 
 
+class ResumeFile(ApiModel):
+    """The uploaded resume file's details, without its text."""
+
+    uploaded_at: str = ""
+    # False when no text could be read from it (a scanned PDF)
+    has_text: bool = True
+    # When the user last confirmed how it reads as a structured resume (#135); null until then
+    reviewed_at: str | None = None
+
+
+class ResumeStatus(ApiModel):
+    """GET /me/resume: whether a resume file is uploaded."""
+
+    file: ResumeFile | None = None
+
+
 class ResumeFact(ApiModel):
     """An answer to one of the agent's gap questions (#135): a fact the user added to their
     resume (GET /me/resume/facts)."""

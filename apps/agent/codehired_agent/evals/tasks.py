@@ -1,4 +1,4 @@
-"""The 30 tasks, read from `docs/agent_eval.md`, where people read and review them.
+"""The 32 tasks, read from `docs/agent_eval.md`, where people read and review them.
 
 One `###` heading per task, then bullet lines:
 

@@ -73,10 +73,16 @@ class FixtureApplication(_FixtureModel):
     follow_up_in_days: int | None
 
 
+class FixtureProfile(Profile):
+    # The API's Profile ignores unknown fields; here a misspelt or renamed field (#109 renamed
+    # desiredLevel to desiredLevels) must fail instead of leaving the user with no preferences
+    model_config = ConfigDict(extra="forbid")
+
+
 class FixtureFile(_FixtureModel):
     # Documents the file; not data
     comment: str = Field("", alias="_comment")
-    profile: Profile
+    profile: FixtureProfile
     applications: list[FixtureApplication]
     jobs: list[FixtureJob]
 

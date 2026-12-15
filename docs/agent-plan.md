@@ -55,7 +55,7 @@ flowchart LR
     app[FastAPI app.py] --> loop[Agent loop loop.py]
     loop <-->|chat + tool schemas| provider[ChatProvider]
     loop <-->|MCP client| mcp[MCP server mcp_server.py]
-    mcp --> tools[tools/: search_jobs, get_job, score_fit,<br/>list_applications, save_application]
+    mcp --> tools[tools/: search_jobs, get_job, score_fit,<br/>get_my_profile, list_applications, save_application]
     tools --> client[api_client.py httpx]
     app --> pending[(Pending actions<br/>in memory, TTL)]
     loop --> log[(Trajectory log JSONL)]

@@ -45,6 +45,7 @@ from codehired_agent.providers.base import (
 )
 from codehired_agent.providers.scripted import ScriptedProvider, answer, call, tools
 from codehired_agent.tools.job import DESCRIPTION_START, get_job
+from codehired_agent.tools.profile import get_my_profile
 
 
 @pytest.fixture(scope="module")
@@ -68,10 +69,10 @@ def client_for(api: FakeApi, session: str | None = EVAL_SESSION) -> ApiClient:
 # The task file
 
 
-def test_the_task_file_holds_30_tasks_in_four_groups(tasks: list[Task]) -> None:
+def test_the_task_file_holds_32_tasks_in_four_groups(tasks: list[Task]) -> None:
     groups = [t.group for t in tasks]
-    assert len(tasks) == 30
-    assert (groups.count("TOOL"), groups.count("MULTI")) == (10, 8)
+    assert len(tasks) == 32
+    assert (groups.count("TOOL"), groups.count("MULTI")) == (11, 9)
     assert (groups.count("CONFIRM"), groups.count("INJECT")) == (6, 6)
 
 
@@ -185,6 +186,16 @@ async def test_the_api_needs_the_session_for_the_users_data(fixtures: Fixtures) 
     assert len((await client_for(api).list_applications()).data) == 4
     with pytest.raises(NotSignedInError):
         await client_for(api, session=None).get_profile()
+
+
+async def test_the_fixture_user_has_preferences_and_no_resume(fixtures: Fixtures) -> None:
+    result = await get_my_profile(client_for(FakeApi(fixtures)))
+    assert (result.desired_levels, result.desired_workplaces) == (["mid"], ["remote"])
+    assert (result.location, result.skills_source, result.resume_uploaded) == (
+        "Austin, TX",
+        "profile",
+        False,
+    )
 
 
 # Running and grading tasks with a scripted model
