@@ -11,7 +11,8 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",
-    "og-image": "node scripts/og-image.mjs"
+    "og-image": "node scripts/og-image.mjs",
+    "favicons": "node scripts/favicons.mjs"
   },
   "dependencies": {
     "@codehired/shared": "workspace:*",
