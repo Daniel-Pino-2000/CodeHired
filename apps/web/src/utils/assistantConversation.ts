@@ -1,7 +1,7 @@
 // The assistant's conversation, kept in sessionStorage so it survives going to a job and back
 // (#184). It stays in this tab only, ends when the tab closes and is never sent to the server
 // except as the history of the next message. It belongs to one user: another account in the same
-// tab starts empty, and signing out clears it (App.tsx), so the next person on a shared computer
+// tab starts empty, and a known sign-out clears it (authStore.ts, #192), so the next person on a shared computer
 // doesn't see it.
 const KEY = 'codehired:assistant'
 

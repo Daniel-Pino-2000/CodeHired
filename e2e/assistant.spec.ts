@@ -81,6 +81,26 @@ test('signed in, the conversation survives a visit to a job, and logging out cle
   expect(await page.evaluate(() => sessionStorage.getItem('codehired:assistant'))).toBeNull()
 })
 
+// #192: a page load whose GET /auth/me fails (or is cut off by a quick Back) used to delete it
+test('the conversation survives a page load whose GET /auth/me fails', async ({ page }) => {
+  await answerChats(page)
+  await registerUser(page)
+  await nav(page).getByRole('link', { name: 'Assistant' }).click()
+  await page.getByLabel('Message to the assistant').fill('Any remote backend jobs?')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.getByText(ANSWER)).toBeVisible()
+
+  await page.route('**/auth/me', (route) => route.abort())
+  await page.goto('/search')
+  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('codehired:assistant'))).not.toBeNull()
+
+  await page.unroute('**/auth/me')
+  await page.goto('/assistant')
+  await expect(page.getByText('Any remote backend jobs?')).toBeVisible()
+  await expect(page.getByText(ANSWER)).toBeVisible()
+})
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 740 } })
 
