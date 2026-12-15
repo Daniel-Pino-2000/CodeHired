@@ -136,6 +136,20 @@ describe('AssistantPage', () => {
     }))
   })
 
+  test("answers show their Markdown as formatting; the user's words stay as typed", async () => {
+    const answer = '**Fit:** 0 / 100 – not a good match.\n\n**Why:**\n- **Level mismatch:** senior role.\n- **Technologies:** Go.'
+    vi.stubGlobal('fetch', vi.fn(async () => json({ ...REPLY, answer })))
+    renderPage()
+
+    await ask('is **this** a fit?')
+
+    expect((await screen.findByText('Fit:')).tagName).toBe('STRONG')
+    expect(screen.getByText('Technologies:').closest('li')).toBeInTheDocument()
+    expect(screen.getByText('is **this** a fit?', { selector: 'p' })).toBeInTheDocument()
+    // The saved conversation keeps the text the model wrote
+    expect(sessionStorage.getItem('codehired:assistant')).toContain(JSON.stringify(answer).slice(1, -1))
+  })
+
   test('a proposed save waits for Confirm, then refreshes the applications', async () => {
     const load = vi.fn(async () => {})
     useApplicationsStore.setState({ load })

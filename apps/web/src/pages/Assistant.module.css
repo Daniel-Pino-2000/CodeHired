@@ -92,7 +92,7 @@
   font-style: italic;
 }
 
-/* Answers come as plain text: keep the model's line breaks and lists */
+/* The user's messages are plain text: keep their line breaks */
 .text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

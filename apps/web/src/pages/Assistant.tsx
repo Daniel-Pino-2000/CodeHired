@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
+import Markdown from '../components/Markdown.tsx'
 import { AGENT_TRANSCRIPT_URL } from '../config.ts'
 import { ApiError } from '../services/api.ts'
 import { confirmAction, sendChat, type ChatToolCall, type ChatTurn, type PendingAction } from '../services/agent.ts'
@@ -220,7 +221,10 @@ function Chat ({ userId }: { userId: number }) {
           <li key={index} className={message.role === 'user' ? styles.user : styles.agent}>
             <span className='visually-hidden'>{message.role === 'user' ? 'You:' : 'Assistant:'}</span>
             {message.role === 'assistant' && <ToolCalls calls={message.toolCalls} />}
-            <p className={styles.text}>{message.content}</p>
+            {/* The user's words stay as typed; answers come in Markdown, shown as a safe subset (#193) */}
+            {message.role === 'user'
+              ? <p className={styles.text}>{message.content}</p>
+              : <Markdown text={message.content} />}
             {message.role === 'assistant' && message.pending.map((action) => (
               <PendingCard
                 key={action.id}
