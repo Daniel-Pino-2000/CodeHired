@@ -1,6 +1,7 @@
 import type { AuthResponse, DeleteAccountRequest, MeResponse, User, VerifyEmailRequest } from '@codehired/shared/api'
 import { create } from 'zustand'
 import { deleteJson, errorStatus, getJson, postJson } from '../services/api.ts'
+import { clearConversation } from '../utils/assistantConversation.ts'
 
 export interface Credentials {
   email: string
@@ -31,13 +32,18 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
   fetchMe: async () => {
     let user: User | null = null
+    let answered = false
     try {
       ;({ user } = await getJson<MeResponse>('/auth/me'))
+      answered = true
     } catch {
-      // The API is down: show the signed-out state
+      // The API is down, or the request was cut off by leaving the page: show the signed-out
+      // state, but keep the assistant's conversation, since the user may well be signed in (#192)
     }
     // A login or register that finished first wins over this older answer
-    if (get().status === 'loading') set({ user, status: 'ready' })
+    if (get().status !== 'loading') return
+    set({ user, status: 'ready' })
+    if (answered && !user) clearConversation()
   },
 
   // Asks GET /auth/me again, for a tab that comes back after a while (#158): a session that ended
@@ -53,7 +59,10 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       return
     }
     // A sign-out or sign-in while it was in flight wins
-    if (get().user === before && user?.id !== before.id) set({ user })
+    if (get().user === before && user?.id !== before.id) {
+      set({ user })
+      if (!user) clearConversation()
+    }
   },
 
   login: async ({ email, password }) => {
@@ -72,7 +81,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     try {
       await postJson<null>('/auth/logout')
     } finally {
-      set({ user: null, status: 'ready' })
+      signOutLocally()
     }
   }
 }))
@@ -103,15 +112,22 @@ export async function refreshUser () {
   if (!before) return
   try {
     const { user } = await getJson<MeResponse>('/auth/me')
-    if (useAuthStore.getState().user === before) useAuthStore.setState({ user })
+    if (useAuthStore.getState().user !== before) return
+    if (user) useAuthStore.setState({ user })
+    else signOutLocally()
   } catch {
     // The API is down: the banner stays until the next page load
   }
 }
 
-// Shows the signed-out state after a 401 (the session expired). App.tsx then resets the stores
-// that belong to the user.
-export const signOutLocally = () => useAuthStore.setState({ user: null, status: 'ready' })
+// Shows the signed-out state after a sign-out or a 401 (the session expired). App.tsx then resets
+// the stores that belong to the user. The assistant's conversation is cleared here, and only on a
+// sign-out that is known (this, or GET /auth/me answering { user: null }), never because the API
+// couldn't be reached (#192), so the next person on a shared computer doesn't see it.
+export function signOutLocally () {
+  useAuthStore.setState({ user: null, status: 'ready' })
+  clearConversation()
+}
 
 // For a request that needs the session: a 401 means it ended, so show the signed-out state.
 // Returns whether it did.

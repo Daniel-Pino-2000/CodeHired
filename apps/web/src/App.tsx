@@ -8,7 +8,6 @@ import { useApplicationsStore } from './store/applicationsStore.ts'
 import { useAuthStore } from './store/authStore.ts'
 import { useFavoritesStore } from './store/favoritesStore.ts'
 import { useProfileStore } from './store/profileStore.ts'
-import { clearConversation } from './utils/assistantConversation.ts'
 
 // Each page is its own chunk, so a visit downloads only the pages it opens. Layout wraps them in
 // Suspense while a chunk loads.
@@ -38,7 +37,6 @@ export default function App () {
   const fetchMe = useAuthStore((state) => state.fetchMe)
   const recheck = useAuthStore((state) => state.recheck)
   const userId = useAuthStore((state) => state.user?.id)
-  const authStatus = useAuthStore((state) => state.status)
   const loadFavorites = useFavoritesStore((state) => state.load)
   const resetFavorites = useFavoritesStore((state) => state.reset)
   const loadApplications = useApplicationsStore((state) => state.load)
@@ -95,12 +93,6 @@ export default function App () {
       resetProfile()
     }
   }, [userId, loadFavorites, resetFavorites, loadApplications, resetApplications, loadProfile, resetProfile])
-
-  // The assistant's conversation stays in this tab (sessionStorage) until sign-out, so the next
-  // person on a shared computer doesn't see it. Not while GET /auth/me is pending: a refresh keeps it.
-  useEffect(() => {
-    if (authStatus === 'ready' && !userId) clearConversation()
-  }, [authStatus, userId])
 
   return (
     <Routes>
