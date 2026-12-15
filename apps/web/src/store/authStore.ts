@@ -1,4 +1,4 @@
-import type { AuthResponse, DeleteAccountRequest, MeResponse, User } from '@codehired/shared/api'
+import type { AuthResponse, DeleteAccountRequest, MeResponse, User, VerifyEmailRequest } from '@codehired/shared/api'
 import { create } from 'zustand'
 import { deleteJson, errorStatus, getJson, postJson } from '../services/api.ts'
 
@@ -82,6 +82,31 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 export async function deleteAccount (password: string) {
   const body: DeleteAccountRequest = { password }
   await deleteJson<null>('/me', body)
+}
+
+// Email verification (#182). The link's token, from the /verify-email page; then the signed-in
+// user (if any) is read again, so the banner goes away.
+export async function verifyEmail (token: string) {
+  const body: VerifyEmailRequest = { token }
+  await postJson<null>('/auth/verify-email', body)
+  await refreshUser()
+}
+
+// A new link for the signed-in user
+export async function resendVerification () {
+  await postJson<null>('/auth/resend-verification')
+}
+
+// Reads GET /auth/me again and keeps its answer, unless someone signed in or out meanwhile
+export async function refreshUser () {
+  const before = useAuthStore.getState().user
+  if (!before) return
+  try {
+    const { user } = await getJson<MeResponse>('/auth/me')
+    if (useAuthStore.getState().user === before) useAuthStore.setState({ user })
+  } catch {
+    // The API is down: the banner stays until the next page load
+  }
 }
 
 // Shows the signed-out state after a 401 (the session expired). App.tsx then resets the stores

@@ -1,16 +1,19 @@
-import type { ApiErrorBody } from '@codehired/shared/api'
+import type { ApiErrorBody, ApiErrorCode } from '@codehired/shared/api'
 import { API_URL } from '../config.ts'
 
 export class ApiError extends Error {
   status: number
   // Field errors from a 400 (`{ email: ['Invalid email address'] }`), when the API sends them
   details: Record<string, string[]>
+  // For the errors the app answers differently, such as `email_unverified` (#182)
+  code?: ApiErrorCode
 
-  constructor (message: string, status: number, details?: Record<string, string[]>) {
+  constructor (message: string, status: number, details?: Record<string, string[]>, code?: ApiErrorCode) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.details = details ?? {}
+    this.code = code
   }
 }
 
@@ -48,7 +51,7 @@ async function request<T> (method: string, path: string, { body, signal }: Reque
 // The API answers errors with `{ error, details? }`
 async function apiError (response: Response) {
   const data: Partial<ApiErrorBody> = await response.json().catch(() => ({}))
-  return new ApiError(data.error ?? response.statusText, response.status, data.details)
+  return new ApiError(data.error ?? response.statusText, response.status, data.details, data.code)
 }
 
 // GETs a plain-text answer and hands it to `onText` piece by piece, as it arrives. Resolves once

@@ -123,6 +123,7 @@ Add them on the import screen, or later in the project: **Settings > Environment
 | `AGENT_API_KEY` | No | Production | A Google AI Studio key for the AI job summaries (Gemini Flash, free tier). Without it the job page says summaries are not set up. `AGENT_BASE_URL`, `AGENT_MODEL` and `AI_SUMMARY_DAILY_LIMIT` are optional: see "AI summaries" in the README. The agent never reads these three |
 | `GROQ_API_KEY` | No | Production | A Groq key for the agent demo (the fit check and the assistant). Without it both say the agent isn't set up. See [The agent demo](#the-agent-demo) |
 | `AGENT_DAILY_TOKEN_BUDGET`, `AGENT_CHATS_PER_USER_PER_DAY` | No | Production | The agent demo's limits; leave them unset for the defaults, 160000 and 5 |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `ALERTS_FROM`, `SITE_URL` | No, but needed for email verification | Production | The same values as the GitHub secrets of the job alerts (README, "Job alerts with Gmail": CodeHired's own Gmail account, never another app's). The API emails each new account a verification link through them. Without them it can't, and new accounts get 14 days to verify instead. `RESEND_API_KEY` works in place of the three `GMAIL_*` |
 | `BLOB_STORE_ID` | No | Production, Preview | Not typed in: Vercel adds it when you connect the resume store (see [Resume uploads](#resume-uploads-vercel-blob)). Without it the profile says uploads aren't set up and the resume link still works |
 
 Generate `JWT_SECRET` in PowerShell (it prints the value once; paste it straight into Vercel and don't save it anywhere else):
@@ -131,7 +132,7 @@ Generate `JWT_SECRET` in PowerShell (it prints the value once; paste it straight
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-Mark `DATABASE_AUTH_TOKEN`, `JWT_SECRET`, `SENTRY_DSN`, `AGENT_API_KEY` and `GROQ_API_KEY` as secret if the form offers it (secret values are write-only after saving). Changing `JWT_SECRET` later signs everyone out; nothing else breaks.
+Mark `DATABASE_AUTH_TOKEN`, `JWT_SECRET`, `SENTRY_DSN`, `AGENT_API_KEY`, `GROQ_API_KEY`, `GMAIL_CLIENT_SECRET` and `GMAIL_REFRESH_TOKEN` as secret if the form offers it (secret values are write-only after saving). Changing `JWT_SECRET` later signs everyone out; nothing else breaks.
 
 Do **not** set these; the defaults are right on Vercel:
 

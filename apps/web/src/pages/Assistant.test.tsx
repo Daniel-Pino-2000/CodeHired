@@ -8,7 +8,7 @@ import { useApplicationsStore } from '../store/applicationsStore.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import AssistantPage from './Assistant.tsx'
 
-const USER: User = { id: 1, name: 'Ada', email: 'ada@example.com', role: 'candidate', createdAt: '2026-12-01T00:00:00.000Z' }
+const USER: User = { id: 1, name: 'Ada', email: 'ada@example.com', role: 'candidate', createdAt: '2026-12-01T00:00:00.000Z', emailVerified: true, verifyBy: null, verificationRequired: false }
 
 const REPLY: ChatReply = {
   answer: 'One remote Python job: Backend Engineer at Acme.',

@@ -20,3 +20,17 @@ export function ipRateLimit ({ limit, windowMs }: RateLimitOptions, { message, s
     }
   })
 }
+
+// The same per signed-in user, after requireAuth: counted by account, whatever the address
+export function userRateLimit ({ limit, windowMs }: RateLimitOptions, { message }: { message: string }) {
+  return rateLimit({
+    limit,
+    windowMs,
+    keyGenerator: (req) => `user:${req.user!.id}`,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, res, _next, options) => {
+      res.status(options.statusCode).json({ error: message })
+    }
+  })
+}

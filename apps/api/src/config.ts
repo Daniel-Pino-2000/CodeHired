@@ -47,8 +47,9 @@ export const CONFIG = {
   AI_SUMMARY_DAILY_LIMIT: Number(process.env.AI_SUMMARY_DAILY_LIMIT || 15),
   // Summary requests per IP and window, cached ones included
   AI_SUMMARY_RATE_LIMIT: { limit: 5, windowMs: 60 * 1000 },
-  // Job alert emails (#22), sent by `pnpm alerts` through Resend. Without the key, the sender and
-  // the site's address, the digest is skipped.
+  // Job alert emails (#22), sent by `pnpm alerts` through Gmail or Resend. Without a sender and
+  // the site's address, the digest is skipped. The API reads the same settings to email
+  // verification links (#182).
   ALERTS: {
     // The Gmail API, from a Gmail account made for CodeHired (#144): its OAuth client and the
     // refresh token from authorizing it with the `gmail.send` scope. Used when all three are set
@@ -66,6 +67,14 @@ export const CONFIG = {
     DAILY_LIMIT: Number(process.env.ALERTS_DAILY_LIMIT || 90),
     MONTHLY_LIMIT: Number(process.env.ALERTS_MONTHLY_LIMIT || 2900)
   },
+  // Development and the end-to-end tests: emails the API sends (the verification links, #182) are
+  // written to this folder instead (`.mail-outbox` in apps/api/.env.example). Ignored in production.
+  MAIL_OUTBOX_DIR: NODE_ENV === 'production' ? undefined : process.env.MAIL_OUTBOX_DIR || undefined,
+  // POST /auth/resend-verification per signed-in user: once a minute and 5 times a day (#182)
+  RESEND_VERIFICATION_LIMITS: [
+    { limit: 1, windowMs: 60 * 1000 },
+    { limit: 5, windowMs: 24 * 60 * 60 * 1000 }
+  ],
   // Uploaded resume files (#114), kept in a private Vercel Blob store. Connecting the store to
   // the project sets BLOB_STORE_ID (the SDK then signs in with the deployment's OIDC token);
   // BLOB_READ_WRITE_TOKEN works outside Vercel. With neither, uploads are off.

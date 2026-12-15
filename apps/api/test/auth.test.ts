@@ -51,7 +51,7 @@ describe('POST /auth/register', () => {
     const res = await request(app).post('/auth/register').send({ email: '  Ana@Example.COM ', password: PASSWORD, name: ' Ana ' })
 
     assert.equal(res.status, 201)
-    assert.deepEqual(Object.keys(res.body.user).sort(), ['createdAt', 'email', 'id', 'name', 'role'])
+    assert.deepEqual(Object.keys(res.body.user).sort(), ['createdAt', 'email', 'emailVerified', 'id', 'name', 'role', 'verificationRequired', 'verifyBy'])
     assert.equal(res.body.user.email, 'ana@example.com')
     assert.equal(res.body.user.name, 'Ana')
     assert.equal(res.body.user.role, 'candidate')

@@ -9,7 +9,7 @@ import re
 from urllib.parse import quote
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from codehired_agent.models import (
     ApiErrorBody,
@@ -121,12 +121,17 @@ class JobFilters(BaseModel):
         return {key: str(value) for key, value in values.items() if value not in (None, "")}
 
 
-class _MeUser(BaseModel):
+class SignedInUser(BaseModel):
+    """The signed-in user, as GET /auth/me says."""
+
     id: int
+    # True while the account must verify its email before alerts and AI features work (#182).
+    # The API decides, grace periods included; an API without the field means no.
+    verification_required: bool = Field(default=False, alias="verificationRequired")
 
 
 class _MeBody(BaseModel):
-    user: _MeUser | None = None
+    user: SignedInUser | None = None
 
 
 class ApiClient:
@@ -169,13 +174,18 @@ class ApiClient:
             return None
         return hashlib.sha256(self._session_token.encode()).hexdigest()
 
+    async def current_user(self) -> SignedInUser | None:
+        """The signed-in user (GET /auth/me), or None when the session is missing or no longer
+        valid."""
+        if self._session_token is None:
+            return None
+        return _parse(_MeBody, _ok(await self._get("/auth/me"))).user
+
     async def current_user_id(self) -> int | None:
         """The signed-in user's id (GET /auth/me), or None when the session is missing or no
         longer valid."""
-        if self._session_token is None:
-            return None
-        body = _parse(_MeBody, _ok(await self._get("/auth/me")))
-        return body.user.id if body.user is not None else None
+        user = await self.current_user()
+        return user.id if user is not None else None
 
     async def get_profile(self) -> Profile:
         response = await self._get("/me/profile")

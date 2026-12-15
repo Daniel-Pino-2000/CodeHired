@@ -24,6 +24,7 @@
     "skills:other": "pnpm --filter @codehired/api skills:other",
     "alerts": "pnpm --filter @codehired/api alerts",
     "digest": "pnpm --filter @codehired/api digest",
+    "verification-emails": "pnpm --filter @codehired/api verification-emails",
     "test:e2e": "playwright test",
     "test:e2e:install": "playwright install --with-deps chromium",
     "typecheck:e2e": "tsc -p e2e/tsconfig.json"

@@ -7,6 +7,7 @@ import { FILES_NOT_DELETED, STORAGE_NOT_CONNECTED } from '../src/controllers/acc
 import { db } from '../src/db/database.js'
 import { runMigrations } from '../src/db/migrations.js'
 import { seedJobs } from '../src/db/seed.js'
+import { EmailVerificationModel } from '../src/models/email-verification.js'
 import { USER_TABLES } from '../src/models/user.js'
 import type { ResumeStorage } from '../src/resume/storage.js'
 import { signSession } from '../src/utils/session.js'
@@ -103,6 +104,9 @@ async function fillEverything ({ cookie, userId }: Awaited<ReturnType<typeof sig
     sql: 'INSERT INTO agent_pending_actions (id, session_key, user_id, application, summary, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
     args: [randomUUID(), createHash('sha256').update(randomUUID()).digest('hex'), userId, '{}', 'Save Acme', Date.now() / 1000 + 600]
   })
+
+  // A verification link waiting to be opened (#182)
+  await EmailVerificationModel.issue(userId)
 
   for (const table of USER_TABLES) assert.ok(await countRows(table, userId) > 0, `${table} has rows for user ${userId}`)
 }

@@ -1,6 +1,8 @@
 // Sends the job alert emails (#22). Through the Gmail API from a Gmail account made for CodeHired
 // (#144), or through Resend's HTTP API; tests pass a fake that keeps the messages instead.
 import { randomUUID } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 export interface EmailMessage {
   to: string
@@ -182,6 +184,20 @@ export function buildMimeMessage (from: string, { to, subject, html, text, heade
     ''
   ]
   return lines.join('\r\n')
+}
+
+// Development and the end-to-end tests (#182): each message is written to `dir` as a JSON file
+// instead of being sent, so the verification link can be opened from there. Never in production
+// (CONFIG.MAIL_OUTBOX_DIR is unset there).
+export function createOutboxMailer (dir: string): Mailer {
+  return {
+    async send (message) {
+      await mkdir(dir, { recursive: true })
+      const file = `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID()}.json`
+      await writeFile(join(dir, file), JSON.stringify(message, null, 2))
+      console.log(`Email written to ${join(dir, file)} (MAIL_OUTBOX_DIR): nothing was sent`)
+    }
+  }
 }
 
 export interface MailerSettings {

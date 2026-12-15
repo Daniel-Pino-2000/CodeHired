@@ -62,9 +62,18 @@ def api() -> Iterator[respx.MockRouter]:
         yield router
 
 
-def me_json(user_id: int = 1) -> dict[str, Any]:
-    """GET /auth/me for a signed-in user."""
-    return {"user": {"id": user_id, "email": "ana@example.com", "name": "Ana"}}
+def me_json(user_id: int = 1, *, verification_required: bool = False) -> dict[str, Any]:
+    """GET /auth/me for a signed-in user; `verification_required` for one who must verify their
+    email before using AI features (#182)."""
+    return {
+        "user": {
+            "id": user_id,
+            "email": "ana@example.com",
+            "name": "Ana",
+            "emailVerified": not verification_required,
+            "verificationRequired": verification_required,
+        }
+    }
 
 
 @pytest.fixture
