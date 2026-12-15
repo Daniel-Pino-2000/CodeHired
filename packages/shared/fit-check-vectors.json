@@ -838,5 +838,59 @@
         "Fit score 100/100: Strong fit."
       ]
     }
+  },
+  {
+    "name": "an other skill meets a requirement the dictionary can't name, and never makes a gap",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [],
+      "workplaces": [],
+      "otherSkills": [
+        "Figma",
+        "Go-to-market"
+      ]
+    },
+    "score": 40,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "Figma",
+        "quote": "You design every screen in FIGMA first.",
+        "required": true
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Salesforce administration",
+        "quote": "You must administer our Salesforce org.",
+        "required": true
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Figmaplugins experience",
+        "quote": "Building Figmaplugins is a plus.",
+        "required": false
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Java",
+        "quote": "Our backend is written in Java.",
+        "required": true
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "unknown",
+        "unknown",
+        "gap"
+      ],
+      "verdict": "stretch",
+      "reasons": [
+        "Fit score 40/100: Stretch."
+      ]
+    }
   }
 ]

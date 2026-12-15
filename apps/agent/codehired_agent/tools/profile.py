@@ -28,6 +28,9 @@ class MyProfileResult(BaseModel):
     skills: list[str] = []
     # Where the skills came from: the saved profile, the resume's text, or nowhere
     skills_source: Literal["profile", "resume"] | None = None
+    # Skills the user says they have that aren't in the technology list, as typed ("Figma"); not
+    # used to match jobs or as search_jobs' `technology` (#187)
+    other_skills: list[str] = []
     # Empty means any
     desired_levels: list[Level] = []
     desired_workplaces: list[Workplace] = []
@@ -73,6 +76,7 @@ async def get_my_profile(client: ApiClient, resume_path: str = "") -> MyProfileR
         signed_in=True,
         skills=skills,
         skills_source=source,
+        other_skills=profile.other_skills,
         desired_levels=profile.desired_levels,
         desired_workplaces=profile.desired_workplaces,
         location=profile.location,
@@ -87,9 +91,18 @@ def _message(profile: Profile, skills: list[str], source: str | None) -> str:
     parts = ["Use what is saved here instead of asking the user for it."]
     if source == "resume":
         parts.append("The skills were read from their resume; their profile lists none.")
+    if profile.other_skills:
+        parts.append(
+            "other_skills are skills the user says they have that aren't in the technology list: "
+            "mention them with their skills, but never search with them or count them as a job "
+            "match."
+        )
     missing = [
         name
-        for name, empty in (("skills", not skills), ("location", not profile.location))
+        for name, empty in (
+            ("skills", not skills and not profile.other_skills),
+            ("location", not profile.location),
+        )
         if empty
     ]
     if missing:

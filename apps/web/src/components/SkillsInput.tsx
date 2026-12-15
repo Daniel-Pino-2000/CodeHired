@@ -68,7 +68,7 @@ export function SkillsInput ({ label, value, onChange, otherValue, onOtherChange
               </li>
             ))}
           </ul>
-          <p className={fieldStyles.hint}>Other skills are shown on your profile. Not used to match jobs yet.</p>
+          <p className={fieldStyles.hint}>Shown on your profile and used by the assistant. Not used to match jobs yet.</p>
         </div>
       )}
 

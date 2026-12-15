@@ -14,7 +14,9 @@ Two steps (#151), so a posting costs one model call in its life, not one per use
    same answer every time:
 
    * skills: the technologies a finding names (tagged with the dictionary that tags jobs) against
-     the candidate's skills;
+     the candidate's skills. A finding that names none is met when it names one of the profile's
+     other skills ("Figma", #187), and `unknown` otherwise: never a gap, so the verdict and score
+     stay dictionary-only;
    * experience: the fewest years the posting asks for against the profile's years of experience
      or, when it has none, the most the candidate's wanted levels usually mean (`LEVEL_MAX_YEARS`);
    * office days: against a candidate who only wants remote work;
@@ -448,8 +450,9 @@ def judge(requirement: Requirement, candidate: Candidate) -> CandidateFit:
         text = f"{requirement.requirement} {requirement.quote}"
         named = set(tag_technologies(text))
         if not named:
-            # "Strong communication", "distributed systems": the profile's skills can't tell
-            return "unknown"
+            # "Figma", "Salesforce": met when the user lists it among their other skills (#187).
+            # "Strong communication", "distributed systems": the profile can't tell
+            return "meets" if names_other_skill(text, candidate.other_skills) else "unknown"
         have = named & set(candidate.skills)
         if have == named or (have and ALTERNATIVES.search(text)):
             return "meets"
@@ -458,6 +461,16 @@ def judge(requirement: Requirement, candidate: Candidate) -> CandidateFit:
         return _judge_location(requirement, candidate)
     # Citizenship, clearance, salary, anything else: the profile can't know
     return "unknown"
+
+
+def names_other_skill(text: str, other_skills: list[str]) -> bool:
+    """Whether `text` names one of the user's other skills, as a whole word in any case: "Figma"
+    in "3+ years of Figma", never "Go" in "Google"."""
+    return any(
+        re.search(rf"(?<![a-z0-9]){re.escape(skill.strip())}(?![a-z0-9])", text, re.IGNORECASE)
+        for skill in other_skills
+        if skill.strip()
+    )
 
 
 def _judge_location(requirement: Requirement, candidate: Candidate) -> CandidateFit:

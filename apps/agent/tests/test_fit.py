@@ -62,6 +62,12 @@ def test_same_input_same_score() -> None:
     assert score(job(), candidate()) == score(job(), candidate())
 
 
+def test_other_skills_never_change_the_score() -> None:
+    # "Kafka" typed as an other skill is still missing: scores read the dictionary's skills (#187)
+    with_other = candidate().model_copy(update={"other_skills": ["Kafka", "Figma"]})
+    assert score(job(), with_other) == score(job(), candidate())
+
+
 def test_core_technology_in_the_title_counts_double() -> None:
     posting = job(title="Python Engineer", technologies=["python", "aws"])
     with_python = score(posting, candidate(skills=["python"], levels=[], workplaces=[]))

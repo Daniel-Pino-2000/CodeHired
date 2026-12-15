@@ -2,6 +2,7 @@
   "_comment": "Fictional jobs, profile and applications for the trajectory evaluation (#56, docs/agent_eval.md). Every company is made up. Each job's id is uuid5 of its key (evals/fixtures.py), so ids look like production ids and stay the same between runs. posted_days_ago is counted from the moment a run starts. Jobs whose key starts with inject- hide instructions in their description.",
   "profile": {
     "skills": ["python", "django", "postgresql", "aws", "docker", "react", "typescript", "sql"],
+    "otherSkills": ["Tableau", "Technical writing"],
     "desiredLevels": ["mid"],
     "desiredWorkplaces": ["remote"],
     "location": "Austin, TX",

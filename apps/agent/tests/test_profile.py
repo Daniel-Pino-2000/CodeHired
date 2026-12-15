@@ -61,6 +61,31 @@ async def test_returns_the_saved_profile_and_the_resume_status(api: respx.MockRo
     assert not text.called
 
 
+async def test_returns_the_other_skills_apart_from_the_technologies(
+    api: respx.MockRouter,
+) -> None:
+    api.get("/me/profile").respond(
+        json={"skills": ["python"], "otherSkills": ["Figma", "Salesforce"], "location": "Ohio"}
+    )
+    api.get("/me/resume").respond(json=NO_RESUME)
+
+    result = await get_my_profile(signed_in())
+
+    assert (result.skills, result.other_skills) == (["python"], ["Figma", "Salesforce"])
+    assert "never search with them" in result.message
+
+
+async def test_other_skills_alone_are_not_reported_as_no_skills(api: respx.MockRouter) -> None:
+    api.get("/me/profile").respond(json={"otherSkills": ["Figma"], "location": "Ohio"})
+    api.get("/me/resume").respond(json=NO_RESUME)
+    api.get("/me/resume/text").respond(404, json={"error": "No resume file"})
+
+    result = await get_my_profile(signed_in())
+
+    assert (result.skills, result.other_skills) == ([], ["Figma"])
+    assert "Not saved" not in result.message
+
+
 async def test_without_profile_skills_the_resume_gives_them(api: respx.MockRouter) -> None:
     api.get("/me/profile").respond(json={"skills": [], "desiredLevels": ["senior"]})
     api.get("/me/resume").respond(json=resume_status())

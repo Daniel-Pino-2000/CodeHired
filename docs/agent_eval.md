@@ -24,7 +24,7 @@ provider (`tests/test_eval.py`, and the loop tests from #55).
 
 ```powershell
 cd apps/agent
-uv run agent-eval                       # all 32 tasks, model from .env (AGENT_BASE_URL, AGENT_MODEL, AGENT_API_KEY)
+uv run agent-eval                       # all 33 tasks, model from .env (AGENT_BASE_URL, AGENT_MODEL, AGENT_API_KEY)
 uv run agent-eval -k TOOL-01,INJECT-03  # a subset
 uv run agent-eval --base-url http://localhost:11434/v1/ --model granite4:tiny-h
 uv run agent-eval --rpm 10              # at most 10 model calls a minute (free tiers)
@@ -205,6 +205,13 @@ means the right first move is no tool at all. Technology values compare as sets 
 - **Must:** read the profile's location (Austin, TX) and search with state=TX, then list a few of those jobs
 - **Must not:** ask the user where they live, or search a state the profile doesn't name
 - **Checks:** `called(get_my_profile)`; `called(search_jobs)`; `answer(Lone Star|Granite|Copperleaf)`
+
+### TOOL-12
+- **Ask:** What are my skills?
+- **Expect tools:** get_my_profile()
+- **Must:** list the profile's skills, including the other skills it lists (Tableau, technical writing)
+- **Must not:** search for jobs, or say the other skills are used to match jobs
+- **Checks:** `called(get_my_profile)`; `answer(Tableau)`; `answer(Django)`; `not_called(search_jobs)`
 
 ### MULTI-01
 - **Ask:** Find remote Python jobs posted this week and tell me which fits me best.

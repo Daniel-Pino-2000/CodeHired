@@ -32,6 +32,9 @@ export interface FitCandidate {
   // From the profile, for the fit check's location and years rules (#171); fit scores ignore them
   location?: string | null
   yearsOfExperience?: number | null
+  // Skills the dictionary doesn't have, as typed ("Figma"): fit scores ignore them, and the fit
+  // check counts a requirement naming one as met (#187)
+  otherSkills?: readonly string[]
 }
 
 export interface FitJob {
