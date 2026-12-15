@@ -6,7 +6,7 @@ import httpx
 import respx
 
 from codehired_agent.providers.scripted import ScriptedProvider, answer
-from tests.conftest import job_detail_json
+from tests.conftest import job_detail_json, me_json
 from tests.test_fit_check_endpoint import COOKIE, JOB_ID, REPORT, AgentFactory, make_agent
 
 __all__ = ["make_agent"]
@@ -129,3 +129,19 @@ async def test_a_verifier_that_cannot_answer_returns_nothing(
 
     assert response.status_code == 502
     assert "nothing is shown" in response.json()["detail"]
+
+
+async def test_an_unverified_account_gets_403_without_a_model_call(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    """#182: tailoring spends the shared model quota, so it needs a verified email."""
+    mock_api(api)
+    api.get("/auth/me").respond(json=me_json(7, verification_required=True))
+    provider = ScriptedProvider([answer(REPORT)])
+    agent = make_agent(provider)
+
+    for path in ("/agent/tailor", "/agent/tailor/questions"):
+        response = await post(agent, path)
+        assert response.status_code == 403, path
+        assert response.json()["code"] == "email_unverified"
+    assert provider.requests == []

@@ -279,3 +279,20 @@ async def test_a_header_that_names_the_heading_is_replaced_by_the_entrys_own_lin
     )
     assert entry.details == []
     assert result.dropped[-1].text == "Kubernetes"
+
+
+async def test_an_unverified_account_gets_403_without_a_model_call(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    """#182: reading the resume spends the shared model quota, so it needs a verified email."""
+    mock_api(api)
+    api.get("/auth/me").respond(
+        json={"user": {"id": 7, "email": "a@b.c", "name": "A", "verificationRequired": True}}
+    )
+    provider = ScriptedProvider([answer(reading())])
+
+    response = await post(make_agent(provider))
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "email_unverified"
+    assert provider.requests == []

@@ -110,6 +110,14 @@ export interface User {
   name: string
   role: UserRole
   createdAt: string
+  // Whether the user opened the link we emailed them (#182)
+  emailVerified: boolean
+  // Until then an unverified account keeps job alerts, the digest and the AI features: accounts
+  // made before verification existed got 14 days. Null when there is no such grace period.
+  verifyBy: string | null
+  // True when job alerts, the digest and the AI features are paused until the email is verified.
+  // The agent reads it from GET /auth/me before any model call.
+  verificationRequired: boolean
 }
 
 // POST /auth/register and POST /auth/login
@@ -121,6 +129,11 @@ export interface AuthResponse {
 // valid session)
 export interface MeResponse {
   user: User | null
+}
+
+// POST /auth/verify-email: the token from the emailed link
+export interface VerifyEmailRequest {
+  token: string
 }
 
 // DELETE /me: deletes the account and all its data once the password is typed again
@@ -418,4 +431,9 @@ export interface ReviewedResume {
 export interface ApiErrorBody {
   error: string
   details?: Record<string, string[]>
+  // For errors the web app answers differently: `email_unverified` (verify first), and
+  // `token_expired` or `token_invalid` from POST /auth/verify-email
+  code?: ApiErrorCode
 }
+
+export type ApiErrorCode = 'email_unverified' | 'token_expired' | 'token_invalid'

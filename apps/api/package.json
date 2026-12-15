@@ -16,6 +16,8 @@
     "skills:other": "tsx --env-file-if-exists=.env src/db/other-skills.ts",
     "alerts": "tsx --env-file-if-exists=.env src/alerts/cli.ts",
     "digest": "tsx --env-file-if-exists=.env src/digest/cli.ts",
+    "verification-emails": "tsx --env-file-if-exists=.env src/verification/cli.ts",
+    "disposable:update": "node scripts/update-disposable-domains.mjs",
     "test": "node --import tsx --import ./test/setup.ts --test \"test/**/*.test.ts\""
   },
   "dependencies": {

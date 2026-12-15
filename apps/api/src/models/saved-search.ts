@@ -5,6 +5,7 @@ import { MAX_SAVED_SEARCHES } from '../schemas/saved-search.js'
 import type { SavedSearchInput } from '../schemas/saved-search.js'
 import type { AlertFrequency, SavedSearch } from '../types.js'
 import { toIsoSeconds } from '../utils/dates.js'
+import { canUseVerifiedFeaturesSql } from './user.js'
 
 function toSavedSearch (row: Row): SavedSearch {
   return {
@@ -75,17 +76,20 @@ export class SavedSearchModel {
   }
 
   // Searches whose next email is due at `now`: a day (or a week) since they were last checked.
-  // An hour of slack, so a run that starts a little early on the next day still counts.
+  // An hour of slack, so a run that starts a little early on the next day still counts. Only for
+  // verified users, or those still in their grace period (#182): the others' alerts wait, and
+  // their first email after verifying lists what they missed.
   static async due (now: Date): Promise<DueSearch[]> {
     const before = (hours: number) => toIsoSeconds(new Date(now.getTime() - (hours - 1) * 60 * 60 * 1000))
     const { rows } = await db.execute({
       sql: `
         SELECT saved_searches.*, users.email, users.name
         FROM saved_searches JOIN users ON users.id = saved_searches.user_id
-        WHERE (frequency = 'daily' AND last_checked_at <= ?) OR (frequency = 'weekly' AND last_checked_at <= ?)
+        WHERE ((frequency = 'daily' AND last_checked_at <= ?) OR (frequency = 'weekly' AND last_checked_at <= ?))
+          AND ${canUseVerifiedFeaturesSql('users', '?')}
         ORDER BY saved_searches.last_checked_at, saved_searches.id
       `,
-      args: [before(24), before(7 * 24)]
+      args: [before(24), before(7 * 24), toIsoSeconds(now)]
     })
     return rows.map((row) => ({
       ...toSavedSearch(row),

@@ -1,8 +1,19 @@
 import type { Row } from '@libsql/client'
 import { db } from '../db/database.js'
 import type { User, UserRole } from '../types.js'
+import { toIsoSeconds } from '../utils/dates.js'
 
-const USER_COLUMNS = 'id, email, name, role, created_at'
+const USER_COLUMNS = 'id, email, name, role, created_at, email_verified_at, verify_by'
+
+// How long an account may go unverified and keep alerts, the digest and AI features, when it has
+// a grace period at all: accounts made before verification existed (migration 024), and accounts
+// made while the server couldn't email a link
+export const VERIFY_GRACE_DAYS = 14
+
+// SQL: the user (`alias`) may get emails and use AI features at the time in `param`, an ISO string
+// like the stored ones: verified, or still in a grace period (#182)
+export const canUseVerifiedFeaturesSql = (alias: string, param: string) =>
+  `(${alias}.email_verified_at IS NOT NULL OR ${alias}.verify_by > ${param})`
 
 // Every table with a `user_id` column, children before `users`. A migration that adds one must add
 // it here: a test compares this list with the database's tables. `resumes` is emptied by
@@ -19,29 +30,37 @@ export const USER_TABLES = [
   'agent_user_chats',
   'agent_pending_actions',
   'digest_subscriptions',
-  'digests'
+  'digests',
+  'email_verification_tokens'
 ] as const
 
-function toUser (row: Row): User {
+// `verificationRequired` is worked out at read time, so a grace period ends on its own
+function toUser (row: Row, now = new Date()): User {
+  const emailVerified = row.email_verified_at !== null
+  const verifyBy = row.verify_by === null ? null : String(row.verify_by)
   return {
     id: Number(row.id),
     email: String(row.email),
     name: String(row.name),
     role: row.role as UserRole,
-    createdAt: String(row.created_at)
+    createdAt: String(row.created_at),
+    emailVerified,
+    verifyBy,
+    verificationRequired: !emailVerified && (verifyBy === null || verifyBy <= toIsoSeconds(now))
   }
 }
 
 export class UserModel {
   // Null when the email is taken. `email` must already be normalized (trimmed, lowercase).
-  static async create ({ email, name, passwordHash }: { email: string, name: string, passwordHash: string }): Promise<User | null> {
+  // `verifyBy` gives the new account a grace period (when no verification email can be sent).
+  static async create ({ email, name, passwordHash, verifyBy = null }: { email: string, name: string, passwordHash: string, verifyBy?: string | null }): Promise<User | null> {
     const { rows } = await db.execute({
       sql: `
-        INSERT INTO users (email, name, password_hash) VALUES (?, ?, ?)
+        INSERT INTO users (email, name, password_hash, verify_by) VALUES (?, ?, ?, ?)
         ON CONFLICT (email) DO NOTHING
         RETURNING ${USER_COLUMNS}
       `,
-      args: [email, name, passwordHash]
+      args: [email, name, passwordHash, verifyBy]
     })
     return rows.length > 0 ? toUser(rows[0]) : null
   }

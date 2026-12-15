@@ -1,0 +1,41 @@
+.banner {
+  background: var(--color-brand-soft);
+  border-bottom: var(--border-strong);
+}
+
+.inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.text {
+  flex: 1 1 320px;
+  margin: 0;
+  color: var(--color-text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.button {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.status {
+  margin: 0;
+  color: var(--color-success);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 14px;
+}

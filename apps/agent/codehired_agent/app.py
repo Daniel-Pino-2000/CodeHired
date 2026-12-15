@@ -104,6 +104,15 @@ TAILORS_USED_MESSAGE = (
     "today. They reset at 00:00 UTC."
 )
 DATABASE_DOWN_MESSAGE = "The agent can't reach its database right now. Try again in a minute."
+EMAIL_UNVERIFIED_MESSAGE = (
+    "Verify your email first: open the link we emailed you, or send a new one from the banner at "
+    "the top of the page."
+)
+
+
+class EmailUnverified(Exception):
+    """The API says the signed-in account must verify its email before using AI features (#182).
+    Answered `403 {detail, code: "email_unverified"}`, the code the web app checks."""
 
 
 class Turn(BaseModel):
@@ -198,6 +207,28 @@ def create_app(
         logger.error("agent database error on %s: %s", request.url.path, exc)
         return JSONResponse({"detail": DATABASE_DOWN_MESSAGE}, status_code=503)
 
+    @app.exception_handler(EmailUnverified)
+    async def email_unverified(  # pyright: ignore[reportUnusedFunction]
+        _request: Request, _exc: EmailUnverified
+    ) -> JSONResponse:
+        return JSONResponse(
+            {"detail": EMAIL_UNVERIFIED_MESSAGE, "code": "email_unverified"}, status_code=403
+        )
+
+    async def verified_user_id(client: ApiClient, sign_in_message: str) -> int:
+        """The signed-in user's id, asked of the API before a request spends the shared model
+        quota: 401 without a session, 403 while the account must verify its email first (#182).
+        The API decides who must (grace periods included); this only reads its answer."""
+        try:
+            user = await client.current_user()
+        except ApiError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        if user is None:
+            raise HTTPException(401, sign_in_message)
+        if user.verification_required:
+            raise EmailUnverified()
+        return user.id
+
     async def tokens_left_or_stop() -> int | None:
         """Today's tokens left, or the 429 that says the day's budget is used up."""
         left = await usage.tokens_left()
@@ -258,13 +289,17 @@ def create_app(
 
         client = ApiClient(settings.codehired_api_url, session_token=session)
         user_id: int | None = None
-        if settings.agent_require_sign_in or usage.chats_per_user > 0:
+        if settings.agent_require_sign_in:
+            user_id = await verified_user_id(client, SIGN_IN_TO_CHAT_MESSAGE)
+        elif client.has_session:
+            # Signed-out chats are allowed here; a signed-in one still needs a verified email
             try:
-                user_id = await client.current_user_id()
+                user = await client.current_user()
             except ApiError as exc:
                 raise HTTPException(502, str(exc)) from exc
-            if user_id is None and settings.agent_require_sign_in:
-                raise HTTPException(401, SIGN_IN_TO_CHAT_MESSAGE)
+            if user is not None and user.verification_required:
+                raise EmailUnverified()
+            user_id = user.id if user is not None else None
 
         tokens_left = await tokens_left_or_stop()
         chats_left: int | None = None
@@ -332,14 +367,18 @@ def create_app(
             raise HTTPException(502, str(exc)) from exc
         return ConfirmedAction(summary=action.summary, application=application)
 
-    async def run_fit_check(request: Request, job: JobDetail, candidate: Candidate) -> FitCheck:
+    async def run_fit_check(
+        request: Request, client: ApiClient, job: JobDetail, candidate: Candidate
+    ) -> FitCheck:
         """The posting's requirements from the store, or one model call that the limits count to
         read them (#151); then the comparison with this candidate, in code."""
         assert model is not None
         requirements = await readings.get(job)
         cached = requirements is not None
         if requirements is None:
-            # Only a check that calls the model counts against the limits
+            # Only a check that calls the model needs a verified email (#182) and counts against
+            # the limits
+            await verified_user_id(client, SIGN_IN_TO_CHECK_MESSAGE)
             rate_limit(request)
             tokens_left = await tokens_left_or_stop()
             budget = settings.agent_fit_check_token_budget
@@ -385,7 +424,7 @@ def create_app(
         except ApiError as exc:
             raise HTTPException(502, str(exc)) from exc
 
-        return await run_fit_check(request, job, candidate)
+        return await run_fit_check(request, client, job, candidate)
 
     async def tailoring_inputs(
         session: str | None, job_id: str
@@ -432,7 +471,7 @@ def create_app(
             raise HTTPException(422, NO_RESUME_MESSAGE) from exc
         except ApiError as exc:
             raise HTTPException(502, str(exc)) from exc
-        check = await run_fit_check(request, job, candidate)
+        check = await run_fit_check(request, client, job, candidate)
         return GapQuestions(
             job_id=job.id,
             verdict=check.verdict,
@@ -452,15 +491,10 @@ def create_app(
         saved answers only, each part linked to its source lines and checked twice (tailor.py).
         Nothing is stored."""
         client, job, resume_text, facts = await tailoring_inputs(session, body.job_id)
+        user_id = await verified_user_id(client, SIGN_IN_TO_TAILOR_MESSAGE)
         rate_limit(request)
         tokens_left = await tokens_left_or_stop()
         if usage.chats_per_user > 0:
-            try:
-                user_id = await client.current_user_id()
-            except ApiError as exc:
-                raise HTTPException(502, str(exc)) from exc
-            if user_id is None:
-                raise HTTPException(401, SIGN_IN_TO_TAILOR_MESSAGE)
             units = settings.agent_tailor_chat_units
             try:
                 await usage.take_chat(user_id, units)
@@ -504,15 +538,10 @@ def create_app(
             raise HTTPException(502, str(exc)) from exc
         if resume is None or not resume.text.strip():
             raise HTTPException(422, NO_RESUME_TEXT_MESSAGE)
+        user_id = await verified_user_id(client, SIGN_IN_TO_READ_RESUME_MESSAGE)
         rate_limit(request)
         tokens_left = await tokens_left_or_stop()
         if usage.chats_per_user > 0:
-            try:
-                user_id = await client.current_user_id()
-            except ApiError as exc:
-                raise HTTPException(502, str(exc)) from exc
-            if user_id is None:
-                raise HTTPException(401, SIGN_IN_TO_READ_RESUME_MESSAGE)
             units = settings.agent_resume_parse_chat_units
             try:
                 await usage.take_chat(user_id, units)

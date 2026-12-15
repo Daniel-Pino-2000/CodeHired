@@ -16,7 +16,7 @@ from codehired_agent.pending import PendingActionStore
 from codehired_agent.providers.base import ChatProvider, ProviderRateLimited
 from codehired_agent.providers.scripted import ScriptedProvider, answer
 from codehired_agent.trajectory import TrajectoryLog
-from tests.conftest import API_URL, job_detail_json
+from tests.conftest import API_URL, job_detail_json, me_json
 
 TOKEN = "user-session-token"
 JOB_ID = "5f0c6a9e-1b2c-4d3e-8f90-123456789abc"
@@ -68,9 +68,15 @@ async def make_agent() -> AsyncIterator[AgentFactory]:
         await client.aclose()
 
 
-def mock_job_and_profile(api: respx.MockRouter, profile: dict[str, Any] | None = None) -> None:
+def mock_job_and_profile(
+    api: respx.MockRouter,
+    profile: dict[str, Any] | None = None,
+    *,
+    verification_required: bool = False,
+) -> None:
     api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json(description=DESCRIPTION))
     api.get("/me/profile").respond(json=profile or PROFILE)
+    api.get("/auth/me").respond(json=me_json(verification_required=verification_required))
 
 
 async def check(agent: httpx.AsyncClient, cookie: bool = True) -> httpx.Response:
@@ -123,6 +129,7 @@ async def test_another_user_reuses_the_reading_and_gets_their_own_answer(
         httpx.Response(200, json=PROFILE),
         httpx.Response(200, json={**PROFILE, "skills": ["java"], "desiredLevels": ["intern"]}),
     ]
+    api.get("/auth/me").respond(json=me_json())
     provider = ScriptedProvider([answer(REPORT)])
     agent = make_agent(provider)
 
@@ -224,3 +231,39 @@ async def test_a_rate_limited_model_is_429_with_retry_after(
     assert response.status_code == 429
     assert response.headers["retry-after"] == "120"
     assert "Try again" in response.json()["detail"]
+
+
+async def test_an_unverified_account_gets_403_before_any_model_call(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    """#182: a check that would call the model needs a verified email (or a grace period, which
+    the API folds into `verificationRequired`)."""
+    mock_job_and_profile(api, verification_required=True)
+    provider = ScriptedProvider([answer(REPORT)])
+
+    response = await check(make_agent(provider))
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "email_unverified"
+    assert "Verify your email" in response.json()["detail"]
+    assert provider.requests == []
+
+
+async def test_an_unverified_account_still_gets_a_cached_check(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    """A posting someone already read costs no model call, so it spends no shared quota."""
+    api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json(description=DESCRIPTION))
+    api.get("/me/profile").respond(json=PROFILE)
+    me = api.get("/auth/me")
+    me.side_effect = [
+        httpx.Response(200, json=me_json()),
+        httpx.Response(200, json=me_json(2, verification_required=True)),
+    ]
+    agent = make_agent(ScriptedProvider([answer(REPORT)]))
+
+    assert (await check(agent)).status_code == 200
+    cached = await check(agent)
+
+    assert cached.status_code == 200
+    assert cached.json()["cached"] is True

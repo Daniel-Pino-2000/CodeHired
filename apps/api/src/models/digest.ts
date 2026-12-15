@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { db } from '../db/database.js'
 import type { AlertFrequency, DigestFrequency } from '../types.js'
+import { canUseVerifiedFeaturesSql } from './user.js'
 
 const HOUR_MS = 60 * 60 * 1000
 // How long after the last digest the next one is due. The job runs every 6 hours, so a day's
@@ -61,7 +62,8 @@ export class DigestModel {
     return rowsAffected > 0
   }
 
-  // Subscriptions whose next digest is due and that have none for today yet
+  // Subscriptions whose next digest is due and that have none for today yet, of verified users
+  // or those still in their grace period (#182): no digest is prepared, read or sent for the others
   static async due (now: Date): Promise<DueSubscription[]> {
     const { rows } = await db.execute({
       sql: `
@@ -69,12 +71,14 @@ export class DigestModel {
         FROM digest_subscriptions s JOIN users u ON u.id = s.user_id
         WHERE s.last_sent_at <= CASE s.frequency WHEN 'daily' THEN @dailyBefore ELSE @weeklyBefore END
           AND NOT EXISTS (SELECT 1 FROM digests d WHERE d.user_id = s.user_id AND d.day = @today)
+          AND ${canUseVerifiedFeaturesSql('u', '@now')}
         ORDER BY s.user_id
       `,
       args: {
         dailyBefore: iso(new Date(now.getTime() - DUE_AFTER_HOURS.daily * HOUR_MS)),
         weeklyBefore: iso(new Date(now.getTime() - DUE_AFTER_HOURS.weekly * HOUR_MS)),
-        today: utcDay(now)
+        today: utcDay(now),
+        now: iso(now)
       }
     })
     return rows.map((row) => ({

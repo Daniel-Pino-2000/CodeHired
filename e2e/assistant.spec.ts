@@ -61,7 +61,7 @@ test('signed in, the conversation survives a visit to a job, and logging out cle
 
   await nav(page).getByRole('link', { name: 'Assistant' }).click()
   await page.getByLabel('Message to the assistant').fill('Any remote backend jobs?')
-  await page.getByRole('button', { name: 'Send' }).click()
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByText(ANSWER)).toBeVisible()
   await expectNoViolations(page)
 

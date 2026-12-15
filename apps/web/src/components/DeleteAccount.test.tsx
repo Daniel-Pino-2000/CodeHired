@@ -6,7 +6,7 @@ import { useAuthStore } from '../store/authStore.ts'
 import { DeleteAccount } from './DeleteAccount.tsx'
 import { ProtectedRoute } from './ProtectedRoute.tsx'
 
-const USER = { id: 7, email: 'ana@example.com', name: 'Ana Smith', role: 'candidate' as const, createdAt: '2026-01-05T09:30:00Z' }
+const USER = { id: 7, email: 'ana@example.com', name: 'Ana Smith', role: 'candidate' as const, createdAt: '2026-01-05T09:30:00Z', emailVerified: true, verifyBy: null, verificationRequired: false }
 
 const renderIt = () => render(
   <MemoryRouter initialEntries={['/account']}>

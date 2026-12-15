@@ -51,7 +51,10 @@ export default function PrivacyPage () {
       <section className={styles.section}>
         <h2>Your account</h2>
         <ul>
-          <li>Your name and email address.</li>
+          <li>
+            Your name and email address, and whether and when you verified the address. Verification links are
+            stored only as a one-way hash, work once and expire after 24 hours.
+          </li>
           <li>
             Your password is never stored: only an argon2id hash of it, which can check a password but can't be
             turned back into one.
@@ -93,9 +96,11 @@ export default function PrivacyPage () {
       <section className={styles.section}>
         <h2>Emails</h2>
         <p>
-          CodeHired emails you only if you turn on a job alert or the digest email. They are sent through
-          Google's Gmail API from {PRIVACY_CONTACT}, an account made just for CodeHired. Every email has a link
-          that turns it off without signing in. There are no newsletters or marketing emails.
+          When you create an account, CodeHired emails you a link to verify your address, and another one each
+          time you ask for a new link. Otherwise it emails you only if you turn on a job alert or the digest
+          email, and only once your address is verified. They are sent through Google's Gmail API from{' '}
+          {PRIVACY_CONTACT}, an account made just for CodeHired. Every alert and digest email has a link that
+          turns it off without signing in. There are no newsletters or marketing emails.
         </p>
       </section>
 

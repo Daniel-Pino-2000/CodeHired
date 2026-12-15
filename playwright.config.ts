@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { E2E_DATABASE_URL, resetE2eDatabase } from './e2e/support/database.ts'
+import { E2E_DATABASE_URL, E2E_MAIL_DIR_FROM_API, resetE2eDatabase } from './e2e/support/database.ts'
 
 const WEB_URL = 'http://localhost:5173'
 
@@ -24,7 +24,8 @@ export default defineConfig({
     {
       command: 'pnpm dev:api',
       url: 'http://localhost:3000/health',
-      env: { DATABASE_URL: E2E_DATABASE_URL, NODE_ENV: 'development', PORT: '3000' },
+      // Emails (the verification links, #182) go to a folder the tests read, never to a provider
+      env: { DATABASE_URL: E2E_DATABASE_URL, NODE_ENV: 'development', PORT: '3000', MAIL_OUTBOX_DIR: E2E_MAIL_DIR_FROM_API },
       reuseExistingServer: false
     },
     {

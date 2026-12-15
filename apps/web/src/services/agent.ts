@@ -69,9 +69,10 @@ const UNAVAILABLE = "The fit check isn't available right now. Try again later."
 // signed-out state, with its sign-in link, instead of a "Sign in" error under a signed-in header.
 async function agentError (response: Response) {
   if (response.status === 401) signOutLocally()
-  const data: { detail?: unknown } = await response.json().catch(() => ({}))
+  const data: { detail?: unknown, code?: unknown } = await response.json().catch(() => ({}))
   const message = typeof data.detail === 'string' ? data.detail : FALLBACK_MESSAGES[response.status] ?? UNAVAILABLE
-  return new ApiError(message, response.status)
+  // `email_unverified`: the account must verify its email first (#182)
+  return new ApiError(message, response.status, undefined, data.code === 'email_unverified' ? data.code : undefined)
 }
 
 // Runs the check with the session cookie. Errors are ApiErrors with a message written for people:

@@ -62,6 +62,7 @@ async def test_chat_answers_and_logs_the_trajectory(
     make_agent: AgentFactory, api: respx.MockRouter, tmp_path: Path
 ) -> None:
     api.get("/jobs").respond(json=page_json(job_json()))
+    api.get("/auth/me").respond(json=me_json())
     provider = ScriptedProvider(
         [tools(call("search_jobs", technology="python")), answer("One job: Acme.")]
     )
@@ -143,3 +144,23 @@ async def test_each_client_ip_is_rate_limited(make_agent: AgentFactory) -> None:
     assert statuses == [200, 200]
     assert limited.status_code == 429
     assert int(limited.headers["retry-after"]) > 0
+
+
+async def test_an_unverified_account_gets_403_without_a_model_call(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    """#182: signed in, the chat needs a verified email, whether or not sign-in is required."""
+    api.get("/auth/me").respond(json=me_json(verification_required=True))
+    for require_sign_in in (False, True):
+        provider = ScriptedProvider([answer("Hi")])
+        agent = make_agent(provider, agent_require_sign_in=require_sign_in)
+
+        response = await agent.post(
+            "/agent/chat",
+            json={"message": "hi", "history": []},
+            headers={"Cookie": f"{SESSION_COOKIE}={TOKEN}"},
+        )
+
+        assert response.status_code == 403
+        assert response.json()["code"] == "email_unverified"
+        assert provider.requests == []

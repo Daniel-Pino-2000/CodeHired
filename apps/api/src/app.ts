@@ -6,7 +6,7 @@ import { errorHandler, notFound } from './middlewares/errors.js'
 import { createAccountRouter } from './routes/account.js'
 import { type AiRouterOptions, createAiRouter } from './routes/ai.js'
 import { alertsRouter } from './routes/alerts.js'
-import { createAuthRouter } from './routes/auth.js'
+import { type AuthRouterOptions, createAuthRouter } from './routes/auth.js'
 import { companiesRouter } from './routes/companies.js'
 import { digestRouter } from './routes/digest.js'
 import { jobsRouter } from './routes/jobs.js'
@@ -14,12 +14,16 @@ import { meRouter } from './routes/me.js'
 import { createResumeRouter, type ResumeRouterOptions } from './routes/resume.js'
 import { createResumeStorage } from './resume/storage.js'
 import { sourcesRouter } from './routes/sources.js'
+import { verificationMailFromConfig } from './verification/send.js'
 
 // The app is created separately from `listen()` so tests can import it without opening a port
-export function createApp ({ authRateLimit, ai, resume }: {
+export function createApp ({ authRateLimit, ai, resume, verification = verificationMailFromConfig(), resendLimits }: {
   authRateLimit?: RateLimitOptions
   ai?: AiRouterOptions
   resume?: Partial<ResumeRouterOptions>
+  // How verification links are emailed (#182): tests pass a fake mailer, or null for none
+  verification?: AuthRouterOptions['verification']
+  resendLimits?: AuthRouterOptions['resendLimits']
 } = {}) {
   const app = express()
 
@@ -35,7 +39,7 @@ export function createApp ({ authRateLimit, ai, resume }: {
   app.use('/jobs', jobsRouter)
   app.use('/companies', companiesRouter)
   app.use('/sources', sourcesRouter)
-  app.use('/auth', createAuthRouter({ rateLimit: authRateLimit }))
+  app.use('/auth', createAuthRouter({ rateLimit: authRateLimit, verification, resendLimits }))
   const resumeOptions = { storage: createResumeStorage(), ...resume }
   app.use('/me/resume', createResumeRouter(resumeOptions))
   app.use('/me', createAccountRouter({ storage: resumeOptions.storage, rateLimit: authRateLimit }))

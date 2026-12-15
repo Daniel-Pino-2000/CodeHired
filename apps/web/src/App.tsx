@@ -22,6 +22,7 @@ const SourcesPage = lazy(() => import('./pages/Sources.tsx'))
 const LoginPage = lazy(() => import('./pages/Login.tsx'))
 const RegisterPage = lazy(() => import('./pages/Register.tsx'))
 const UnsubscribePage = lazy(() => import('./pages/Unsubscribe.tsx'))
+const VerifyEmailPage = lazy(() => import('./pages/VerifyEmail.tsx'))
 const PrivacyPage = lazy(() => import('./pages/Privacy.tsx'))
 const AccountPage = lazy(() => import('./pages/Account.tsx'))
 const SavedPage = lazy(() => import('./pages/Saved.tsx'))
@@ -112,6 +113,7 @@ export default function App () {
         <Route path='login' element={<LoginPage />} />
         <Route path='register' element={<RegisterPage />} />
         <Route path='unsubscribe' element={<UnsubscribePage />} />
+        <Route path='verify-email' element={<VerifyEmailPage />} />
         <Route path='privacy' element={<PrivacyPage />} />
         {/* Only where the agent service runs: in development and on Vercel (#127). Public: signed out it
             shows a preview (#184) */}

@@ -9,6 +9,9 @@ dist/
 .env.*
 !.env.example
 
+# Emails written instead of sent in development (MAIL_OUTBOX_DIR)
+.mail-outbox/
+
 # SQLite databases
 *.db
 *.db-shm

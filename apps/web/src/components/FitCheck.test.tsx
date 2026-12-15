@@ -7,7 +7,7 @@ import type { FitCheckResult } from '../services/agent.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { FitCheck } from './FitCheck.tsx'
 
-const USER: User = { id: 1, name: 'Ada', email: 'ada@example.com', role: 'candidate', createdAt: '2026-12-01T00:00:00.000Z' }
+const USER: User = { id: 1, name: 'Ada', email: 'ada@example.com', role: 'candidate', createdAt: '2026-12-01T00:00:00.000Z', emailVerified: true, verifyBy: null, verificationRequired: false }
 
 const RESULT: FitCheckResult = {
   job_id: 'job-1',
