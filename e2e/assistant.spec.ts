@@ -8,12 +8,12 @@ import { registerUser } from './support/auth.ts'
 // doesn't run in these tests: its chat endpoint is answered here.
 const ANSWER = 'Backend Engineer at Acme looks like a good fit.'
 
-async function answerChats (page: Page) {
+async function answerChats (page: Page, answer = ANSWER) {
   const requests: string[] = []
   await page.route('**/agent/chat', async (route) => {
     requests.push(route.request().postData() ?? '')
     await route.fulfill({
-      json: { answer: ANSWER, stop_reason: 'answer', pending_actions: [], tool_calls: [], trajectory_id: 't1', steps: 1, chats_left_today: 4 }
+      json: { answer, stop_reason: 'answer', pending_actions: [], tool_calls: [], trajectory_id: 't1', steps: 1, chats_left_today: 4 }
     })
   })
   return requests
@@ -99,6 +99,41 @@ test('the conversation survives a page load whose GET /auth/me fails', async ({ 
   await page.goto('/assistant')
   await expect(page.getByText('Any remote backend jobs?')).toBeVisible()
   await expect(page.getByText(ANSWER)).toBeVisible()
+})
+
+// #193: the model answers in Markdown, shown as a safe subset; HTML in it stays text
+test('an answer in Markdown shows bold labels, bullets and links, and HTML stays text', async ({ page }) => {
+  await answerChats(page, [
+    '**Fit:** 0 / 100 – not a good match.',
+    '',
+    '**Why:**',
+    '- **Level mismatch:** the role asks for a senior developer.',
+    '- **Technologies:** <img src=x onerror="window.injected=1"> it uses Go.',
+    '',
+    'Try [a new search](/search) or [x](javascript:window.injected=1).'
+  ].join('\n'))
+  await registerUser(page)
+  await nav(page).getByRole('link', { name: 'Assistant' }).click()
+  await page.getByLabel('Message to the assistant').fill('Is **this** a good fit?')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+
+  const answer = page.getByRole('listitem').filter({ hasText: 'Fit:' }).last()
+  await expect(answer.locator('strong', { hasText: 'Fit:' })).toBeVisible()
+  await expect(answer.locator('ul > li')).toHaveCount(2)
+  await expect(answer).not.toContainText('**')
+  await expect(answer).toContainText('<img src=x onerror="window.injected=1">')
+  await expect(answer.locator('img')).toHaveCount(0)
+  await expect(answer.getByRole('link', { name: 'x', exact: true })).toHaveCount(0)
+  // The user's words stay as typed
+  await expect(page.getByText('Is **this** a good fit?')).toBeVisible()
+  await expectNoViolations(page)
+
+  // A page of the site opens in the same tab, and the conversation is there on the way back
+  await answer.getByRole('link', { name: 'a new search' }).click()
+  await expect(page).toHaveURL(/\/search$/)
+  await page.goBack()
+  await expect(page.getByText('Is **this** a good fit?')).toBeVisible()
+  expect(await page.evaluate(() => (window as { injected?: number }).injected)).toBeUndefined()
 })
 
 test.describe('on a phone', () => {

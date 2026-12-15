@@ -1,0 +1,64 @@
+/* An assistant answer (#193): plain spacing between its paragraphs, lists and tables */
+.markdown {
+  overflow-wrap: anywhere;
+}
+
+.markdown > * + * {
+  margin-top: 8px;
+}
+
+.list {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.list .list {
+  margin-top: 2px;
+}
+
+.list li + li {
+  margin-top: 2px;
+}
+
+.markdown a {
+  color: var(--color-brand);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.code {
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.pre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.rule {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.table {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.table th,
+.table td {
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
