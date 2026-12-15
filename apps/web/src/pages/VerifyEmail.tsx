@@ -93,7 +93,7 @@ function SendNewLink ({ signedIn }: { signedIn: boolean }) {
     }
   }
 
-  if (status === 'sent') return <p className={styles.message} role='status'>Sent. Check your inbox for the new link.</p>
+  if (status === 'sent') return <p className={styles.message} role='status'>Sent. Check your inbox, and your spam folder, for the new link.</p>
   return (
     <>
       <button

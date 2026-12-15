@@ -50,7 +50,7 @@ describe('VerifyEmailPage', () => {
 
     expect(await screen.findByText(/This link has expired/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Send a new link' }))
-    expect(await screen.findByText(/Check your inbox for the new link/)).toBeInTheDocument()
+    expect(await screen.findByText(/Check your inbox, and your spam folder, for the new link/)).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledWith('/api/auth/resend-verification', expect.objectContaining({ method: 'POST' }))
   })
 
