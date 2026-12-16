@@ -187,6 +187,20 @@ async def test_does_nothing_without_a_model_or_a_hosted_database(
     assert f"set {missing}" in capsys.readouterr().out
 
 
+async def test_does_nothing_while_the_ai_features_are_paused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # A model and a hosted database, but paused (#220): nothing is read, nothing is asked of either
+    settings = Settings(
+        agent_base_url="http://model.test",
+        agent_model="m",
+        database_url="libsql://codehired.turso.io",
+        ai_features="paused",
+    )
+    assert await run(settings) is None
+    assert "AI features are paused" in capsys.readouterr().out
+
+
 async def test_the_api_down_counts_as_failed(api: respx.MockRouter) -> None:
     db = await make_db((["job-1"], "pending", TODAY))
     api.get("/jobs/job-1").mock(side_effect=httpx.ConnectError("down"))

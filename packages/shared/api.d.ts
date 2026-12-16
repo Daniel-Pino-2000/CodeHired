@@ -432,8 +432,9 @@ export interface ApiErrorBody {
   error: string
   details?: Record<string, string[]>
   // For errors the web app answers differently: `email_unverified` (verify first), and
-  // `token_expired` or `token_invalid` from POST /auth/verify-email
+  // `token_expired` or `token_invalid` from POST /auth/verify-email; `ai_paused` from the agent
+  // while the AI features are paused (#220)
   code?: ApiErrorCode
 }
 
-export type ApiErrorCode = 'email_unverified' | 'token_expired' | 'token_invalid'
+export type ApiErrorCode = 'email_unverified' | 'token_expired' | 'token_invalid' | 'ai_paused'

@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
+import { AiPausedNotice } from '../components/AiPausedNotice.tsx'
 import Markdown from '../components/Markdown.tsx'
 import { AGENT_TRANSCRIPT_URL } from '../config.ts'
 import { ApiError } from '../services/api.ts'
 import { confirmAction, sendChat, type ChatToolCall, type ChatTurn, type PendingAction } from '../services/agent.ts'
+import { useAiPaused } from '../store/aiStatusStore.ts'
 import { useApplicationsStore } from '../store/applicationsStore.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { loadConversation, saveConversation } from '../utils/assistantConversation.ts'
@@ -273,6 +275,18 @@ function Chat ({ userId }: { userId: number }) {
 
 // Signed out (a recruiter looking at the demo, say): what the assistant does and how to try it, with
 // no message box and no call to the agent. Signing in comes back here, with the same draft link.
+// While the AI features are paused (#220): the notice and the recorded conversation, for everyone
+function Paused () {
+  return (
+    <>
+      <AiPausedNotice />
+      <p className={styles.previewActions}>
+        <a href={AGENT_TRANSCRIPT_URL} target='_blank' rel='noreferrer'>See a recorded conversation ↗</a>
+      </p>
+    </>
+  )
+}
+
 function Preview () {
   const location = useLocation()
   return (
@@ -299,6 +313,7 @@ function Preview () {
 export default function AssistantPage () {
   const user = useAuthStore((state) => state.user)
   const status = useAuthStore((state) => state.status)
+  const paused = useAiPaused()
 
   return (
     <section className={`container ${styles.page}`}>
@@ -320,9 +335,11 @@ export default function AssistantPage () {
       {/* Nothing until GET /auth/me answers, so a signed-in user never sees the preview flash */}
       {status === 'loading'
         ? <div className={styles.chat} aria-busy='true' />
-        : user
-          ? <Chat key={user.id} userId={user.id} />
-          : <Preview />}
+        : paused
+          ? <Paused />
+          : user
+            ? <Chat key={user.id} userId={user.id} />
+            : <Preview />}
     </section>
   )
 }

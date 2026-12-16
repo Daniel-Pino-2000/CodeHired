@@ -16,6 +16,8 @@ What differs from `uvicorn codehired_agent.app:app`:
 - Trajectories go to the function's log (one line per request), not to a file: the file system
   is read-only.
 - Rate limits count the client's address from `X-Forwarded-For`, which Vercel sets.
+- `AI_FEATURES=paused` pauses the AI features for everyone but `AI_FEATURES_ALLOWLIST` (pause.py,
+  #220). Vercel reads a changed variable only in a new deployment: redeploy after changing it.
 """
 
 import logging
@@ -50,6 +52,9 @@ def hosted_settings(env: Mapping[str, str] | None = None) -> Settings:
         ),
         "database_url": env.get("DATABASE_URL", ""),
         "database_auth_token": env.get("DATABASE_AUTH_TOKEN", ""),
+        "ai_features": env.get("AI_FEATURES", ""),
+        "ai_features_allowlist": env.get("AI_FEATURES_ALLOWLIST", ""),
+        "ai_features_back_by": env.get("AI_FEATURES_BACK_BY", ""),
     }
     # Every other setting (guards, rate limit) keeps its default or its AGENT_* variable
     return Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
