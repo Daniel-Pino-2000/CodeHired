@@ -10,6 +10,7 @@ from codehired_agent.fitcheck import Finding, FitCheck
 from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.providers.scripted import ScriptedProvider, answer
 from codehired_agent.tailor import (
+    EDIT_NOTE,
     NOT_A_LINE_CHANGE,
     SKILLS_NEED_REVIEW,
     TailorError,
@@ -528,6 +529,25 @@ async def test_a_skills_list_the_verifier_rejects_keeps_its_order_without_the_ne
         (["AWS", "Python", "PostgreSQL"], ["k1"])
     ]
     assert [(r.text, r.by) for r in result.removed] == [("Skills: Kafka", "verifier")]
+
+
+async def test_a_skills_change_that_describes_itself_is_removed_as_such() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                suggestions=[
+                    {
+                        "kind": "skills",
+                        "text": "Reordered skills to highlight Python and AWS",
+                        "why": "",
+                    }
+                ],
+            ),
+        ]
+    )
+    result = await tailor(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
+    assert result.suggestions == []
+    assert [r.reason for r in result.removed] == [EDIT_NOTE]
 
 
 async def test_a_reordered_skills_list_needs_no_check() -> None:

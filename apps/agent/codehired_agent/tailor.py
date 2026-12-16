@@ -99,6 +99,7 @@ NOT_A_LINE_CHANGE = (
     "It names none of your resume's lines to change and no place for a new line (it may change a "
     "role or a heading), so it can't be placed in your resume."
 )
+EDIT_NOTE = "It describes a change instead of giving the new line."
 # A skills list change without a reviewed resume: the file's lines have no list to change
 SKILLS_NEED_REVIEW = (
     "It changes your skills list, which CodeHired knows only once you review how it reads your "
@@ -689,6 +690,9 @@ async def tailor(
                     Removed(part="suggestion", text=text, reason=SKILLS_NEED_REVIEW, by="code")
                 )
                 continue
+            if _EDIT_NOTE.search(_SKILLS_LINE.sub("", text)):
+                removed.append(Removed(part="suggestion", text=text, reason=EDIT_NOTE, by="code"))
+                continue
             change = _skills_change(text, why, view.skills, cited, every, removed)
             if change is not None:
                 changes.append(change)
@@ -718,7 +722,7 @@ async def tailor(
                 Removed(
                     part="suggestion",
                     text=text,
-                    reason="It describes a change instead of giving the new line.",
+                    reason=EDIT_NOTE,
                     by="code",
                 )
             )

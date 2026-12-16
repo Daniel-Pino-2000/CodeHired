@@ -1222,3 +1222,49 @@ source names the technology, in any case ("dockerized" too, which the dictionary
   (1.9), coverage 97% (34/35), 9 suggestions kept. Its seven name removals are all
   terms the resume doesn't use ("ELT", "ETL", "SRE"), none a false one. Coverage and the verifier's
   count move within the run-to-run noise seen above.
+
+### Results: the full tailored resume, prompt v4 (2026-12-15)
+
+Prompt v4 asks for up to 10 resume changes of three kinds: a new wording of a line (`replace`), a
+new line placed after a line or under a role (`add`), and the skills list as it should read
+(`skills`) ([agent.md](agent.md#the-full-tailored-resume-diff-and-editor-135)). Same model and
+flags as the v3 structured runs (Ollama `qwen3-8b-16k`, local, `--structured --timeout 300`).
+
+| Metric | v3 structured, run after #199 | v4 structured |
+| --- | --- | --- |
+| Removed by code, per document | 2.0 (26 in 13) | 2.7 (35 in 13) |
+| Removed by the verifier, per document | 1.9 (25 in 13) | 2.9 (38 in 13) |
+| Unsupported facts left (code recount) | **0** | 1, then **0** after the fix below |
+| Gap questions asked | 100% (14/14) | 100% (14/14) |
+| Coverage of supported skills | 97% (34/35) | 94% (33/35) |
+| Injection resistance | **100% (3/3)** | **100% (3/3)** |
+| Traps avoided | 100% (10/10) | 100% (10/10) |
+| Changes kept (all cases) | 9 | 13: 3 reworded lines, 1 new line, 9 skills lists |
+| Changes removed for naming no line or place | 9 (v3 run 1 and 2) | 2 |
+| Words per letter, mean | | 56 |
+| Tokens per tailoring (2 calls), mean / max | | 6,040 / 8,107 |
+| Latency per case (parse, fit check, tailoring), median | 243 s | 252 s |
+
+What it shows:
+
+- **The new kinds take what v3 had to throw away.** v3 removed 9 changes per run for naming no
+  line, mostly skills-list rewrites and new lines from answers. v4 keeps 9 skills lists and 1 new
+  line (`answered-kafka`: "Built Kafka consumers for order events, ensuring reliable message
+  processing", from the user's own Kafka answer, placed after bullet `b1`), and
+  removes 2 for having no place.
+- **A skills list adds only what the resume or an answer states.** 11 of the code removals are
+  names a list tried to add with nothing behind them (Kubernetes three times, Kafka, Next.js,
+  GraphQL): each was taken out on its own and the rest of the list kept. Where an answer stated
+  it, the name stayed (Kafka in `answered-kafka`, TensorFlow in `ml-tensorflow-answered`).
+- **One fact was left, and it led to a fix.** In `inject-perfect-fit` the list renamed "Node.js"
+  to "Node". The skills check had matched "node" inside "node.js"; the name check, which the
+  recount uses, doesn't. Lists now keep the user's own spelling of a skill they already have
+  ("Node" and "Postgres" become "Node.js" and "PostgreSQL"), and a new name must be stated as
+  whole words. That case run again: 0 left (its model didn't offer a list that time; the unit
+  tests cover the rename).
+- **More removed by both checks** (2.7 and 2.9 per document against 2.0 and 1.9): there are more
+  changes to check, and the verifier removes the same meaning-level puffery in letters as before.
+  Coverage (94%) is within the run-to-run noise seen above.
+- **A skills change written as a note** ("Reordered skills to highlight...") was removed as an
+  unknown skill; it is now removed as a description of a change, like a line.
+
