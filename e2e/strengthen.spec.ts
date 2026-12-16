@@ -1,11 +1,12 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { registerUser } from './support/auth.ts'
 
 // "Strengthen my resume for my target roles" (#135): the page, its questions and its result, on a
 // desktop and a phone-width screen. The agent service doesn't run in these tests, and e2e users
-// have no uploaded resume: the agent's answers and the resume's text are answered here.
+// have no uploaded resume: the agent's answers and the resume's text are answered here. So is the
+// session: a sign-up per test would push a run past the API's 10 sign-ups an IP per 15 minutes
+// (#204).
 const TARGETS = {
   jobs: [
     { id: 'job-1', title: 'Frontend Engineer', company: 'Acme', level: 'mid' },
@@ -52,7 +53,19 @@ const RESULT = {
   generated_at: '2026-12-16T00:00:00+00:00'
 }
 
+const USER = {
+  id: 1,
+  email: 'ada@example.com',
+  name: 'Ada Tester',
+  role: 'candidate',
+  createdAt: '2026-12-01T00:00:00Z',
+  emailVerified: true,
+  verifyBy: null,
+  verificationRequired: false
+}
+
 async function answerAgent (page: Page) {
+  await page.route('**/auth/me', (route) => route.fulfill({ json: { user: USER } }))
   await page.route('**/agent/strengthen/questions', (route) => route.fulfill({ json: QUESTIONS }))
   await page.route('**/agent/strengthen', (route) => route.fulfill({ json: RESULT }))
   await page.route('**/api/me/resume/facts/*', (route) => route.fulfill({ json: { topic: 'graphql', question: 'q', answer: 'a', updatedAt: 'x' } }))
@@ -70,7 +83,6 @@ for (const [screen, viewport] of [['desktop', { width: 1280, height: 800 }], ['p
   test(`on a ${screen} screen, the target roles, the questions and the strengthened resume`, async ({ page }) => {
     await page.setViewportSize(viewport)
     await answerAgent(page)
-    await registerUser(page)
 
     await page.goto('/profile/strengthen')
     await expect(page.getByRole('heading', { name: 'What your top 3 recommended jobs ask for' })).toBeVisible()
