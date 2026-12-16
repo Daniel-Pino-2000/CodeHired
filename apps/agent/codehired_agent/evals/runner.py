@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from mcp import Client
+from pydantic import BaseModel
 
 from codehired_agent.api_client import ApiClient
 from codehired_agent.config import Settings, get_settings
@@ -198,6 +199,24 @@ def append_line(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8", newline="\n") as file:
         file.write(text + "\n")
+
+
+def read_jsonl(path: Path) -> tuple[str, list[str]]:
+    """A run's file: its header line and its other lines. For the other evaluations' `--resume`
+    and `--regrade` (tailor-eval, verify-eval, strengthen-eval, parse-eval)."""
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not lines:
+        raise SystemExit(f"{path} is empty")
+    return lines[0], lines[1:]
+
+
+def resume_mismatch(stored: BaseModel, current: BaseModel, fields: Sequence[str]) -> str | None:
+    """The first of `fields` that differs between a run's stored header and this run's: a run
+    can only be finished with the model, prompts and cases it started with."""
+    for name in fields:
+        if getattr(stored, name) != getattr(current, name):
+            return name.replace("_", " ")
+    return None
 
 
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:

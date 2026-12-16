@@ -46,6 +46,8 @@ from codehired_agent.evals.runner import (
     append_line,
     build_provider,
     public_endpoint,
+    read_jsonl,
+    resume_mismatch,
 )
 from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume, StructuredResume
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION
@@ -61,6 +63,8 @@ from codehired_agent.tailor import TAILOR_SCHEMA, TailorError, Tailoring, tailor
 
 DEFAULT_CASES = AGENT_ROOT / "evals" / "verifier.json"
 DEFAULT_OUT = AGENT_ROOT / "build" / "verify-eval"
+# A run's error when the model couldn't be reached: `--resume` runs it again
+PROVIDER_ERROR = "provider error: "
 
 Outcome = Literal["kept", "code", "verifier", "missing", "error"]
 
@@ -367,31 +371,59 @@ async def evaluate(args: argparse.Namespace, provider: ChatProvider) -> int:
         repeat=args.repeat,
         label=args.label,
     )
-    stem = output_stem(args.out, provider.model, datetime.now().date().isoformat(), args.label)
-    jsonl = stem.parent / (stem.name + ".jsonl")
-    append_line(jsonl, header.model_dump_json())
+    stored_runs: dict[tuple[str, int], CaseRun] = {}
+    if args.resume:
+        jsonl: Path = args.resume
+        first, rest = read_jsonl(jsonl)
+        stored = RunHeader.model_validate_json(first)
+        mismatch = resume_mismatch(
+            stored, header, ("model", "prompt_version", "cases_digest", "repeat")
+        )
+        if mismatch:
+            raise SystemExit(f"Can't resume {jsonl}: the {mismatch} changed since it started")
+        header = stored
+        for line in rest:
+            run = CaseRun.model_validate_json(line)
+            stored_runs[run.key, run.attempt] = run
+        # An outage or a limit says nothing about the checks: run those again
+        stored_runs = {
+            k: r for k, r in stored_runs.items() if not (r.error or "").startswith(PROVIDER_ERROR)
+        }
+    else:
+        today = datetime.now().date().isoformat()
+        stem = output_stem(args.out, provider.model, today, args.label)
+        jsonl = stem.parent / (stem.name + ".jsonl")
+        append_line(jsonl, header.model_dump_json())
 
-    runs: list[CaseRun] = []
+    runs: list[CaseRun] = list(stored_runs.values())
+    todo = [
+        (attempt, case)
+        for attempt in range(1, header.repeat + 1)
+        for case in cases
+        if (case.key, attempt) not in stored_runs
+    ]
     stopped = False
-    total = len(cases) * args.repeat
-    for attempt in range(1, args.repeat + 1):
-        for number, case in enumerate(cases, 1):
-            done = (attempt - 1) * len(cases) + number
-            print(f"\r[{done}/{total}] {case.key}   ", end="", file=sys.stderr, flush=True)
-            try:
-                run = await run_case(provider, case, files, attempt)
-            except Exception as exc:  # ProviderError: an outage says nothing about the checks
-                if isinstance(provider, RetryingProvider) and provider.gave_up:
-                    print(f"\nStopped at {case.key}: {exc}", file=sys.stderr)
-                    stopped = True
-                    break
-                run = CaseRun(key=case.key, attempt=attempt, outcome="error", error=str(exc))
-            runs.append(run)
-            append_line(jsonl, run.model_dump_json())
-        if stopped:
-            break
+    for number, (attempt, case) in enumerate(todo, 1):
+        print(f"\r[{number}/{len(todo)}] {case.key}   ", end="", file=sys.stderr, flush=True)
+        try:
+            run = await run_case(provider, case, files, attempt)
+        except Exception as exc:  # ProviderError: an outage says nothing about the checks
+            if isinstance(provider, RetryingProvider) and provider.gave_up:
+                print(f"\nStopped at {case.key}: {exc}", file=sys.stderr)
+                stopped = True
+                break
+            run = CaseRun(
+                key=case.key, attempt=attempt, outcome="error", error=f"{PROVIDER_ERROR}{exc}"
+            )
+        runs.append(run)
+        append_line(jsonl, run.model_dump_json())
     print("\r" + " " * 60 + "\r", end="", file=sys.stderr, flush=True)
-    return _finish(header, cases, runs, jsonl, EXIT_STOPPED if stopped else 0)
+    runs.sort(key=lambda r: r.attempt)
+    code = _finish(header, cases, runs, jsonl, 0)
+    if stopped:
+        print(f"Once the limit resets: uv run verify-eval --resume {jsonl}")
+        return EXIT_STOPPED
+    return code
 
 
 def _finish(
@@ -408,9 +440,11 @@ def _finish(
 def regrade(args: argparse.Namespace) -> int:
     """Report a stored run again with the current case file, calling no model."""
     jsonl: Path = args.regrade
-    lines = [line for line in jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
-    header = RunHeader.model_validate_json(lines[0])
-    runs = [CaseRun.model_validate_json(line) for line in lines[1:]]
+    first, rest = read_jsonl(jsonl)
+    header = RunHeader.model_validate_json(first)
+    # A run `--resume` repeated after a provider error counts once: its last line
+    by_attempt = {(r.key, r.attempt): r for r in map(CaseRun.model_validate_json, rest)}
+    runs = sorted(by_attempt.values(), key=lambda r: r.attempt)
     keys = {r.key for r in runs}
     cases = [c for c in load_cases(args.cases).cases if c.key in keys]
     return _finish(header, cases, runs, jsonl, 0)
@@ -439,6 +473,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="Where reports go")
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES, help="The case file")
+    parser.add_argument("--resume", type=Path, help="A run's .jsonl file to finish")
     parser.add_argument(
         "--regrade", type=Path, help="Report a run's .jsonl file again, with no model calls"
     )

@@ -19,6 +19,7 @@ fit-eval = "codehired_agent.evals.fit_eval:main"
 tailor-eval = "codehired_agent.evals.tailor_eval:main"
 verify-eval = "codehired_agent.evals.verify_eval:main"
 strengthen-eval = "codehired_agent.evals.strengthen_eval:main"
+parse-eval = "codehired_agent.evals.parse_eval:main"
 digest-read = "codehired_agent.digest_reader:main"
 digest-eval = "codehired_agent.evals.digest_eval:main"
 
