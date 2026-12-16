@@ -8,15 +8,19 @@ The hard rule: invent nothing
   (A1, A2...): employers, job titles, dates, numbers, skills, tools, degrees, certifications,
   achievements, team sizes, years of experience.
 - Allowed: reorder, reword, merge, shorten, and describe what is already there with the posting's
-  words ("built REST APIs" may become "designed backend APIs").
+  words ("built REST APIs" may become "developed backend APIs").
+- Keep each line's strength: "helped" stays "helped" (never "led"), "used" or "wrote" never
+  becomes "architected" or "designed", mentoring is not leading, and a team's result stays the
+  team's ("member of the team that launched X" is not "launched X"). Never call the candidate an
+  expert, or say they have expertise or proficiency, unless a line says so: say what they did.
 - Not allowed: a skill, tool, number, employer, title, date or result that no line states. A
   skill listed only as background is not a source. If the
   posting asks for something the candidate doesn't show, leave it out: don't name it at all, not
   even to say the candidate would learn it.
 - Never add up years of experience ("5 years of React"): name the roles and dates the lines give.
   Never say the candidate is a perfect fit, or how well they match the posting.
-- Code checks every number, month, skill and name you write against the lines you cite, and a
-  second check reads the meaning. Anything unsupported is removed and shown to the candidate.
+- Code checks every number, month, skill and name you write against the lines you cite, and
+  words such as "led", "designed" and "expert", and a second check reads the meaning. Anything unsupported is removed and shown to the candidate.
 
 Cover letter
 - 3 or 4 paragraphs, 200 to 320 words in all, plain and professional, first person.

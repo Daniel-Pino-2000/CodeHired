@@ -1,8 +1,11 @@
 """The code checks of the no-invention rule (claims.py)."""
 
 from codehired_agent.claims import (
+    Source,
     answer_sources,
     is_yes_answer,
+    leans_on_previous,
+    overstatements,
     problems,
     redact,
     relink,
@@ -130,3 +133,97 @@ def test_a_scaled_number_is_a_number_not_a_name() -> None:
         ("skill", "kubernetes"),
         ("name", "Stripe"),
     ]
+
+
+def claimed(text: str, *sources: str, first_person: bool = True) -> list[tuple[str, str]]:
+    lines = [Source(f"b{i}", "resume", t) for i, t in enumerate(sources, 1)]
+    return [(p.kind, p.value) for p in overstatements(text, lines, [], first_person)]
+
+
+def test_a_word_that_claims_a_bigger_role_skill_or_credit_needs_a_source_that_says_as_much() -> (
+    None
+):
+    assert claimed("Led the move to PostgreSQL", "Worked on the move to PostgreSQL") == [
+        ("overstated", "Led")
+    ]
+    assert claimed("Architected the Kafka pipeline", "Used Kafka for payment events") == [
+        ("overstated", "Architected")
+    ]
+    assert claimed("Designed REST APIs in Python", "Wrote REST APIs in Python") == [
+        ("overstated", "Designed")
+    ]
+    assert claimed("Expert in Terraform", "Familiar with Terraform") == [("overstated", "Expert")]
+    assert claimed("Technical leadership for 3 engineers", "Mentored 3 engineers") == [
+        ("overstated", "leadership")
+    ]
+    assert claimed("Single-handedly rebuilt the portal", "Led the portal rebuild") == [
+        ("overstated", "Single-handedly")
+    ]
+
+
+def test_a_rewording_of_the_same_strength_passes() -> None:
+    assert claimed("Headed the portal redesign", "Led the portal redesign") == []
+    assert claimed("Led a team of five engineers", "Managed a team of 5 engineers") == []
+    assert claimed("Owned the audit", "Led the accessibility audit") == []
+    assert claimed("Mentored three engineers", "Mentored 3 engineers") == []
+    assert claimed("Developed REST APIs in Python", "Wrote REST APIs in Python") == []
+
+
+def test_words_that_look_like_a_claim_but_are_not_one() -> None:
+    # A cause, a compound, a domain, a system and a field, not a role or a skill level
+    assert claimed("The alerts led to fewer chargebacks", "Built fraud alerts") == []
+    assert claimed("Built an event-driven billing flow", "Built the billing flow") == []
+    assert claimed("Built an inventory management tool", "Built an inventory tool") == []
+    assert claimed("Managed PostgreSQL in production", "Ran PostgreSQL in production") == []
+    assert claimed("Trained deep learning models", "Trained PyTorch models") == []
+    # The job's own title is not a claim
+    lines = [Source("b1", "resume", "Built billing APIs")]
+    assert (
+        overstatements(
+            "I am applying for the Engineering Manager role", lines, ["Engineering Manager"]
+        )
+        == []
+    )
+
+
+def test_a_teams_result_written_as_the_candidates_own_is_caught() -> None:
+    team = "Member of the team that launched fraud alerts, cutting chargebacks by 25%"
+    assert claimed("Launched fraud alerts, cutting chargebacks by 25%", team) == [
+        ("credit", "Member of")
+    ]
+    assert claimed("Migrated billing to PostgreSQL", "Helped migrate billing to PostgreSQL") == [
+        ("credit", "Helped")
+    ]
+    # Still shared, or not about the candidate
+    assert claimed("Contributed to fraud alerts that cut chargebacks by 25%", team) == []
+    assert claimed("With the team, I launched fraud alerts", team) == []
+    assert claimed("The alerts cut chargebacks by 25%.", team, first_person=False) == []
+    # The line it rewrites shares nothing: another line's "helped" doesn't matter
+    assert (
+        claimed(
+            "Cut nightly batch time by 40%",
+            "Cut nightly batch time by 40% by parallelising jobs",
+            "Helped migrate billing to PostgreSQL",
+        )
+        == []
+    )
+
+
+def test_a_sentence_that_leans_on_the_one_before() -> None:
+    for sentence in (
+        "It cut load time by 30%.",
+        "This led to fewer chargebacks.",
+        "My work there cut batch time by 40%.",
+        "I later cut its batch time by 40%.",
+        "That work cut costs.",
+        "And they shipped it in March.",
+    ):
+        assert leans_on_previous(sentence), sentence
+    for sentence in (
+        "At Granite Bank I cut batch time by 40%.",
+        "I am applying for the Backend Engineer role at Acme.",
+        "Before joining Acme, I wrote Python APIs.",
+        # The job applied for, not the sentence before
+        "My mentoring fits the leadership this role asks for.",
+    ):
+        assert not leans_on_previous(sentence), sentence

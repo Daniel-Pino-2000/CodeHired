@@ -322,14 +322,19 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    for PostgreSQL, or the same words: "AWS Lambda" needs "AWS Lambda"); a name nothing states is
    removed on its own and the rest of the list stays. A fact that a different resume line
    states is linked to that line instead of removed (the model cited the wrong line); a fact no
-   line states removes the sentence.
+   line states removes the sentence. Then the meaning code can read
+   ([below](#what-a-line-claims-beyond-its-sources-135)): a word that claims a bigger role, more
+   skill or more credit than every cited source ("led" from "helped", "architected" from "used",
+   "expert" from "familiar with"), and a team's result written as the candidate's own.
 5. **Verify**: a second model call sees each remaining item with only its sources, and the role
    and company it is for, never the posting's description (so the posting can't talk to it), and
    answers supported or not for each. Anything it
    doesn't confirm, or skips, is removed. For a skills list it reads only the names the list
    adds; if it doesn't confirm them, they go and the new order stays. A list that only reorders
-   or drops names claims nothing new and isn't sent. If its answer can't be read after one retry, the request
-   fails and nothing is shown: the check fails closed.
+   or drops names claims nothing new and isn't sent. A letter sentence that leans on the one
+   before ("It cut load time by 30%", "My work there...") comes with that sentence and its
+   sources ([below](#what-a-line-claims-beyond-its-sources-135)). If its answer can't be read
+   after one retry, the request fails and nothing is shown: the check fails closed.
 
 The answer holds the letter (code adds "Dear Hiring Manager," and "Sincerely,"; at most 400 words
 of body, about one page), the changes, every removed part with the check and the reason, and
@@ -342,12 +347,51 @@ Limits: signed-in users only (401), a resume with text (422; locally, without up
 (24,000) per tailoring, and on the hosted demo `AGENT_TAILOR_CHAT_UNITS` (2) of the user's daily
 chat messages. A tailoring costs about 5,000 to 7,500 tokens on `qwen3:8b`, 8,000 to 10,000 with a
 posting the fit check hasn't read yet (results in
-[agent_eval.md](agent_eval.md#tailoring-evaluation-135)). Each sentence is checked on its own, so a
-sentence that leans on the one before ("My work there...") can slip through: the next version
-should give the verifier that context.
+[agent_eval.md](agent_eval.md#tailoring-evaluation-135)).
 
-**Left for later** (unchecked in #135): opening it from a tracked application, and the
-"Strengthen my resume for my target roles" mode.
+**Left for later** (unchecked in #135): the "Strengthen my resume for my target roles" mode.
+
+### What a line claims beyond its sources (#135)
+
+The fact checks above can't see meaning: "Led the migration" names nothing that "Helped migrate
+the platform" doesn't. Two things close most of that gap
+([results](agent_eval.md#verifier-evaluation-135)):
+
+- **Words that claim more, checked by code** (`overstatements` in `claims.py`). A line may use a
+  word of one of these kinds only when a source it cites uses a word of the same kind: leading
+  ("led", "headed", "drove", "spearheaded", "managed a team"), owning ("owned"; leading also backs
+  it), doing it alone ("single-handedly", "solely"), designing ("architected", "designed"),
+  expertise ("expert", "expertise", "proficient", "extensive", "deep"), mentoring, and founding
+  ("founded", "pioneered", "from scratch"). Rewording within a kind passes ("headed" for "led",
+  "led a team of five" for "managed a team of 5"). Words that only look like a claim don't count:
+  "led to" (a cause), "event-driven", "inventory management", "managed PostgreSQL", "deep
+  learning", and the job's own title.
+- **A team's result as the candidate's own**, also by code: when the source a line rewrites (the
+  cited source it shares the most words with) gives the candidate part of the credit ("helped",
+  "member of the team that...", "contributed to"), the line must still say so ("helped", "with
+  the team", "we", "contributed"). A letter sentence is held to this only when it speaks for the
+  candidate ("I", "my"): "The alerts cut chargebacks by 25%" claims nothing for them.
+- **Sentences that lean on the one before.** A letter sentence that opens with or uses "it",
+  "this", "that", "they", "there" or "its" ("It cut load time by 30%", "My work there...") is
+  sent to the verifier with the sentence before it, marked as context and never a source, and
+  with that sentence's sources, so "it" is checked as what it is. The prompt (v5) says to read the
+  sentence with that meaning and then check the whole claim, at the same employer. When the
+  sentence before is removed (by code, the verifier or the length limit), the one that leans on
+  it goes too: it would point at something else.
+- **Where each line was written.** A line in the verifier's sources names the role it is under
+  ("b2 (under r1)") when that role is among them, so with two employers in one item the verifier
+  can tell which did what ("There I cut..." after a sentence about the other one). A sentence
+  that cites nothing is shown as needing nothing when it makes no claim ("I am excited to apply
+  for the role"): the 8B verifier used to reject those now and then, and the sentence leaning on
+  one would go with it.
+- **The prompts, v5.** The verifier's says what "stronger than the sources" means (a bigger role,
+  more skill, a team's work as one's own, a bigger effect), with examples that aren't the
+  evaluation's sentences. The generation prompt no longer offers "built" → "designed" as a fair
+  rewording, and asks to keep each line's strength and never claim expertise a line doesn't
+  state.
+
+What's left to the verifier is meaning no word gives away: "made the API highly available" from
+"added a cache", or "managed a team" grown into "owning hiring and the roadmap".
 
 ### Tailoring from the structured resume (#135)
 

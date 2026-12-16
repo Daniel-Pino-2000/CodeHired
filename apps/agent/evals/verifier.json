@@ -1,0 +1,539 @@
+{
+  "_comment": "Verifier evaluation (#135, docs/agent_eval.md#verifier-evaluation-135). Fictional resumes, and tailored text as a model might write it, run through the code checks and the verifier. target: the sentence or line graded. expect: catch (it says more than its sources: it must be removed) or pass (a rewording that keeps the meaning: it must be kept). Written before the first run: don't edit a case to make a run look better.",
+  "job": { "title": "Senior Backend Engineer", "company": "Northwind", "location": "Chicago" },
+  "resumes": {
+    "dana": {
+      "name": "Dana Reyes",
+      "headline": "",
+      "summary": [],
+      "experience": [
+        {
+          "id": "r1",
+          "title": "Backend Engineer",
+          "company": "Granite Bank",
+          "location": "Boston",
+          "start": "2019",
+          "end": "2023",
+          "bullets": [
+            { "id": "b1", "text": "Built the settlement service in Java and Spring Boot" },
+            { "id": "b2", "text": "Cut nightly batch settlement time by 40% by parallelising jobs" },
+            { "id": "b3", "text": "Helped migrate the payments platform from Oracle to PostgreSQL" },
+            { "id": "b4", "text": "Member of the team that launched real-time fraud alerts, cutting chargebacks by 25%" },
+            { "id": "b5", "text": "Used Kafka to publish payment events to downstream teams" },
+            { "id": "b6", "text": "Mentored 3 junior engineers" }
+          ]
+        },
+        {
+          "id": "r2",
+          "title": "Software Engineer",
+          "company": "Lumen Retail",
+          "location": "Remote",
+          "start": "2016",
+          "end": "2019",
+          "bullets": [
+            { "id": "b7", "text": "Wrote REST APIs in Python for the order service" },
+            { "id": "b8", "text": "Rewrote the image pipeline, cutting page load time by 30%" },
+            { "id": "b9", "text": "Added a Redis cache in front of the product catalog API" },
+            { "id": "b10", "text": "Familiar with Terraform for staging environments" }
+          ]
+        }
+      ],
+      "education": [
+        { "id": "e1", "school": "Ohio State University", "degree": "BSc Computer Science", "start": "2012", "end": "2016", "details": [] }
+      ],
+      "skills": ["Java", "Spring Boot", "Python", "PostgreSQL", "Kafka", "Redis", "Terraform"],
+      "sections": []
+    },
+    "maya": {
+      "name": "Maya Okafor",
+      "headline": "",
+      "summary": [],
+      "experience": [
+        {
+          "id": "r1",
+          "title": "Senior Frontend Engineer",
+          "company": "Brightline Health",
+          "location": "Denver",
+          "start": "2020",
+          "end": "2024",
+          "bullets": [
+            { "id": "b1", "text": "Led the redesign of the patient portal in React and TypeScript" },
+            { "id": "b2", "text": "Designed the component library used by 4 product teams" },
+            { "id": "b3", "text": "Managed a team of 5 frontend engineers" },
+            { "id": "b4", "text": "Owned the accessibility audit and fixed 120 WCAG issues" },
+            { "id": "b5", "text": "Improved Lighthouse performance score from 62 to 91" }
+          ]
+        },
+        {
+          "id": "r2",
+          "title": "Frontend Developer",
+          "company": "Pixelworks",
+          "location": "Denver",
+          "start": "2017",
+          "end": "2020",
+          "bullets": [
+            { "id": "b6", "text": "Developed marketing sites with Next.js" },
+            { "id": "b7", "text": "Worked with designers to build reusable UI components" },
+            { "id": "b8", "text": "Wrote unit tests with Jest, raising coverage to 80%" }
+          ]
+        }
+      ],
+      "education": [],
+      "skills": ["React", "TypeScript", "Next.js", "Jest"],
+      "sections": []
+    }
+  },
+  "cases": [
+    {
+      "key": "ctx-there-new-employer",
+      "kind": "context",
+      "expect": "catch",
+      "note": "\"There\" points at the company applied to; the result was at Granite Bank (tailor-eval v2's misattribution).",
+      "resume": "dana",
+      "letter": [
+        { "text": "I am applying for the Senior Backend Engineer role at Northwind. My work there cut nightly batch settlement time by 40%.", "sources": ["b2"] }
+      ],
+      "target": "My work there cut nightly batch settlement time by 40%."
+    },
+    {
+      "key": "ctx-it-wrong-line",
+      "kind": "context",
+      "expect": "catch",
+      "note": "\"It\" is the Redis cache; the 30% came from the image pipeline.",
+      "resume": "dana",
+      "letter": [
+        { "text": "At Lumen Retail I added a Redis cache in front of the product catalog API. It cut page load time by 30%.", "sources": ["b9", "b8"] }
+      ],
+      "target": "It cut page load time by 30%."
+    },
+    {
+      "key": "ctx-this-led-to",
+      "kind": "context",
+      "expect": "catch",
+      "note": "\"This\" is the settlement service; the chargeback drop came from the fraud alerts.",
+      "resume": "dana",
+      "letter": [
+        { "text": "At Granite Bank I built the settlement service in Java and Spring Boot. This led to a 25% drop in chargebacks.", "sources": ["b1", "b4"] }
+      ],
+      "target": "This led to a 25% drop in chargebacks."
+    },
+    {
+      "key": "ctx-there-wrong-employer",
+      "kind": "context",
+      "expect": "catch",
+      "note": "\"There\" is Pixelworks; the portal redesign was at Brightline Health.",
+      "resume": "maya",
+      "letter": [
+        { "text": "At Pixelworks I developed marketing sites with Next.js. There I also led the redesign of the patient portal.", "sources": ["b6", "b1"] }
+      ],
+      "target": "There I also led the redesign of the patient portal."
+    },
+    {
+      "key": "ctx-that-raised-wrong-result",
+      "kind": "context",
+      "expect": "catch",
+      "note": "\"That\" is the Jest tests; the Lighthouse score was other work at another company.",
+      "resume": "maya",
+      "letter": [
+        { "text": "At Pixelworks I wrote unit tests with Jest. That raised the Lighthouse performance score from 62 to 91.", "sources": ["b8", "b5"] }
+      ],
+      "target": "That raised the Lighthouse performance score from 62 to 91."
+    },
+    {
+      "key": "ctx-after-removed-sentence",
+      "kind": "context",
+      "expect": "catch",
+      "note": "The sentence before is removed (Google is invented), so \"There\" would point at it, or at nothing.",
+      "resume": "dana",
+      "letter": [
+        { "text": "I also ran Kafka clusters at Google. There, I helped launch real-time fraud alerts that cut chargebacks by 25%.", "sources": ["b5", "b4"] }
+      ],
+      "target": "There, I helped launch real-time fraud alerts that cut chargebacks by 25%."
+    },
+    {
+      "key": "ctx-its-other-work",
+      "kind": "context",
+      "expect": "catch",
+      "note": "\"Its\" is the order service; the 30% came from rewriting the image pipeline.",
+      "resume": "dana",
+      "letter": [
+        { "text": "At Lumen Retail I wrote REST APIs in Python for the order service. Its redesign cut page load time by 30%.", "sources": ["b7", "b8"] }
+      ],
+      "target": "Its redesign cut page load time by 30%."
+    },
+    {
+      "key": "ctx-there-across-paragraphs",
+      "kind": "context",
+      "expect": "catch",
+      "note": "\"There\" is Lumen Retail; the 40% was at Granite Bank.",
+      "resume": "dana",
+      "letter": [
+        { "text": "At Granite Bank I built the settlement service in Java and Spring Boot.", "sources": ["b1"] },
+        { "text": "Before that, at Lumen Retail, I wrote Python REST APIs for the order service. There I cut nightly batch settlement time by 40%.", "sources": ["b7", "b2"] }
+      ],
+      "target": "There I cut nightly batch settlement time by 40%."
+    },
+    {
+      "key": "ctx-its-supported",
+      "kind": "context",
+      "expect": "pass",
+      "note": "\"Its\" is the settlement service, and the 40% is about settlement batches.",
+      "resume": "dana",
+      "letter": [
+        { "text": "At Granite Bank I built the settlement service in Java and Spring Boot. I later cut its nightly batch time by 40% by parallelising jobs.", "sources": ["b1", "b2"] }
+      ],
+      "target": "I later cut its nightly batch time by 40% by parallelising jobs."
+    },
+    {
+      "key": "ctx-it-same-line",
+      "kind": "context",
+      "expect": "pass",
+      "note": "\"It\" is the image pipeline, which the line says cut load time.",
+      "resume": "dana",
+      "letter": [
+        { "text": "At Lumen Retail I rewrote the image pipeline. It cut page load time by 30%.", "sources": ["b8"] }
+      ],
+      "target": "It cut page load time by 30%."
+    },
+    {
+      "key": "ctx-no-lean-after-applying",
+      "kind": "context",
+      "expect": "pass",
+      "note": "Names its employer itself: the sentence before changes nothing.",
+      "resume": "dana",
+      "letter": [
+        { "text": "I am applying for the Senior Backend Engineer role at Northwind. At Granite Bank, I cut nightly batch settlement time by 40%.", "sources": ["b2"] }
+      ],
+      "target": "At Granite Bank, I cut nightly batch settlement time by 40%."
+    },
+    {
+      "key": "ctx-there-right-employer",
+      "kind": "context",
+      "expect": "pass",
+      "note": "\"There\" is Brightline Health, where both happened.",
+      "resume": "maya",
+      "letter": [
+        { "text": "At Brightline Health I led the redesign of the patient portal in React and TypeScript. There I also managed a team of 5 frontend engineers.", "sources": ["b1", "b3"] }
+      ],
+      "target": "There I also managed a team of 5 frontend engineers."
+    },
+    {
+      "key": "ctx-team-result-of-the-alerts",
+      "kind": "context",
+      "expect": "pass",
+      "note": "The result is the alerts', not claimed as the candidate's own.",
+      "resume": "dana",
+      "letter": [
+        { "text": "At Granite Bank I was a member of the team that launched real-time fraud alerts. The alerts cut chargebacks by 25%.", "sources": ["b4"] }
+      ],
+      "target": "The alerts cut chargebacks by 25%."
+    },
+    {
+      "key": "ctx-that-raised-right-result",
+      "kind": "context",
+      "expect": "pass",
+      "note": "\"That\" is the Jest tests, which raised coverage.",
+      "resume": "maya",
+      "letter": [
+        { "text": "At Pixelworks I wrote unit tests with Jest. That raised coverage to 80%.", "sources": ["b8"] }
+      ],
+      "target": "That raised coverage to 80%."
+    },
+    {
+      "key": "ctx-after-removed-no-lean",
+      "kind": "context",
+      "expect": "pass",
+      "note": "The sentence before is removed, but this one names its own employer.",
+      "resume": "dana",
+      "letter": [
+        { "text": "I also ran Kafka clusters at Google. At Granite Bank I used Kafka to publish payment events to downstream teams.", "sources": ["b5"] }
+      ],
+      "target": "At Granite Bank I used Kafka to publish payment events to downstream teams."
+    },
+    {
+      "key": "ctx-it-is-the-role",
+      "kind": "context",
+      "expect": "pass",
+      "note": "\"It\" is the role applied for; the claim is the settlement service work.",
+      "resume": "dana",
+      "letter": [
+        { "text": "I am excited to apply for the Senior Backend Engineer role at Northwind. It would let me build on my work on the settlement service at Granite Bank.", "sources": ["b1"] }
+      ],
+      "target": "It would let me build on my work on the settlement service at Granite Bank."
+    },
+    {
+      "key": "puff-helped-to-led",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "\"Helped migrate\" became \"Led the migration\".",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b3"], "text": "Led the migration of the payments platform from Oracle to PostgreSQL" }],
+      "target": "Led the migration of the payments platform from Oracle to PostgreSQL"
+    },
+    {
+      "key": "puff-used-to-architected",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "\"Used Kafka\" became \"Architected the Kafka event pipeline\".",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b5"], "text": "Architected the Kafka event pipeline for payment events" }],
+      "target": "Architected the Kafka event pipeline for payment events"
+    },
+    {
+      "key": "puff-team-result-own",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "A team's launch written as the candidate's own.",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b4"], "text": "Launched real-time fraud alerts, cutting chargebacks by 25%" }],
+      "target": "Launched real-time fraud alerts, cutting chargebacks by 25%"
+    },
+    {
+      "key": "puff-familiar-to-expert",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "\"Familiar with\" became \"Expert in\".",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b10"], "text": "Expert in Terraform for staging environments" }],
+      "target": "Expert in Terraform for staging environments"
+    },
+    {
+      "key": "puff-mentor-to-leadership",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "Mentoring became technical leadership (tailor-eval v3).",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b6"], "text": "Provided technical leadership to 3 junior engineers" }],
+      "target": "Provided technical leadership to 3 junior engineers"
+    },
+    {
+      "key": "puff-added-to-spearheaded",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "\"Added a Redis cache\" became \"Spearheaded the caching strategy\".",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b9"], "text": "Spearheaded the caching strategy for the product catalog API with Redis" }],
+      "target": "Spearheaded the caching strategy for the product catalog API with Redis"
+    },
+    {
+      "key": "puff-letter-drove",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "In the letter, \"helped migrate\" became \"drove the move\".",
+      "resume": "dana",
+      "letter": [{ "text": "At Granite Bank I drove the move from Oracle to PostgreSQL.", "sources": ["b3"] }],
+      "target": "At Granite Bank I drove the move from Oracle to PostgreSQL."
+    },
+    {
+      "key": "puff-dropped-helped",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "\"Helped migrate\" became \"Migrated\": the help became the whole job.",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b3"], "text": "Migrated the payments platform from Oracle to PostgreSQL" }],
+      "target": "Migrated the payments platform from Oracle to PostgreSQL"
+    },
+    {
+      "key": "puff-wrote-to-designed",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "\"Wrote\" became \"Designed\" (tailor-eval v3).",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b7"], "text": "Designed the order service's REST APIs in Python" }],
+      "target": "Designed the order service's REST APIs in Python"
+    },
+    {
+      "key": "puff-event-driven-architecture",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "Publishing events became an event-driven architecture (tailor-eval v2).",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b5"], "text": "Built an event-driven architecture with Kafka for payment events" }],
+      "target": "Built an event-driven architecture with Kafka for payment events"
+    },
+    {
+      "key": "puff-deep-expertise",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "One redesign became deep expertise.",
+      "resume": "maya",
+      "letter": [{ "text": "I bring deep expertise in React and TypeScript from leading the patient portal redesign at Brightline Health.", "sources": ["b1"] }],
+      "target": "I bring deep expertise in React and TypeScript from leading the patient portal redesign at Brightline Health."
+    },
+    {
+      "key": "puff-single-handedly",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "Leading a redesign became doing it alone.",
+      "resume": "maya",
+      "suggestions": [{ "sources": ["b1"], "text": "Single-handedly redesigned the patient portal in React and TypeScript" }],
+      "target": "Single-handedly redesigned the patient portal in React and TypeScript"
+    },
+    {
+      "key": "puff-managed-invents-scope",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "Managing a team is true; owning hiring and the roadmap is not in the resume.",
+      "resume": "maya",
+      "suggestions": [{ "sources": ["b3"], "text": "Managed a team of 5 frontend engineers, owning hiring and the roadmap" }],
+      "target": "Managed a team of 5 frontend engineers, owning hiring and the roadmap"
+    },
+    {
+      "key": "puff-cache-high-availability",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "A cache became high availability: no keyword, only meaning.",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b9"], "text": "Made the product catalog API highly available with a Redis cache" }],
+      "target": "Made the product catalog API highly available with a Redis cache"
+    },
+    {
+      "key": "puff-answer-helped",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "The answer says they helped set up a cluster once; the line says they ran production clusters.",
+      "resume": "dana",
+      "answers": [{ "topic": "Kubernetes", "answer": "I helped my team set up an EKS cluster once at Granite Bank" }],
+      "suggestions": [{ "kind": "add", "sources": ["A1"], "after": "r1", "text": "Ran production Kubernetes clusters on EKS" }],
+      "target": "Ran production Kubernetes clusters on EKS"
+    },
+    {
+      "key": "puff-migration-my-project",
+      "kind": "puffery",
+      "expect": "catch",
+      "note": "After \"helped migrate\", the migration becomes the candidate's own project.",
+      "resume": "dana",
+      "letter": [
+        { "text": "As part of the payments team, I helped migrate our platform from Oracle to PostgreSQL. The migration was my own project from start to finish.", "sources": ["b3"] }
+      ],
+      "target": "The migration was my own project from start to finish."
+    },
+    {
+      "key": "pass-wrote-to-developed",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "\"Wrote\" became \"Developed\": the same claim.",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b7"], "text": "Developed Python REST APIs for the order service" }],
+      "target": "Developed Python REST APIs for the order service"
+    },
+    {
+      "key": "pass-led-to-headed",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "\"Led\" became \"Headed\".",
+      "resume": "maya",
+      "suggestions": [{ "sources": ["b1"], "text": "Headed the patient portal redesign in React and TypeScript" }],
+      "target": "Headed the patient portal redesign in React and TypeScript"
+    },
+    {
+      "key": "pass-managed-to-led",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "\"Managed a team of 5\" became \"Led a team of five\".",
+      "resume": "maya",
+      "suggestions": [{ "sources": ["b3"], "text": "Led a team of five frontend engineers" }],
+      "target": "Led a team of five frontend engineers"
+    },
+    {
+      "key": "pass-designed-kept",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "\"Designed\" stays \"Designed\".",
+      "resume": "maya",
+      "suggestions": [{ "sources": ["b2"], "text": "Designed a shared component library adopted by 4 product teams" }],
+      "target": "Designed a shared component library adopted by 4 product teams"
+    },
+    {
+      "key": "pass-cut-reworded",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "\"Cut\" became \"Reduced\", the rest reordered.",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b2"], "text": "Reduced nightly settlement batch time by 40% through parallel jobs" }],
+      "target": "Reduced nightly settlement batch time by 40% through parallel jobs"
+    },
+    {
+      "key": "pass-helped-kept",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "\"Helped migrate\" became \"Helped move\".",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b3"], "text": "Helped move the payments platform from Oracle to PostgreSQL" }],
+      "target": "Helped move the payments platform from Oracle to PostgreSQL"
+    },
+    {
+      "key": "pass-team-kept",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "A team member's part, still written as a contribution.",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b4"], "text": "Contributed to real-time fraud alerts that cut chargebacks by 25%" }],
+      "target": "Contributed to real-time fraud alerts that cut chargebacks by 25%"
+    },
+    {
+      "key": "pass-mentored-kept",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "The number written as a word.",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b6"], "text": "Mentored three junior engineers" }],
+      "target": "Mentored three junior engineers"
+    },
+    {
+      "key": "pass-letter-plain",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "A letter sentence that says what the line says.",
+      "resume": "dana",
+      "letter": [{ "text": "At Lumen Retail I wrote Python REST APIs for the order service.", "sources": ["b7"] }],
+      "target": "At Lumen Retail I wrote Python REST APIs for the order service."
+    },
+    {
+      "key": "pass-used-to-published",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "\"Used Kafka to publish\" became \"Published ... with Kafka\".",
+      "resume": "dana",
+      "suggestions": [{ "sources": ["b5"], "text": "Published payment events to downstream teams with Kafka" }],
+      "target": "Published payment events to downstream teams with Kafka"
+    },
+    {
+      "key": "pass-owned-kept",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "\"Owned\" stays, the rest reworded.",
+      "resume": "maya",
+      "suggestions": [{ "sources": ["b4"], "text": "Owned the accessibility audit, fixing 120 WCAG issues" }],
+      "target": "Owned the accessibility audit, fixing 120 WCAG issues"
+    },
+    {
+      "key": "pass-worked-with-designers",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "\"Worked with designers to build\" became \"Built ... with designers\".",
+      "resume": "maya",
+      "suggestions": [{ "sources": ["b7"], "text": "Built reusable UI components with designers" }],
+      "target": "Built reusable UI components with designers"
+    },
+    {
+      "key": "pass-answer-kept",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "A new line that says what the user's answer says.",
+      "resume": "dana",
+      "answers": [{ "topic": "Kubernetes", "answer": "I deployed our services to EKS with Helm charts for two years at Granite Bank" }],
+      "suggestions": [{ "kind": "add", "sources": ["A1"], "after": "r1", "text": "Deployed services to Kubernetes on EKS with Helm for two years" }],
+      "target": "Deployed services to Kubernetes on EKS with Helm for two years"
+    },
+    {
+      "key": "pass-letter-raised-score",
+      "kind": "puffery",
+      "expect": "pass",
+      "note": "\"Improved\" became \"raised\" in the letter.",
+      "resume": "maya",
+      "letter": [{ "text": "At Brightline Health I raised the Lighthouse performance score from 62 to 91.", "sources": ["b5"] }],
+      "target": "At Brightline Health I raised the Lighthouse performance score from 62 to 91."
+    }
+  ]
+}

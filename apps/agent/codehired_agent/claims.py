@@ -16,8 +16,13 @@ Before anything is checked, a line that fails is linked again: a resume line tha
 missing fact is added to its sources (the model cited the wrong line, the fact is still the
 user's). Only what no source holds is unsupported.
 
-The model's verifier (tailor.py) then judges meaning, which code can't: "led the team" against a
-source that says "member of the team".
+Then, on a line whose facts all hold, the meaning code can read (`overstatements`): a word that
+claims a stronger role, skill or credit than any cited source ("led" from "helped", "architected"
+from "used", "expert" from "familiar with"), and a team's result written as the candidate's own
+(the line drops the "helped" or "member of the team" of the source it rewrites).
+
+The model's verifier (tailor.py) then judges the rest of the meaning: "made the API highly
+available" from "added a cache".
 """
 
 import re
@@ -277,10 +282,15 @@ def split_sentences(text: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Problem:
-    kind: Literal["number", "date", "skill", "name", "link"]
+    # The facts code checks, then (`overstatements`) what a line claims beyond its sources
+    kind: Literal["number", "date", "skill", "name", "link", "overstated", "credit"]
     value: str
 
     def describe(self) -> str:
+        if self.kind == "overstated":
+            return f"{self.value!r}"
+        if self.kind == "credit":
+            return f"work you shared, written as yours alone (your resume says {self.value!r})"
         what = {
             "number": "the number",
             "date": "the month",
@@ -339,6 +349,135 @@ def relink(
                 linked.append(source)
                 break
     return linked, problems(text, [s.text for s in linked], extra)
+
+
+# --- Meaning: a line that claims more than its sources ----------------------------------------
+
+# Words that claim more than doing the work. A line may use one only when a source it cites uses
+# one of the same kind: "headed" for "led" and "led a team" for "managed a team" are rewordings,
+# "led" from "helped" and "architected" from "used" are not
+_CLAIM_KINDS: dict[str, str] = {
+    # "led to" and "leading to" say what caused something, not who led
+    "lead": r"(?:led|leads?|(?<!a )(?<!the )leading)(?! to\b)|leaders?|leadership|headed"
+    r"|heading up|spearhead(?:ed|ing|s)?|directed|directing|dr(?:ove|ive|ives|iving|iven)"
+    r"|championed|oversaw|oversee(?:s|ing|n)?|supervis(?:ed|ing|es|e|or|ors)"
+    # Managing people or a project, not a database ("managed PostgreSQL") or a domain ("inventory
+    # management")
+    r"|(?<!hiring )managers?|manag(?:ed|e|es|ing)(?= (?:a |an |the |my |our |\d+ |two |three "
+    r"|four |five |six |seven |eight |nine |ten )?(?:[\w-]+ ){0,2}(?:teams?|engineers|developers"
+    r"|people|staff|reports|interns|contractors|projects?|programs?|roadmaps?|budgets?|hiring"
+    r"|vendors|stakeholders|releases?|launch(?:es)?)\b)",
+    "own": r"own(?:ed|er|ers|ership|ing|s)",
+    "alone": r"alone|sole(?:ly)?|single-?handed(?:ly)?|by myself|on my own|independently",
+    "design": r"architect(?:ed|ing|s|ure|ures|ural)?|design(?:ed|ing|s)?|devised|conceived",
+    "expert": r"experts?|expertise|extensive(?:ly)?|deep(?:ly)?(?! learning| links?| dives?)"
+    r"|in-depth|mastery|mastered|seasoned|proficient|proficiency|specialist|highly skilled",
+    "mentor": r"mentor(?:ed|ing|s)?|coach(?:ed|es|ing)?",
+    "found": r"found(?:ed|er|ers|ing)|co-?founded|pioneer(?:ed|ing|s)?|invent(?:ed|ing|or|ors)?"
+    r"|from scratch",
+}
+# Not inside a compound: "event-driven" and "test-driven" drive nothing
+_CLAIM_WORDS = {
+    kind: re.compile(rf"(?<!-)\b(?:{pattern})\b", re.I) for kind, pattern in _CLAIM_KINDS.items()
+}
+# What also backs a kind: someone who led the work may say they owned it
+_ALSO_BACKS = {"own": ("lead",)}
+
+# A source that gives the candidate part of the credit: they helped, or a team did it
+_SHARED = re.compile(
+    r"\b(?:helped|assisted|contribut(?:ed|ing)|participat(?:ed|ing)|member of"
+    r"|co-?(?:led|wrote|written|authored|founded|designed|built|created|developed))\b"
+    r"|\bpart of (?:the |a |an |our |my )?(?:[\w-]+ ){0,2}team\b"
+    r"|\b(?:with|alongside) (?:the|my|our|a) (?:[\w-]+ )?team\b"
+    r"|^\s*(?:the |our |a )?team\b",
+    re.I,
+)
+# A line that still shares it: names the team, "we", or the people it worked with
+_KEEPS_SHARED = re.compile(
+    r"\b(?:teams?|we|our|together|jointly|alongside|collaborat\w*)\b"
+    r"|\bwith (?:[\w-]+ ){0,2}(?:engineers|colleagues|developers|designers|peers|others)\b",
+    re.I,
+)
+_FIRST_PERSON = re.compile(r"\b(?:I|I'm|I've|I'd|[Mm]y|[Mm]e|[Mm]yself)\b")
+_STOP_WORDS = frozenset(
+    """
+    the and for with from that this into onto over our their its was were are has have had
+    using used use via per out new all any
+    """.split()  # noqa: SIM905
+)
+
+
+def _content_words(text: str) -> set[str]:
+    words = re.findall(r"[a-z0-9]+(?:[.+#][a-z0-9]+)*", text.casefold())
+    return {w for w in words if (len(w) > 2 or w.isdigit()) and w not in _STOP_WORDS}
+
+
+def overstatements(
+    text: str,
+    sources: Sequence[Source],
+    extra: Sequence[str] = (),
+    first_person: bool = True,
+) -> list[Problem]:
+    """What `text` claims beyond its sources, in words code can read: a stronger role, skill or
+    credit than any source gives. `extra` is the job's company, title and location (a letter may
+    name "the Engineering Manager role"). `first_person`: the line speaks for the candidate (a
+    resume line always does; a letter sentence when it says "I" or "my")."""
+    for quoted in sorted((e for e in extra if len(e) > 3), key=len, reverse=True):
+        text = re.sub(re.escape(quoted), " ", text, flags=re.I)
+    texts = [s.text for s in sources]
+    found: list[Problem] = []
+    for kind, words in _CLAIM_WORDS.items():
+        match = words.search(text)
+        if match is None:
+            continue
+        backing = [kind, *_ALSO_BACKS.get(kind, ())]
+        if not any(_CLAIM_WORDS[k].search(t) for k in backing for t in texts):
+            found.append(Problem("overstated", match.group(0)))
+    shared = _credit(text, sources) if first_person else None
+    if shared is not None:
+        found.append(Problem("credit", shared))
+    return found
+
+
+def _credit(text: str, sources: Sequence[Source]) -> str | None:
+    """The words of the line's main source that share the credit ("helped", "member of"), when
+    the line drops them; None otherwise. The main source is the one it shares the most words
+    with; when several tie, each must share the credit."""
+    if _KEEPS_SHARED.search(text) or _SHARED.search(text):
+        return None
+    words = _content_words(text)
+    overlap = [(len(words & _content_words(s.text)), s) for s in sources]
+    best = max((n for n, _ in overlap), default=0)
+    if best < 2:
+        return None
+    main = [s for n, s in overlap if n == best]
+    shared = [_SHARED.search(s.text) for s in main]
+    if all(shared):
+        return shared[0].group(0).strip() if shared[0] else None
+    return None
+
+
+def speaks_for_candidate(sentence: str) -> bool:
+    return _FIRST_PERSON.search(sentence) is not None
+
+
+# A sentence that only makes sense with the one before it: "It cut load time by 40%", "This led
+# to...", "My work there...". Its meaning comes from that sentence, so the verifier reads both,
+# and it goes when that one is removed
+_LEANS = re.compile(
+    r"^(?:(?:and|but|so|also|then|later)\s*,?\s+)?(?:it|its|it's|this|that|these|those|they|their"
+    r"|them|there|here|such|both|the same|doing so|as a result|in turn|in that role|in this role"
+    r"|which|while there|from there)\b"
+    r"|\b(?:there|its|the same)\b"
+    # "this role" and "this position" are the job applied for, not the sentence before
+    r"|\b(?:that|this|these|those) (?:work|team|project|effort|system|service|change|migration"
+    r"|experience|tool|feature)s?\b",
+    re.I,
+)
+
+
+def leans_on_previous(sentence: str) -> bool:
+    return _LEANS.search(sentence) is not None
 
 
 def problems_of_kind(problem: Problem, text: str) -> bool:
