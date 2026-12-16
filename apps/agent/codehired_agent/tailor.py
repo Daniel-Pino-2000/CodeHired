@@ -249,6 +249,8 @@ class ResumeView:
     skills: list[str] | None = None
     # When the user reviewed the structured resume it came from; None for the file's lines
     reviewed_at: str | None = None
+    # A role's employer, by the role's id: a new line from an answer that names it goes there
+    companies: dict[str, str] = field(default_factory=lambda: {})
     intro: str = "The candidate's resume, one line each (contact details removed):"
 
 
@@ -315,7 +317,10 @@ def structured_view(reviewed: ReviewedResume) -> ResumeView:
     if resume.experience:
         view.listing.append("Experience:")
         for role in resume.experience:
-            lines(role.bullets, header(role.id, _role_header(role)))
+            role_id = header(role.id, _role_header(role))
+            if role_id and _between(role.company):
+                view.companies[role_id] = _between(role.company)
+            lines(role.bullets, role_id)
     if resume.education:
         view.listing.append("Education:")
         for entry in resume.education:
@@ -535,13 +540,24 @@ def _place(
     by_id: dict[str, Source],
 ) -> str:
     """Where a new line goes: the line or header `after` names; else after the last line it
-    cites, else last under the first header it cites. "" when it names no place."""
+    cites, else last under the first header it cites, else under the one role whose employer the
+    answers it cites name. "" when it names no place."""
     named = by_id.get(after.strip().casefold())
     if named is not None and (named.id in view.replaceable or named.id in view.headers):
         return named.id
     if lines:
         return lines[-1]
-    return next((s.id for s in direct if s.id in view.headers), "")
+    header = next((s.id for s in direct if s.id in view.headers), "")
+    if header:
+        return header
+    # An answer that names one employer of the resume ("a Redis cache at Hooli"): under that role
+    answers = " ".join(s.text for s in direct if s.kind == "answer").casefold()
+    roles = [
+        role
+        for role, company in view.companies.items()
+        if re.search(rf"(?<!\w){re.escape(company.casefold())}(?!\w)", answers)
+    ]
+    return roles[0] if len(roles) == 1 else ""
 
 
 def _skill_names(text: str) -> list[str]:
@@ -663,13 +679,8 @@ async def tailor(
     """Tailors from the structured resume when the user reviewed one (`reviewed`), else from the
     file's lines. `profile_skills` (names, as the profile shows them) are background only: never
     a source. Raises `TailorError`, or the provider's `ProviderError`."""
-    view = structured_view(reviewed) if reviewed is not None else line_view(resume_text)
-    if not view.sources:
-        raise TailorError("Your resume has no text to work from. Upload it again as a PDF or DOCX.")
+    view = resume_view(resume_text, reviewed)
     answers = answer_sources((fact_label(f), f.answer) for f in facts)
-    every = [*view.sources, *answers]
-    by_id = {s.id.casefold(): s for s in every}
-    order = {source_id: n for n, source_id in enumerate(view.replaceable)}
 
     usage = Usage()
     generated, usage = await ask_json(
@@ -678,7 +689,7 @@ async def tailor(
             Message(role="system", content=tailor_prompt(structured=reviewed is not None)),
             Message(
                 role="user",
-                content=_generate_request(job, view, answers, _background(profile_skills)),
+                content=_generate_request(job, view, answers, background_skills(profile_skills)),
             ),
         ],
         TAILOR_SCHEMA,
@@ -686,15 +697,88 @@ async def tailor(
         usage,
         token_budget,
     )
+    # The role and the company only, never the description: naming them is not a claim about the
+    # candidate, and the posting's text never reaches the verifier
+    role = " ".join(f"{job.title} at {job.company}".split())[:200]
+    checked = await check_and_verify(
+        provider,
+        view,
+        answers,
+        generated.suggestions,
+        generated.cover_letter,
+        letter_extra=[job.company, job.title, job.location],
+        verify_intro=[
+            f'The candidate is applying for this role: "{role}". Naming the role or the company,'
+            " or saying the candidate wants it, is not a claim about the candidate.",
+        ],
+        usage=usage,
+        token_budget=token_budget,
+    )
+    return Tailoring(
+        job_id=job.id,
+        greeting=GREETING,
+        cover_letter=checked.letter,
+        closing=CLOSING,
+        suggestions=checked.suggestions,
+        removed=checked.removed,
+        sources=checked.sources,
+        resume_reviewed_at=view.reviewed_at,
+        answers_used=len(answers),
+        model=provider.model,
+        prompt_version=TAILOR_PROMPT_VERSION,
+        input_tokens=checked.usage.input_tokens,
+        output_tokens=checked.usage.output_tokens,
+        generated_at=now().isoformat(timespec="seconds"),
+    )
+
+
+def resume_view(resume_text: str, reviewed: ReviewedResume | None) -> ResumeView:
+    """The structured resume the user reviewed, else the file's lines. Raises `TailorError` when
+    there is nothing to work from."""
+    view = structured_view(reviewed) if reviewed is not None else line_view(resume_text)
+    if not view.sources:
+        raise TailorError("Your resume has no text to work from. Upload it again as a PDF or DOCX.")
+    return view
+
+
+@dataclass
+class Checked:
+    """What passed the code checks and the verifier, what they removed, and the sources cited."""
+
+    letter: list[LetterParagraph]
+    suggestions: list[Suggestion]
+    removed: list[Removed]
+    sources: list[SourceLine]
+    usage: Usage
+
+
+async def check_and_verify(
+    provider: ChatProvider,
+    view: ResumeView,
+    answers: Sequence[Source],
+    suggestions: Sequence[ModelSuggestion],
+    letter: Sequence[ModelParagraph] = (),
+    *,
+    letter_extra: Sequence[str] = (),
+    verify_intro: Sequence[str] = (),
+    usage: Usage,
+    token_budget: int,
+) -> Checked:
+    """Steps 3 and 4 for what the model wrote: the code checks on every letter sentence and
+    resume change, then one verifier call on what passed. Tailoring for a job and strengthening
+    for target roles (strengthen.py) both run it. `letter_extra`: words a letter may name that are
+    no claim (the company); `verify_intro`: what the verifier is told first."""
+    every = [*view.sources, *answers]
+    by_id = {s.id.casefold(): s for s in every}
+    order = {source_id: n for n, source_id in enumerate(view.replaceable)}
 
     removed: list[Removed] = []
-    letter_extra = [job.company, job.title, job.location]
     # The letter's sentences and the suggestions that pass the code checks
     sentences: list[_Sentence] = []
     # The sentence before, as written, when it passed: its place in `sentences`
     previous: int | None = None
     written = 0
-    for index, paragraph in enumerate(generated.cover_letter[:MAX_PARAGRAPHS]):
+    for index, paragraph in enumerate(letter[:MAX_PARAGRAPHS]):
         _, cited = _cited(paragraph.sources, by_id, view.parents)
         # Source ids belong in `sources`, not in the letter's text
         text = SOURCE_IDS.sub("", paragraph.text[: MAX_ITEM_CHARS * 4])
@@ -722,7 +806,7 @@ async def tailor(
 
     changes: list[_Change] = []
     skills_seen = False
-    for suggestion in generated.suggestions:
+    for suggestion in suggestions:
         text = " ".join(SOURCE_IDS.sub("", suggestion.text).split())[:MAX_ITEM_CHARS]
         if not text:
             continue
@@ -799,7 +883,7 @@ async def tailor(
             provider,
             [
                 Message(role="system", content=tailor_verify_prompt()),
-                Message(role="user", content=_verify_request(job, items, view.parents)),
+                Message(role="user", content=_verify_request(verify_intro, items, view.parents)),
             ],
             VERIFY_SCHEMA,
             ModelVerification,
@@ -860,29 +944,20 @@ async def tailor(
                 continue
         kept_suggestions.append(change.suggestion(f"S{len(kept_suggestions) + 1}"))
 
-    letter = [
+    kept_letter = [
         LetterParagraph(text=" ".join(texts), sources=ids)
         for _, (texts, ids) in sorted(paragraphs.items())
     ]
     # With the line or header a new line goes after, so the page can check it is still there
-    cited_ids = {i for p in letter for i in p.sources} | {
+    cited_ids = {i for p in kept_letter for i in p.sources} | {
         i for s in kept_suggestions for i in [*s.sources, s.after] if i
     }
-    return Tailoring(
-        job_id=job.id,
-        greeting=GREETING,
-        cover_letter=letter,
-        closing=CLOSING,
+    return Checked(
+        letter=kept_letter,
         suggestions=kept_suggestions,
         removed=removed,
         sources=[SourceLine(id=s.id, kind=s.kind, text=s.text) for s in every if s.id in cited_ids],
-        resume_reviewed_at=view.reviewed_at,
-        answers_used=len(answers),
-        model=provider.model,
-        prompt_version=TAILOR_PROMPT_VERSION,
-        input_tokens=usage.input_tokens,
-        output_tokens=usage.output_tokens,
-        generated_at=now().isoformat(timespec="seconds"),
+        usage=usage,
     )
 
 
@@ -909,7 +984,7 @@ def _cited(
     return direct, found
 
 
-def _background(skills: Sequence[str]) -> list[str]:
+def background_skills(skills: Sequence[str]) -> list[str]:
     seen: set[str] = set()
     kept: list[str] = []
     for skill in skills:
@@ -1040,17 +1115,9 @@ def _generate_request(
 
 
 def _verify_request(
-    job: JobDetail, items: Sequence[_Item], parents: dict[str, str] | None = None
+    intro: Sequence[str], items: Sequence[_Item], parents: dict[str, str] | None = None
 ) -> str:
-    # The role and the company only, never the description: naming them is not a claim about the
-    # candidate, and the posting's text never reaches this step
-    role = " ".join(f"{job.title} at {job.company}".split())[:200]
-    parts = [
-        f'The candidate is applying for this role: "{role}". Naming the role or the company, or'
-        " saying the candidate wants it, is not a claim about the candidate.",
-        "",
-        "Check each item against its own sources.",
-    ]
+    parts = [*intro, *([""] if intro else []), "Check each item against its own sources."]
     for item in items:
         parts += ["", f"Item {item.id}: {item.text}"]
         if item.before:

@@ -81,6 +81,27 @@ def test_answers_carry_what_was_asked_and_no_answers_are_dropped() -> None:
     assert not is_yes_answer("  never ")
 
 
+def test_an_answer_that_opens_with_no_is_no() -> None:
+    for answer in (
+        "No, never used it.",
+        "Never at work, only in a course",
+        "Nope",
+        "I haven\u2019t, sorry",
+        "I have never used it",
+        "Not yet.",
+        "None at work",
+    ):
+        assert not is_yes_answer(answer), answer
+    for answer in (
+        "Yes, at Initech",
+        "Nothing big, but I wrote the Kafka consumers at Acme",
+        "Notably at Acme: two years on EKS",
+        "I did, at Acme",
+        "Two years on EKS",
+    ):
+        assert is_yes_answer(answer), answer
+
+
 def test_splits_sentences_but_not_names_with_dots() -> None:
     assert split_sentences('I built Node.js apps. Then I moved on! "Next" one.') == [
         "I built Node.js apps.",
@@ -102,6 +123,15 @@ def test_possessives_source_ids_and_words_after_a_colon_are_no_new_names() -> No
 def test_million_is_a_number_either_way() -> None:
     assert kinds("I served millions of users.", ["for 1.2 million users"]) == []
     assert kinds("I served 3 million users.", ["for 1.2 million users"]) == [("number", "3")]
+
+
+def test_a_number_with_a_plus_says_more_than_the_number() -> None:
+    # Found running the strengthen mode (#135): "300 merchants" became "300+ merchants"
+    source = ["Built React components for the checkout used by 300 merchants"]
+    assert kinds("Built React components for 300+ merchants", source) == [("number", "300+")]
+    assert kinds("Served 1,200+ users", ["Served 1,200 users"]) == [("number", "1200+")]
+    assert kinds("Served 300+ merchants", ["Served 300+ merchants"]) == []
+    assert kinds("Wrote C++ for 3 apps", ["Wrote C++ for 3 apps"]) == []
 
 
 def test_a_word_made_from_a_technology_is_that_skill_not_a_name() -> None:

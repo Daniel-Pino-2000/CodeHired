@@ -1,5 +1,5 @@
 import type { ReviewedResume } from '@codehired/shared/api'
-import type { Tailoring, TailorSource, TailorSuggestion } from '../services/agent.ts'
+import type { ResumeChanges, Tailoring, TailorSource, TailorSuggestion } from '../services/agent.ts'
 
 // What "Tailor my application" (#135) needs to build the full rewritten resume (resumeDraft.ts)
 // and the cover letter's download: the file's lines as the agent numbered them, checks that the
@@ -51,6 +51,9 @@ export function matchesSources (lines: ResumeLine[], sources: TailorSource[]) {
     })
 }
 
+// The lines and answers a result cites, by id
+export const sourceMap = (result: Pick<ResumeChanges, 'sources'>) => new Map(result.sources.map((source) => [source.id, source]))
+
 // The cover letter as paragraphs; a closing such as "Sincerely,\nAda" keeps its line breaks
 export function letterParagraphs (result: Pick<Tailoring, 'greeting' | 'cover_letter' | 'closing'>): string[] {
   return [result.greeting, ...result.cover_letter.map((p) => p.text), result.closing]
@@ -62,7 +65,7 @@ export function letterParagraphs (result: Pick<Tailoring, 'greeting' | 'cover_le
 
 // False when the reviewed resume isn't the one the result was written from (reviewed again since),
 // or the place of a change is gone: the line it replaces, or the line or header a new line follows
-export function matchesReviewed (reviewed: ReviewedResume, result: Pick<Tailoring, 'resume_reviewed_at' | 'suggestions'>) {
+export function matchesReviewed (reviewed: ReviewedResume, result: Pick<ResumeChanges, 'resume_reviewed_at' | 'suggestions'>) {
   if (reviewed.reviewedAt !== result.resume_reviewed_at) return false
   const { resume } = reviewed
   const ids = new Set([

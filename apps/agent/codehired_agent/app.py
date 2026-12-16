@@ -4,7 +4,8 @@ the fit check.
 `POST /agent/chat` builds an MCP server bound to the caller's own session (cookie forwarded to the
 CodeHired API), connects to it in process as an MCP client and runs the agent loop over it.
 `POST /agent/fit-check` runs a short fixed workflow instead (fitcheck.py) and answers with JSON, as
-do `POST /agent/tailor/questions` and `POST /agent/tailor` (tailor.py, #135), and
+do `POST /agent/tailor/questions` and `POST /agent/tailor` (tailor.py, #135),
+`POST /agent/strengthen/questions` and `POST /agent/strengthen` (strengthen.py, #135), and
 `POST /agent/resume/parse` (resume_parse.py, #135).
 
 State that must outlive a request (pending writes, each posting's requirements, the daily counts)
@@ -41,7 +42,7 @@ from codehired_agent.fitcheck import (
 )
 from codehired_agent.loop import MODEL_DAILY_LIMIT_MESSAGE, Guards, run_agent
 from codehired_agent.mcp_server import build_server
-from codehired_agent.models import Application, JobDetail, ResumeFact
+from codehired_agent.models import Application, Job, JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.pending import (
     PendingActionExpired,
     PendingActionNotFound,
@@ -58,7 +59,25 @@ from codehired_agent.providers.base import (
 from codehired_agent.providers.retry import RetryOnRateLimit
 from codehired_agent.ratelimit import RateLimiter
 from codehired_agent.resume_parse import ResumeParse, ResumeParseError, parse_resume
-from codehired_agent.tailor import GapQuestion, TailorError, Tailoring, gap_questions, tailor
+from codehired_agent.strengthen import (
+    MAX_TARGET_JOBS,
+    NO_SKILLS_MESSAGE,
+    NO_TARGETS_MESSAGE,
+    StrengthenError,
+    Strengthening,
+    TargetRoles,
+    strengthen,
+    strengthen_questions,
+    target_roles,
+)
+from codehired_agent.tailor import (
+    GapQuestion,
+    TailorError,
+    Tailoring,
+    gap_questions,
+    resume_view,
+    tailor,
+)
 from codehired_agent.tools.applications import PendingActionInfo
 from codehired_agent.tools.fit import (
     Candidate,
@@ -99,6 +118,14 @@ NO_RESUME_TEXT_MESSAGE = (
 RESUME_PARSES_USED_MESSAGE = (
     "Reading your resume counts as {units} of your {limit} daily agent messages, and you have "
     "fewer left today. They reset at 00:00 UTC."
+)
+SIGN_IN_TO_STRENGTHEN_MESSAGE = "Sign in to strengthen your resume."
+STRENGTHEN_NOT_SET_UP_MESSAGE = (
+    "Strengthening your resume isn't set up on this server yet: it has no language model key."
+)
+STRENGTHENS_USED_MESSAGE = (
+    "Strengthening your resume counts as {units} of your {limit} daily agent messages, and you "
+    "have fewer left today. They reset at 00:00 UTC."
 )
 TAILORS_USED_MESSAGE = (
     "Tailoring counts as {units} of your {limit} daily agent messages, and you have fewer left "
@@ -166,6 +193,13 @@ class GapQuestions(BaseModel):
     questions: list[GapQuestion]
     # True when the fit check came from the cache, with no model call
     fit_cached: bool
+
+
+class StrengthenQuestions(BaseModel):
+    """POST /agent/strengthen/questions' answer: the target roles and the questions to ask."""
+
+    targets: TargetRoles
+    questions: list[GapQuestion]
 
 
 class ConfirmedAction(BaseModel):
@@ -447,15 +481,33 @@ def create_app(
             raise HTTPException(401, SIGN_IN_TO_TAILOR_MESSAGE) from exc
         except ApiError as exc:
             raise HTTPException(502, str(exc)) from exc
+        return client, job, resume_text_or_stop(resume_text), facts
+
+    def resume_text_or_stop(resume_text: str | None) -> str:
+        """The uploaded resume's text, or in development without uploads the local resume file
+        as the fit check reads it; a 422 without either."""
         if not resume_text and settings.agent_resume_path:
-            # Development without file uploads: the local resume file, as the fit check reads it
             try:
                 resume_text = read_resume_file(settings.agent_resume_path)
             except CandidateError as exc:
                 raise HTTPException(422, NO_RESUME_MESSAGE) from exc
         if not resume_text or not resume_text.strip():
             raise HTTPException(422, NO_RESUME_MESSAGE)
-        return client, job, resume_text, facts
+        return resume_text
+
+    async def take_tailor_units(user_id: int, message: str) -> None:
+        """Tailoring and strengthening each count as several of the day's agent messages."""
+        if usage.chats_per_user <= 0:
+            return
+        units = settings.agent_tailor_chat_units
+        try:
+            await usage.take_chat(user_id, units)
+        except ChatsUsedUp as exc:
+            raise HTTPException(
+                429,
+                message.format(units=units, limit=exc.limit),
+                headers={"Retry-After": str(usage.seconds_until_reset())},
+            ) from exc
 
     @app.post("/agent/tailor/questions")
     async def tailor_questions(  # pyright: ignore[reportUnusedFunction]
@@ -505,16 +557,7 @@ def create_app(
         skills = [technology_label(slug) or slug for slug in profile.skills]
         rate_limit(request)
         tokens_left = await tokens_left_or_stop()
-        if usage.chats_per_user > 0:
-            units = settings.agent_tailor_chat_units
-            try:
-                await usage.take_chat(user_id, units)
-            except ChatsUsedUp as exc:
-                raise HTTPException(
-                    429,
-                    TAILORS_USED_MESSAGE.format(units=units, limit=exc.limit),
-                    headers={"Retry-After": str(usage.seconds_until_reset())},
-                ) from exc
+        await take_tailor_units(user_id, TAILORS_USED_MESSAGE)
         budget = settings.agent_tailor_token_budget
         if tokens_left is not None:
             budget = min(budget, tokens_left)
@@ -534,6 +577,90 @@ def create_app(
         except (ProviderError, TailorError) as exc:
             raise HTTPException(502, str(exc)) from exc
         await count_tokens("tailoring", result.input_tokens + result.output_tokens)
+        return result
+
+    async def strengthen_inputs(
+        session: str | None,
+    ) -> tuple[ApiClient, str, list[ResumeFact], ReviewedResume | None, list[Job]]:
+        """The resume's text, the saved answers, the reviewed resume and the target jobs (the
+        top recommended ones), or the HTTP error that says why not."""
+        if not session:
+            raise HTTPException(401, SIGN_IN_TO_STRENGTHEN_MESSAGE)
+        if model is None:
+            raise HTTPException(503, STRENGTHEN_NOT_SET_UP_MESSAGE)
+        client = ApiClient(settings.codehired_api_url, session_token=session)
+        try:
+            resume_text = await client.get_resume_text()
+            facts = await client.get_resume_facts()
+            reviewed = await client.get_reviewed_resume()
+            targets = await client.get_recommendations(MAX_TARGET_JOBS)
+        except NotSignedInError as exc:
+            raise HTTPException(401, SIGN_IN_TO_STRENGTHEN_MESSAGE) from exc
+        except ApiError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        resume_text = resume_text_or_stop(resume_text)
+        if targets.needs_skills:
+            raise HTTPException(422, NO_SKILLS_MESSAGE)
+        if not targets.data:
+            raise HTTPException(422, NO_TARGETS_MESSAGE)
+        return client, resume_text, facts, reviewed, targets.data
+
+    @app.post("/agent/strengthen/questions")
+    async def strengthen_gap_questions(  # pyright: ignore[reportUnusedFunction]
+        session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> StrengthenQuestions:
+        """Step one of strengthening the resume for the target roles: the top recommended jobs,
+        what they ask for, and a question for each technology several of them ask for that the
+        resume doesn't name. No model call."""
+        _, resume_text, facts, reviewed, jobs = await strengthen_inputs(session)
+        try:
+            view = resume_view(resume_text, reviewed)
+        except TailorError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        targets = target_roles(jobs, view, facts)
+        return StrengthenQuestions(targets=targets, questions=strengthen_questions(targets, facts))
+
+    @app.post("/agent/strengthen")
+    async def strengthen_resume(  # pyright: ignore[reportUnusedFunction]
+        request: Request,
+        session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> Strengthening:
+        """Resume changes for the target roles, from the user's resume and saved answers only,
+        each linked to its source lines and checked twice, as tailoring's are (strengthen.py).
+        Nothing is stored."""
+        client, resume_text, facts, reviewed, jobs = await strengthen_inputs(session)
+        user_id = await verified_user_id(client, SIGN_IN_TO_STRENGTHEN_MESSAGE)
+        try:
+            profile = await client.get_profile()
+        except NotSignedInError as exc:
+            raise HTTPException(401, SIGN_IN_TO_STRENGTHEN_MESSAGE) from exc
+        except ApiError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        skills = [technology_label(slug) or slug for slug in profile.skills]
+        rate_limit(request)
+        tokens_left = await tokens_left_or_stop()
+        await take_tailor_units(user_id, STRENGTHENS_USED_MESSAGE)
+        budget = settings.agent_tailor_token_budget
+        if tokens_left is not None:
+            budget = min(budget, tokens_left)
+        assert model is not None
+        try:
+            result = await strengthen(
+                model,
+                jobs,
+                resume_text,
+                facts,
+                reviewed=reviewed,
+                profile_skills=[*skills, *profile.other_skills],
+                token_budget=budget,
+            )
+        except ProviderRateLimited as exc:
+            raise model_busy(exc) from exc
+        except StrengthenError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except (ProviderError, TailorError) as exc:
+            raise HTTPException(502, str(exc)) from exc
+        await count_tokens("strengthening", result.input_tokens + result.output_tokens)
         return result
 
     @app.post("/agent/resume/parse")

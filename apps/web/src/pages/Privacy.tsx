@@ -80,8 +80,9 @@ export default function PrivacyPage () {
             old one.
           </li>
           <li>
-            <strong>Answers you give</strong> when tailoring an application ("Have you used Kubernetes? Where?"),
-            so the next tailoring can use them. Answering the same question again replaces the old answer.
+            <strong>Answers you give</strong> when tailoring an application or strengthening your resume ("Have
+            you used Kubernetes? Where?"), so the next one can use them. Answering the same question again replaces
+            the old answer.
           </li>
           <li><strong>Saved jobs</strong> and the <strong>applications</strong> you track: company, title, link, status, dates and your notes.</li>
           <li><strong>Job alerts:</strong> the searches you save and how often you want an email about them.</li>
@@ -125,6 +126,11 @@ export default function PrivacyPage () {
             file's text if you haven't), the skills on your profile, your answers to its questions and the job
             posting to Groq, to write a cover letter and suggest resume changes. Contact details are taken out first.
             The result isn't stored: you copy or download what you want.
+          </li>
+          <li>
+            <strong>Strengthen my resume</strong> sends the same resume, skills and answers to Groq, with the titles
+            and technologies of the jobs recommended for you (not their descriptions), to suggest resume changes for
+            those jobs. The result isn't stored either.
           </li>
           <li>
             <strong>The assistant</strong> sends your messages to Groq, with what its tools look up for you: job
