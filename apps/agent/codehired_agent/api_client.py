@@ -23,6 +23,7 @@ from codehired_agent.models import (
     Level,
     PostedWithin,
     Profile,
+    RecommendationsPage,
     ResumeFact,
     ResumeFacts,
     ResumeStatus,
@@ -232,6 +233,14 @@ class ApiClient:
         if response.status_code == 401:
             raise NotSignedInError("their answers are unavailable")
         return _parse(ResumeFacts, _ok(response)).facts
+
+    async def get_recommendations(self, limit: int) -> RecommendationsPage:
+        """The jobs recommended for the signed-in user's profile, best fit first (GET
+        /me/recommendations, #133): the first `limit` of them."""
+        response = await self._get("/me/recommendations", params={"limit": str(limit)})
+        if response.status_code == 401:
+            raise NotSignedInError("their recommendations are unavailable")
+        return _parse(RecommendationsPage, _ok(response))
 
     async def list_applications(self) -> ApplicationList:
         response = await self._get("/me/applications")

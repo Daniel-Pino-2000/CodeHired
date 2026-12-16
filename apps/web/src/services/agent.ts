@@ -154,40 +154,94 @@ export interface TailorRemoved {
   by: 'code' | 'verifier'
 }
 
-export interface Tailoring {
-  job_id: string
-  greeting: string
-  cover_letter: TailorParagraph[]
-  closing: string
+// The resume part of a result: the checked changes, what the checks removed and the sources cited.
+// Tailoring for a job and strengthening for target roles both answer with it.
+export interface ResumeChanges {
   suggestions: TailorSuggestion[]
   removed: TailorRemoved[]
   sources: TailorSource[]
   // The `reviewedAt` of the structured resume it was written from; null when written from the
   // file's lines
   resume_reviewed_at: string | null
+}
+
+export interface Tailoring extends ResumeChanges {
+  job_id: string
+  greeting: string
+  cover_letter: TailorParagraph[]
+  closing: string
   answers_used: number
   model: string
   prompt_version: string
   generated_at: string
 }
 
-async function postAgent<T> (path: string, jobId: string, signal?: AbortSignal): Promise<T> {
+async function postAgent<T> (path: string, body: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${AGENT_URL ?? ''}${path}`, {
     method: 'POST',
     signal,
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ job_id: jobId })
+    body: JSON.stringify(body)
   })
   if (!response.ok) throw await agentError(response)
   return await response.json() as T
 }
 
 export const getGapQuestions = (jobId: string, { signal }: { signal?: AbortSignal } = {}) =>
-  postAgent<GapQuestions>('/agent/tailor/questions', jobId, signal)
+  postAgent<GapQuestions>('/agent/tailor/questions', { job_id: jobId }, signal)
 
 export const tailorApplication = (jobId: string, { signal }: { signal?: AbortSignal } = {}) =>
-  postAgent<Tailoring>('/agent/tailor', jobId, signal)
+  postAgent<Tailoring>('/agent/tailor', { job_id: jobId }, signal)
+
+// Strengthen my resume for my target roles (#135): POST /agent/strengthen/questions, then POST
+// /agent/strengthen. The target roles are the jobs CodeHired recommends for the profile (#133).
+
+export interface TargetJob {
+  id: string
+  title: string
+  company: string
+  level: Level
+}
+
+// A technology the target jobs list
+export interface TargetDemand {
+  // The technology's slug: the topic its gap question's answer is saved under
+  topic: string
+  label: string
+  // How many of the target jobs list it
+  jobs: number
+  // Where the resume names it ("Backend Engineer at Initech, 2020 - 2024", "Skills list",
+  // "Line 4"); empty when it doesn't
+  found_in: string[]
+  // The user said where they used it, in a saved answer
+  answered: boolean
+}
+
+export interface TargetRoles {
+  jobs: TargetJob[]
+  // Most asked first
+  demand: TargetDemand[]
+}
+
+export interface StrengthenQuestions {
+  targets: TargetRoles
+  questions: GapQuestion[]
+}
+
+export interface Strengthening extends ResumeChanges {
+  targets: TargetRoles
+  answers_used: number
+  model: string
+  prompt_version: string
+  generated_at: string
+}
+
+export const getStrengthenQuestions = ({ signal }: { signal?: AbortSignal } = {}) =>
+  postAgent<StrengthenQuestions>('/agent/strengthen/questions', {}, signal)
+
+export const strengthenResume = ({ signal }: { signal?: AbortSignal } = {}) =>
+  postAgent<Strengthening>('/agent/strengthen', {}, signal)
 
 // Resume parsing (#135): POST /agent/resume/parse reads the uploaded resume into a structured one
 // for the user to review. Every word kept is the resume's own; nothing is stored until they save.

@@ -61,6 +61,28 @@ def tailor_prompt(structured: bool = False) -> str:
     return text
 
 
+# Strengthen my resume for my target roles (#135): the generation prompt, versioned on its own. Its
+# changes go through the same code checks and the same verifier (TAILOR_PROMPT_VERSION)
+STRENGTHEN_PROMPT_VERSION = "1"
+
+_STRENGTHEN_SKILLS = {
+    True: '\n- "skills": the skills list (k1) as it should read for these jobs, at most one: what'
+    " most of them ask for first, and a new skill only when a line or an answer shows it (cite"
+    ' them). `text`: "Skills: " and the list.',
+    False: "\n- No other kind: change lines only, not a skills list.",
+}
+
+
+def strengthen_prompt(structured: bool = False) -> str:
+    """The instructions for strengthening a resume for target roles, with the same ids as
+    tailoring's."""
+    text = files(__package__).joinpath("strengthen.md").read_text(encoding="utf-8").strip()
+    text = text.replace("$SKILLS_KIND", _STRENGTHEN_SKILLS[structured])
+    for marker, value in _TAILOR_IDS[structured].items():
+        text = text.replace(marker, value)
+    return text
+
+
 def tailor_verify_prompt() -> str:
     return files(__package__).joinpath("tailor_verify.md").read_text(encoding="utf-8").strip()
 

@@ -1,133 +1,16 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import type { Tailoring, TailorSource } from '../services/agent.ts'
-import { ApiError } from '../services/api.ts'
-import { getResumeText, getReviewedResume } from '../services/resume.ts'
+import type { Tailoring } from '../services/agent.ts'
 import type { TailorState } from '../hooks/useFromState.ts'
 import { useTailoring } from '../hooks/useTailoring.ts'
-import { signOutOn401, useAuthStore } from '../store/authStore.ts'
+import { useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
-import { buildDocument, saveFile, type DocumentFormat, type PlainDocument } from '../utils/documents.ts'
-import { draftParagraphs, linesDraft, structuredDraft, type ResumeDraft } from '../utils/resumeDraft.ts'
-import { contactLines, letterParagraphs, matchesReviewed, matchesSources, resumeLines } from '../utils/tailorExport.ts'
-import { ResumeEditor } from './ResumeEditor.tsx'
+import { letterParagraphs, sourceMap } from '../utils/tailorExport.ts'
+import { Downloads, GapQuestionsForm, RemovedByChecks, Sources, TailoredResume } from './TailoredResume.tsx'
 import styles from './TailorApplication.module.css'
 
-const MAX_ANSWER = 1000
 const MAX_PARAGRAPH = 3000
-
-// What a source is, by its id (services/agent.ts, TailorSource)
-const SOURCE_LABELS: Record<string, string> = { b: 'Line', r: 'Role', e: 'Education', s: 'Section', h: 'Headline', k: 'Skills' }
-
-function sourceLabel ({ id, kind }: TailorSource) {
-  if (kind === 'answer') return 'Your answer'
-  if (/^L\d+$/.test(id)) return `Line ${id.slice(1)}`
-  return SOURCE_LABELS[id.charAt(0)] ?? 'Resume'
-}
-
-// Where a part of the letter or a suggestion came from: the user's own resume lines and answers
-function Sources ({ ids, sources }: { ids: string[], sources: Map<string, TailorSource> }) {
-  const lines = ids.map((id) => sources.get(id)).filter((source) => source !== undefined)
-  if (lines.length === 0) return null
-  return (
-    <details className={styles.sources}>
-      <summary>From your {lines.some((l) => l.kind === 'answer') ? 'resume and answers' : 'resume'}</summary>
-      <ul>
-        {lines.map((line) => (
-          <li key={line.id}>
-            <span className={styles.sourceId}>{sourceLabel(line)}</span>
-            {line.text}
-          </li>
-        ))}
-      </ul>
-    </details>
-  )
-}
-
-const FORMATS: DocumentFormat[] = ['docx', 'pdf']
 const RESUME_CHANGED = 'Your resume changed since this was written. Tailor your application again to download it.'
-
-// "DOCX" and "PDF" buttons that build a file and download it. `make` gives the document, or
-// throws an Error whose message is shown.
-function Downloads ({ label, fileName, make }: { label: string, fileName: string, make: () => Promise<PlainDocument> }) {
-  const [busy, setBusy] = useState<DocumentFormat | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  async function download (format: DocumentFormat) {
-    setBusy(format)
-    setError(null)
-    try {
-      saveFile(await buildDocument(format, await make()), `${fileName}.${format}`)
-    } catch (caught) {
-      setError(caught instanceof Error && caught.message ? caught.message : "Couldn't make the file. Try again.")
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  return (
-    <div className={styles.downloads}>
-      <span className={styles.downloadLabel}>{label}</span>
-      {FORMATS.map((format) => (
-        <button
-          key={format}
-          type='button'
-          className='button button-secondary'
-          onClick={() => download(format)}
-          disabled={busy !== null}
-          aria-label={`${label} as ${format.toUpperCase()}`}
-        >
-          {busy === format ? 'Making…' : format.toUpperCase()}
-        </button>
-      ))}
-      {error && <p role='alert' className={styles.error}>{error}</p>}
-    </div>
-  )
-}
-
-// A resume or its review that is gone (404) means it changed since the result was written
-async function unlessGone<T> (read: Promise<T>): Promise<T> {
-  try {
-    return await read
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) throw new Error(RESUME_CHANGED, { cause: error })
-    throw error
-  }
-}
-
-// The full rewritten resume: the resume the result was written from (the structured one the user
-// reviewed, or the file's stored text), checked against what the result cites, with every change
-// in place
-async function loadDraft (result: Tailoring): Promise<ResumeDraft> {
-  if (result.resume_reviewed_at !== null) {
-    const [reviewed, file] = await Promise.all([unlessGone(getReviewedResume()), unlessGone(getResumeText())])
-    if (!matchesReviewed(reviewed, result)) throw new Error(RESUME_CHANGED)
-    return structuredDraft(reviewed.resume, contactLines(file.text, reviewed.resume.name), result.suggestions)
-  }
-  const resume = await unlessGone(getResumeText())
-  const lines = resumeLines(resume.text)
-  if (!matchesSources(lines, result.sources)) throw new Error(RESUME_CHANGED)
-  return linesDraft(lines, result.suggestions)
-}
-
-type DraftState = { status: 'loading' } | { status: 'ready', draft: ResumeDraft } | { status: 'error', message: string }
-
-function useResumeDraft (result: Tailoring) {
-  const [state, setState] = useState<DraftState>({ status: 'loading' })
-  useEffect(() => {
-    let current = true
-    loadDraft(result)
-      .then((draft) => { if (current) setState({ status: 'ready', draft }) })
-      .catch((error: unknown) => {
-        if (!current) return
-        if (signOutOn401(error)) return
-        setState({ status: 'error', message: error instanceof Error && error.message ? error.message : "Couldn't load your resume. Try again." })
-      })
-    return () => { current = false }
-  }, [result])
-  const setDraft = (draft: ResumeDraft) => setState({ status: 'ready', draft })
-  return [state, setDraft] as const
-}
 
 // A paragraph of the letter as the user has it: the agent's (checked) or their own edit
 interface LetterPart {
@@ -137,12 +20,11 @@ interface LetterPart {
 }
 
 function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) {
-  const sources = new Map(result.sources.map((source) => [source.id, source]))
+  const sources = sourceMap(result)
   const [copied, setCopied] = useState(false)
   const [paragraphs, setParagraphs] = useState<LetterPart[]>(() =>
     result.cover_letter.map((p) => ({ text: p.text, original: p.text, sources: p.sources })))
   const [editingLetter, setEditingLetter] = useState(false)
-  const [draft, setDraft] = useResumeDraft(result)
 
   const letterText = () => letterParagraphs({ ...result, cover_letter: paragraphs })
   const editedParagraphs = paragraphs.filter((p) => p.text.trim() !== p.original.trim()).length
@@ -158,11 +40,6 @@ function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) 
   }
 
   const letter = async () => ({ title: 'Cover letter', paragraphs: letterText() })
-  const resume = async (): Promise<PlainDocument> => {
-    if (draft.status !== 'ready') throw new Error(RESUME_CHANGED)
-    return { title: 'Resume', paragraphs: draftParagraphs(draft.draft) }
-  }
-  const renderSources = (ids: string[]) => <Sources ids={ids} sources={sources} />
 
   return (
     <div className={styles.result}>
@@ -220,43 +97,9 @@ function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) 
         )}
       </section>
 
-      <section className={styles.section}>
-        <h3 className={styles.sectionTitle}>Your tailored resume</h3>
-        <p className={styles.hint}>
-          {result.suggestions.length > 0
-            ? 'Your resume with every checked change in place, next to the original. Undo any change, edit any line, or add your own, then download it. Lines you write or edit are yours: they are downloaded as you wrote them, but not checked.'
-            : 'No change to your resume passed the checks. Your resume is below as it is: edit it or add lines of your own, then download it.'}
-        </p>
-        {result.resume_reviewed_at === null && (
-          <p className={styles.hint}>
-            This follows your file's lines. <Link to='/profile/resume'>Review how CodeHired reads your resume</Link> and
-            the changes will name the role and bullet each one changes, and can update your skills list.
-          </p>
-        )}
-        {draft.status === 'loading' && <p className={styles.hint}>Loading your resume…</p>}
-        {draft.status === 'error' && <p role='alert' className={styles.error}>{draft.message}</p>}
-        {draft.status === 'ready' && (
-          <>
-            <ResumeEditor draft={draft.draft} onChange={setDraft} renderSources={renderSources} />
-            <Downloads label='Download this resume' fileName='resume-tailored' make={resume} />
-          </>
-        )}
-      </section>
+      <TailoredResume result={result} title='Your tailored resume' fileName='resume-tailored' changed={RESUME_CHANGED} />
 
-      {result.removed.length > 0 && (
-        <details className={styles.removed}>
-          <summary>Removed by the checks ({result.removed.length})</summary>
-          <p className={styles.hint}>These parts said something your resume and answers don't, or had no place in your resume, so they were taken out. Each says why.</p>
-          <ul>
-            {result.removed.map((removed, index) => (
-              <li key={index}>
-                <p className={styles.removedText}>{removed.text}</p>
-                <p className={styles.why}>{removed.reason}</p>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <RemovedByChecks result={result} />
 
       <p className={styles.hint}>
         Written by AI from your resume and your answers only; every part shows the lines it came from, and two checks
@@ -338,35 +181,15 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
 
       <div aria-live='polite' aria-busy={busy}>
         {(step === 'questions' || step === 'writing') && (
-          <form className={styles.questions} onSubmit={submit}>
-            {questions.length === 0
-              ? <p className={styles.hint}>Your resume already names every skill the posting lists. Nothing to ask.</p>
-              : (
-                <p className={styles.hint}>
-                  Answer only what's true; leave a question empty to skip it. Answers are saved to your profile and used
-                  as facts from you.
-                </p>
-                )}
-            {questions.map((question) => (
-              <label key={question.topic} className={styles.question}>
-                <span>
-                  {question.question}
-                  {!question.required && <span className={styles.optional}>Nice to have</span>}
-                </span>
-                {question.quote && <blockquote className={styles.quote}>“{question.quote}”</blockquote>}
-                <textarea
-                  rows={2}
-                  maxLength={MAX_ANSWER}
-                  value={answers[question.topic] ?? question.answer ?? ''}
-                  onChange={(event) => setAnswers({ ...answers, [question.topic]: event.target.value })}
-                  disabled={busy}
-                />
-              </label>
-            ))}
-            <button type='submit' className='button button-primary' disabled={busy}>
-              {step === 'writing' ? 'Writing and checking…' : 'Write my cover letter'}
-            </button>
-          </form>
+          <GapQuestionsForm
+            questions={questions}
+            answers={answers}
+            onChange={setAnswers}
+            onSubmit={submit}
+            busy={busy}
+            none="Your resume already names every skill the posting lists. Nothing to ask."
+            submitLabel={step === 'writing' ? 'Writing and checking…' : 'Write my cover letter'}
+          />
         )}
 
         {step === 'done' && result && <Result result={result} onEdit={edit} />}

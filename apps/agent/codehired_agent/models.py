@@ -206,3 +206,12 @@ class JobsPage(ApiModel):
     total: int
     limit: int
     offset: int
+
+
+class RecommendationsPage(ApiModel):
+    """GET /me/recommendations (#133): the jobs that use the profile's skills, best fit first.
+    `needs_skills` when the profile lists no skills to rank by."""
+
+    data: list[Job]
+    total: int
+    needs_skills: bool = False

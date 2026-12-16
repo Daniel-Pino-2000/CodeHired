@@ -4,7 +4,7 @@ import { ActiveFilters } from '../components/ActiveFilters.tsx'
 import { JobList } from '../components/JobList.tsx'
 import { Pagination } from '../components/Pagination.tsx'
 import { SearchFilters } from '../components/SearchFilters.tsx'
-import { MAIN_FILTER_KEYS, MORE_FILTER_KEYS, PAGE_SIZE } from '../config.ts'
+import { AGENT_URL, MAIN_FILTER_KEYS, MORE_FILTER_KEYS, PAGE_SIZE } from '../config.ts'
 import type { FilterKey, SearchFilterValues } from '../config.ts'
 import { useRecommendations, useSources } from '../hooks/useJobs.ts'
 import { withoutValue } from '../utils/filterList.ts'
@@ -73,6 +73,12 @@ export default function RecommendationsPage () {
           Every open job that uses one of your skills, ranked by how well it fits your profile: skills first,
           then level and workplace. <Link to='/profile'>Edit profile</Link>
         </p>
+        {AGENT_URL !== null && !needsSkills && (
+          <p className={styles.subtitle}>
+            <Link to='/profile/strengthen'>Strengthen my resume for these jobs</Link>: what the top ten ask for, and
+            changes to your resume that bring it out, from what your resume already says.
+          </p>
+        )}
       </header>
 
       {needsSkills

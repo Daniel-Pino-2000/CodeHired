@@ -3,6 +3,7 @@ import type { ChangeEvent } from 'react'
 import { Link } from 'react-router'
 import type { ResumeStatus } from '@codehired/shared/api'
 import fieldStyles from './Field.module.css'
+import { AGENT_URL } from '../config.ts'
 import { errorStatus } from '../services/api.ts'
 import {
   checkResumeFile,
@@ -170,6 +171,13 @@ export function ResumeUpload ({ userId, onAddSkills }: ResumeUploadProps) {
           {file.reviewedAt
             ? <>Reviewed {formatDate(file.reviewedAt)}. <Link to='/profile/resume'>Edit your resume's sections</Link></>
             : <>Check that CodeHired reads your roles and bullets right. <Link to='/profile/resume'>Review how CodeHired reads it →</Link></>}
+        </p>
+      )}
+
+      {file && file.hasText && AGENT_URL !== null && (
+        <p className={styles.review}>
+          <Link to='/profile/strengthen'>Strengthen my resume for my target roles →</Link> Changes that bring out what
+          the jobs recommended for you ask for, only from what your resume says.
         </p>
       )}
 

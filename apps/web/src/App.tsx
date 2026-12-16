@@ -28,6 +28,7 @@ const SavedPage = lazy(() => import('./pages/Saved.tsx'))
 const ApplicationsPage = lazy(() => import('./pages/Applications.tsx'))
 const ProfilePage = lazy(() => import('./pages/Profile.tsx'))
 const ResumeReviewPage = lazy(() => import('./pages/ResumeReview.tsx'))
+const StrengthenResumePage = lazy(() => import('./pages/StrengthenResume.tsx'))
 const RecommendationsPage = lazy(() => import('./pages/Recommendations.tsx'))
 const TodayPage = lazy(() => import('./pages/Today.tsx'))
 const AssistantPage = lazy(() => import('./pages/Assistant.tsx'))
@@ -118,6 +119,7 @@ export default function App () {
           <Route path='applications' element={<ApplicationsPage />} />
           <Route path='profile' element={<ProfilePage />} />
           <Route path='profile/resume' element={<ResumeReviewPage />} />
+          {AGENT_URL !== null && <Route path='profile/strengthen' element={<StrengthenResumePage />} />}
           <Route path='recommendations' element={<RecommendationsPage />} />
           <Route path='today' element={<TodayPage />} />
         </Route>
