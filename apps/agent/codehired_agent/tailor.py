@@ -1056,6 +1056,9 @@ def _verify_request(
         if item.before:
             parts.append(f"Sentence before it (context only, not a source): {item.before}")
         parts.append("Sources:")
-        parts += [_source_line(s, item.sources, parents or {}) for s in item.sources] or ["- none"]
+        # A sentence that only names the role or thanks the reader cites nothing, and needs nothing
+        parts += [_source_line(s, item.sources, parents or {}) for s in item.sources] or [
+            "- none (fine for a sentence with no claim about the candidate)"
+        ]
     parts += ["", "Answer with the JSON object only, one entry for each item."]
     return "\n".join(parts)

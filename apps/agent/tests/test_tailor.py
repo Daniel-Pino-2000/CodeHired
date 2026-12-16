@@ -646,6 +646,12 @@ async def test_a_sentence_goes_with_the_one_it_leans_on() -> None:
 
     verify = provider.requests[1].messages[-1].content
     assert "There I cut" not in verify and "Item C3: I am applying" in verify
+    # It cites nothing, which a sentence that only names the role needs
+    assert verify.endswith(
+        "Item C3: I am applying for the Senior Python Engineer role at Acme.\nSources:\n"
+        "- none (fine for a sentence with no claim about the candidate)\n\n"
+        "Answer with the JSON object only, one entry for each item."
+    )
     assert [(r.by, r.text, r.reason) for r in result.removed] == [
         ("code", "I also ran Kafka at Google.", result.removed[0].reason),
         ("code", "There I cut query time by 35%.", LEANS_ON_REMOVED),
