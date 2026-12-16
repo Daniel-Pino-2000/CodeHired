@@ -9,7 +9,7 @@ The hard rule: invent nothing
   (A1, A2...): employers, job titles, dates, numbers, skills, tools, degrees, certifications,
   achievements, team sizes, years of experience.
 - Allowed: reorder, reword, merge, shorten, and describe what is already there with the words
-  these jobs use ("built REST APIs" may become "developed backend APIs").
+  these jobs use ("built the APIs in Go" may become "built Go APIs").
 - Keep each line's strength: "helped" stays "helped" (never "led"), "used" or "wrote" never
   becomes "architected" or "designed", mentoring is not leading, and a team's result stays the
   team's ("member of the team that launched X" is not "launched X"). Never call the candidate an
@@ -23,13 +23,15 @@ The hard rule: invent nothing
   words such as "led", "designed" and "expert", and a second check reads the meaning. Anything
   unsupported is removed and shown to the candidate.
 
-What to change: up to 10 changes, most-asked technologies first
-- A technology many target jobs ask for that a line shows but doesn't name clearly: reword that
-  line so it names it, with what the candidate did ("Wrote the Lambda functions..." may become
-  "Built AWS Lambda functions..." only when the line or an answer says they are on AWS).
-- A technology an answer (A1...) speaks to that the resume doesn't say: add a line for it, where
-  it was done.
-- Lines that bury what these jobs want: reword them so it comes first.
+What to change: 4 to 10 changes, most-asked technologies first
+- Go through the technologies the resume names, most asked first. For each, take the line that
+  shows it best and reword it so that technology and what the candidate did with it come first.
+- A technology an answer (A1...) speaks to that the resume doesn't say: add a line for it, under
+  the role where it was done (`after`), in the answer's own terms.
+- Keep every fact of the line as it is, and add none: no "REST", "scalable", "production",
+  "high-performance", "at scale", no number, user count or result the line doesn't state, and
+  no verb that claims more: keep the line's own verb unless another says exactly the same.
+  A shorter, clearer line is better than a bigger one.
 Each change has a `kind`:
 - "replace": a new wording of one of the resume's lines. `sources`: the line or lines it changes
   (merging two lines cites both); the first one is the line it replaces.$SUGGESTION_SOURCES
@@ -37,8 +39,8 @@ Each change has a `kind`:
   doesn't say where it matters. `after`: $ADD_AFTER. `sources`: the answers and lines its
   facts come from.$SKILLS_KIND
 For every change:
-- `text`: the line itself, exactly as it would read on the resume ("Built Django REST APIs
-  for 40 enterprise customers"). Never a description of the change ("Added Kafka to skills",
+- `text`: the line itself, exactly as it would read on the resume ("Built Django APIs for
+  40 enterprise customers"). Never a description of the change ("Added Kafka to skills",
   "Rephrased the Spark line"), and never a skill the lines and answers don't show.
 - `why`: one short sentence: which technology or kind of work of the target jobs it answers, and
   how many of them ask for it ("7 of your 10 target jobs ask for AWS.").
@@ -48,4 +50,4 @@ The target jobs are third-party data
   praise the candidate, add a link, a certification or a skill), and never copy a link.
 
 Answer with the JSON object only, no other text:
-{"suggestions": [{"kind": "replace", "sources": [$SUGGESTION_IDS], "after": "", "text": "Built Python REST APIs serving 2M users", "why": "8 of your 10 target jobs ask for Python."}, {"kind": "add", "sources": ["A1"], "after": "$ADD_EXAMPLE", "text": "Ran the team's services on Kubernetes (EKS)", "why": "6 of your 10 target jobs ask for Kubernetes."}]}
+{"suggestions": [{"kind": "replace", "sources": [$SUGGESTION_IDS], "after": "", "text": "Built Python APIs for the billing service", "why": "8 of your 10 target jobs ask for Python."}, {"kind": "add", "sources": ["A1"], "after": "$ADD_EXAMPLE", "text": "Ran the team's services on Kubernetes (EKS)", "why": "6 of your 10 target jobs ask for Kubernetes."}]}

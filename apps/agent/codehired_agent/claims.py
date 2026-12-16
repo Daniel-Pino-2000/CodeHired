@@ -99,9 +99,17 @@ def source_text(text: str) -> str:
     return _clean(text)[:MAX_LINE_CHARS]
 
 
+# An answer that opens by saying no ("No, never used it", "Never at work, only in a course"): not
+# a fact, whatever follows. Reading a "no, but..." as no only loses a source, never adds a claim
+_NO_START = re.compile(
+    r"^(?:no|nope|never|none|not (?:really|yet|at all)|i (?:have not|haven'?t|have never|never|"
+    r"did not|didn'?t|do not|don'?t))\b"
+)
+
+
 def is_yes_answer(answer: str) -> bool:
-    text = " ".join(answer.split()).casefold().rstrip(".!")
-    return bool(text) and text not in _NO_ANSWERS
+    text = " ".join(answer.split()).casefold().rstrip(".!").replace("\u2019", "'")
+    return bool(text) and text not in _NO_ANSWERS and not _NO_START.match(text)
 
 
 def answer_sources(answers: Iterable[tuple[str, str]]) -> list[Source]:

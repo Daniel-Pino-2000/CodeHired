@@ -81,6 +81,27 @@ def test_answers_carry_what_was_asked_and_no_answers_are_dropped() -> None:
     assert not is_yes_answer("  never ")
 
 
+def test_an_answer_that_opens_with_no_is_no() -> None:
+    for answer in (
+        "No, never used it.",
+        "Never at work, only in a course",
+        "Nope",
+        "I haven\u2019t, sorry",
+        "I have never used it",
+        "Not yet.",
+        "None at work",
+    ):
+        assert not is_yes_answer(answer), answer
+    for answer in (
+        "Yes, at Initech",
+        "Nothing big, but I wrote the Kafka consumers at Acme",
+        "Notably at Acme: two years on EKS",
+        "I did, at Acme",
+        "Two years on EKS",
+    ):
+        assert is_yes_answer(answer), answer
+
+
 def test_splits_sentences_but_not_names_with_dots() -> None:
     assert split_sentences('I built Node.js apps. Then I moved on! "Next" one.') == [
         "I built Node.js apps.",
