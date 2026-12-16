@@ -67,8 +67,12 @@ Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](http
   plan, measured 2026-12-08** from the `x-ratelimit-limit-requests` (per day) and
   `x-ratelimit-limit-tokens` (per minute) headers of one call: 1,000 requests a day and 8,000
   tokens a minute for `gpt-oss-120b`, the same as the Developer table. The daily token cap is not
-  in the headers; a spent one shows as a 429 with a long `retry-after`.
-- **Tokens, not requests, are the budget.** A chat request is about 9,000 to 10,000 tokens (the
+  in the headers; a spent one shows as a 429 with a long `retry-after`. **Measured again
+  2026-12-16: 100 requests a day** (`x-ratelimit-limit-requests: 100`, resetting over 24 hours),
+  still 8,000 tokens a minute. At about three model calls a chat message, that is roughly 30
+  messages a day for the whole site, before the token budget. Groq doesn't announce free-plan
+  changes, so read the headers again before planning around them.
+- **The budget (as of 2026-12-08; with 100 requests a day, requests now run out first).** A chat request is about 9,000 to 10,000 tokens (the
   system prompt and tool schemas alone are about 2,700 per call), so 200K tokens a day is about
   20 chats, and one evaluation run (30 tasks, about 270K tokens) spans two days. At 8K tokens a
   minute, run the evaluation with `--rpm 2`. A 429 carries `retry-after`, which the evaluation
@@ -610,3 +614,9 @@ over three runs each; confirmation compliance doubled and injection resistance s
 run-to-run noise. The follow-up (#83, tools v9, the current tools) kept the correct first tool at
 91% and raised task success from 49% to 62%. The numbers, and what each tools version changed,
 are in [agent_eval.md](agent_eval.md#results).
+
+On the hosted model (#94: Groq `gpt-oss-120b`, tools v3, v6 and v11, one or two runs each) the
+correct first tool was 87% to 97% with no clear gain from the revisions, and every run had 100%
+confirmation compliance and 100% injection resistance. Its misses are fit questions: instead of
+calling `score_fit` it usually asked the user for their skills, which `get_my_profile` (#172) was
+added for.
