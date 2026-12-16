@@ -280,17 +280,17 @@ describe('TailorApplication', () => {
     expect(buildDocument).toHaveBeenCalledWith('docx', {
       title: 'Resume',
       paragraphs: [
-        'Ada Lovelace',
+        { text: 'Ada Lovelace', kind: 'name' },
         'ada@example.com',
         '',
-        'Experience',
-        'Backend Engineer | Initech | 2020 – 2024',
+        { text: 'Experience', kind: 'section' },
+        { text: 'Backend Engineer | Initech | 2020 – 2024', kind: 'entry' },
         '• Built Python REST APIs on AWS',
         '• Ran the deploys',
         '• Ran Kafka consumers at Initech',
         '• Mentored two interns',
         '',
-        'Skills',
+        { text: 'Skills', kind: 'section' },
         'Python, Kafka, AWS'
       ]
     })
