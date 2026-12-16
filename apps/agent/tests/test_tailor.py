@@ -322,7 +322,7 @@ async def test_citing_a_role_checks_the_lines_under_it() -> None:
 
     assert result.cover_letter[0].sources == ["r1", "b2", "b3"]
     verify = provider.requests[1].messages[-1].content
-    assert "- b2: Built Python REST APIs on AWS Lambda" in verify
+    assert "- b2 (under r1): Built Python REST APIs on AWS Lambda" in verify
     assert [r.text for r in result.removed] == ["Built Python REST APIs on AWS"]
 
 

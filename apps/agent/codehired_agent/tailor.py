@@ -799,7 +799,7 @@ async def tailor(
             provider,
             [
                 Message(role="system", content=tailor_verify_prompt()),
-                Message(role="user", content=_verify_request(job, items)),
+                Message(role="user", content=_verify_request(job, items, view.parents)),
             ],
             VERIFY_SCHEMA,
             ModelVerification,
@@ -931,6 +931,16 @@ def _letter_item(number: int, sentences: Sequence[_Sentence]) -> _Item:
     return _Item(f"C{number + 1}", sentence.text, sources, before.text)
 
 
+def _source_line(source: Source, sources: Sequence[Source], parents: dict[str, str]) -> str:
+    """A source as the verifier reads it. A line under a role names that role ("b2 (under r1)")
+    when the role is among the item's sources: with two roles there, the verifier can tell
+    where each line's work was done."""
+    parent = parents.get(source.id)
+    if parent and any(s.id == parent for s in sources):
+        return f"- {source.id} (under {parent}): {source.text}"
+    return f"- {source.id}: {source.text}"
+
+
 def _reason(problems: Sequence[Problem]) -> str:
     parts: list[str] = []
     for problem in problems[:4]:
@@ -1029,7 +1039,9 @@ def _generate_request(
     return "\n".join(parts)
 
 
-def _verify_request(job: JobDetail, items: Sequence[_Item]) -> str:
+def _verify_request(
+    job: JobDetail, items: Sequence[_Item], parents: dict[str, str] | None = None
+) -> str:
     # The role and the company only, never the description: naming them is not a claim about the
     # candidate, and the posting's text never reaches this step
     role = " ".join(f"{job.title} at {job.company}".split())[:200]
@@ -1044,6 +1056,6 @@ def _verify_request(job: JobDetail, items: Sequence[_Item]) -> str:
         if item.before:
             parts.append(f"Sentence before it (context only, not a source): {item.before}")
         parts.append("Sources:")
-        parts += [f"- {s.id}: {s.text}" for s in item.sources] or ["- none"]
+        parts += [_source_line(s, item.sources, parents or {}) for s in item.sources] or ["- none"]
     parts += ["", "Answer with the JSON object only, one entry for each item."]
     return "\n".join(parts)

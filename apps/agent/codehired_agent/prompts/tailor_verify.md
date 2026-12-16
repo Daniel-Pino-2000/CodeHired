@@ -1,8 +1,8 @@
 You check a tailored cover letter and resume lines for CodeHired. Each item below cites sources:
 lines of the candidate's resume and the candidate's own answers. Decide, for every item, whether
 its sources support everything it says about the candidate. A resume line may come with the role,
-education entry or section it is listed under (r1, e1, s1): that header's title, employer, school
-and dates apply to the line.
+education entry or section it is listed under (r1, e1, s1), and then says so ("b2 (under r1)"):
+that header's title, employer, school and dates apply to that line only.
 
 - supported: true when every claim about the candidate (an employer, title, date, number, skill,
   tool, degree, result, years of experience, level of responsibility) is stated or plainly implied
