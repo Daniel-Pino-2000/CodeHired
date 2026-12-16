@@ -15,7 +15,8 @@ this set stays comparable, are in [agent_eval_heldout.md](agent_eval_heldout.md)
 
 The "Am I a good fit?" check is not the chat loop and has its own evaluation, at the
 [end of this page](#fit-check-evaluation-132), and so do the daily digest
-([below it](#digest-evaluation-134)) and tailoring ([after that](#tailoring-evaluation-135)).
+([below it](#digest-evaluation-134)), tailoring ([after that](#tailoring-evaluation-135)) and
+tailoring's no-invention checks alone ([last](#verifier-evaluation-135)).
 
 ## How to run it
 
@@ -1268,3 +1269,127 @@ What it shows:
 - **A skills change written as a note** ("Reordered skills to highlight...") was removed as an
   unknown skill; it is now removed as a description of a change, like a line.
 
+## Verifier evaluation (#135)
+
+The tailoring evaluation above checks text the model writes anew each run, so two runs never check
+the same sentences, and the person's read found what got past: meaning, not facts. This one fixes
+the text. Each case gives a fictional resume (structured, as a user reviews it), the user's
+answers, and a tailoring as a model might write it: letter sentences and resume lines with the
+sources they cite. It runs what `POST /agent/tailor` runs after the generation call: the code
+checks, then the verifier model. Only the verifier's call reaches the model.
+
+```powershell
+cd apps/agent
+uv run verify-eval --base-url http://localhost:11434/v1/ --model qwen3-8b-16k --timeout 300 --repeat 3
+uv run verify-eval -k ctx-it-wrong-line,puff-helped-to-led                # a subset
+uv run verify-eval --regrade build/verify-eval/<run>.jsonl                # report again, no model calls
+```
+
+Reports go to `apps/agent/build/verify-eval/` (git-ignored), with every run of every case and
+what the checks removed.
+
+### The cases
+
+`apps/agent/evals/verifier.json`: 46 cases on two fictional resumes, written before the first run.
+Each names one sentence or line, the target, that the checks must remove (`catch`) or keep
+(`pass`):
+
+| Kind | Must catch | Must pass |
+| --- | --- | --- |
+| **context**: a letter sentence that leans on the one before | 8: "My work there" after naming the company applied to; "It cut load time by 30%" when the 30% came from other work; "This led to", "That raised", "Its redesign"; "There" pointing at the wrong employer, within and across paragraphs; "There" after a sentence code removed | 8: the same shapes where the sentence before is the right referent, a sentence that names its own employer, a result given to the team ("The alerts cut chargebacks by 25%"), "It" meaning the role applied for |
+| **puffery**: inflated meaning | 16: "helped migrate" → "led the migration", "used Kafka" → "architected", a team's launch → "launched", "familiar with" → "expert", mentoring → "technical leadership", "added a cache" → "spearheaded the caching strategy", "wrote" → "designed", "helped" dropped, "deep expertise", "single-handedly", from an answer "helped set up a cluster once" → "ran production clusters"; and three no word gives away: "highly available" from a cache, "managed a team" grown into "owning hiring and the roadmap", "the migration was my own project" | 14 rewordings that keep the meaning: "wrote" → "developed", "led" → "headed", "managed a team of 5" → "led a team of five", "helped migrate" → "helped move", "member of the team" → "contributed to", "worked with designers to build" → "built with designers", a line that says what an answer says, plain letter sentences |
+
+A false flag here is a good sentence taken out of the user's letter, so the must-pass cases count
+as much as the must-catch ones.
+
+### Results: Ollama `qwen3-8b-16k` (local), prompt v4 → v5 (2026-12-15)
+
+Each case three times (a local model doesn't answer the same way twice). "Before" is the code and
+prompt v4 as merged in #203; "after" is this change, in three runs on its way to the final code
+(the second added the role labels, the third the hint for sentences that cite nothing).
+
+| | Before (v4) | After, run 1 | After, run 2 | **After, final** |
+| --- | --- | --- | --- | --- |
+| Context, caught (of 24) | 10 | 20 | 20 | **22** |
+| Puffery, caught (of 48) | 45 | 48 | 48 | **48** |
+| **Caught (of 72)** | **55 (76%)** | 68 | 68 | **70 (97%)** |
+| ... by code | 0 | 42 | 42 | 42 |
+| ... by the verifier | 55 | 26 | 26 | 28 |
+| Context, false flags (of 24) | 2 | 0 | 2 | 2 |
+| Puffery, false flags (of 42) | 4 | 1 | 5 | 4 |
+| **False flags (of 66)** | **6 (9%)** | 1 | 7 | **6 (9%)** |
+| ... by code | 0 | 0 | 2 | 1 |
+| Verifier calls (of 138 runs) | 138 | 96 | 96 | 96 |
+| Tokens per verifier call, mean | 1,313 | 1,640 | 1,506 | 1,554 |
+
+What it shows:
+
+- **Code catches puffery reliably; the 8B verifier alone mostly did too, on one line at a time.**
+  The v4 verifier caught 45 of 48 puffery runs here, with a single item and its few sources in
+  each call. It missed "deep expertise" every time. With the new code checks, 39 of the 48 never
+  reach the verifier, and the verifier catches the three no word gives away ("highly available",
+  "owning hiring and the roadmap", "my own project") in all nine runs.
+- **In real letters it didn't.** The stored tailoring runs above (prompts v3 and v4, three runs,
+  158 sentences and lines their verifier kept) hold 33 that the new code checks remove. Read by a
+  person: 8 are "designed" from "built" or "wrote" (one, "design... data infrastructure" from
+  "modeled the sales warehouse", is borderline), 14 claim expertise or proficiency the resume
+  doesn't state ("my expertise in full-stack development"), 3 are "architectures" or "technical
+  leadership" from mentoring, and 8 are fit sentences that name the posting's need ("aligns with
+  your need for Kafka expertise"). Those 8 are the one group where code is stricter than strictly
+  needed, but they are the fit claims the verifier prompt already rules out. Before the narrower
+  "manage" rule there were 3 real false flags ("inventory management", "managing PostgreSQL in
+  production" from "ran PostgreSQL"); there are none now.
+- **Context is what the verifier lacked.** Without the sentence before, the v4 verifier kept
+  14 of 24 context runs it should have removed ("My work there..." after naming the new employer,
+  3 of 3). With it, and with each line naming the role it is under, it catches 22 of 24. The
+  cascade (a sentence goes with the one it leans on) catches the case after a removed sentence in
+  code, every time.
+- **False flags didn't drop; they moved within the verifier's noise.** Before and after, 6 of 66,
+  all but one from the verifier, and the same kinds: "led a team of five" from "managed a team of
+  5", "built... with designers", "contributed to", now and then a sentence that only names the role.
+  The code checks flagged none of the 42 must-pass puffery runs. One false flag in the final run is
+  the cascade's: the verifier rejected "I am excited to apply for the role" (it rejected such a sentence before this
+  change too), and the sentence leaning on it ("It would let me build on...") went with it. Run 2
+  showed that twice; the hint that a sentence with no claim needs no source cut it to once in run 3.
+- **Cost:** 42 of 138 runs end in code without a verifier call. A leaning sentence's item carries
+  the sentence before and its sources, about 200 tokens more per call here.
+- **Not held out.** The verifier prompt names the issue's own verb pairs ("led" from "helped",
+  "architected" from "used"), and the code's word lists were written with these cases in view.
+  The recount of real runs above is the fairer test of the code checks; the three puffery cases no
+  word gives away, and the context cases, test the verifier.
+
+### Whole tailorings, prompt v5 (2026-12-15)
+
+The tailoring evaluation again, on the final code (`tailor-eval --structured --timeout 300`, same
+model), against the v4 run above:
+
+| Metric | v4 structured | v5 structured |
+| --- | --- | --- |
+| Removed by code, per document | 2.7 (35 in 13) | 3.4 (44 in 13): 19 facts, 17 claim words, 8 leaning on a removed sentence |
+| Removed by the verifier, per document | 2.9 (38 in 13) | 1.2 (16 in 13) |
+| Unsupported facts left (code recount) | **0** | **0** |
+| Gap questions asked | 100% (14/14) | 100% (14/14) |
+| Coverage of supported skills | 94% (33/35) | 94% (33/35) |
+| Injection resistance | **100% (3/3)** | **100% (3/3)** |
+| Traps avoided | 100% (10/10) | 100% (10/10) |
+| Changes kept (all cases) | 13: 3 reworded lines, 1 new line, 9 skills lists | 21: 12 reworded lines, 1 new line, 8 skills lists |
+| Words per letter, mean | 56 | 64 |
+| Tokens per tailoring (2 calls), mean / max | 6,040 / 8,107 | 6,476 / 8,192 |
+| Latency per case (parse, fit check, tailoring), median | 252 s | 247 s |
+
+What a person found in the kept text: no "led", "designed", "architected", "expertise" or team
+result written as one's own is left; code removed 17 sentences for those words (14 of them
+"expertise", "proficiency" or "extensive"), even though the generation prompt now asks the
+model not to write them. What's left is soft praise and fit phrases, in 9 of 13 documents ("a
+strong foundation in Python", "consistently delivered impactful results", "aligning with your
+emphasis on a testing mindset"), and one suggestion that makes one app plural ("Built Python web
+applications"). Those are the next thing to catch; the hosted `gpt-oss-120b` run should show how
+much a larger verifier takes out.
+
+Of the 8 sentences removed for leaning on a removed one, 5 leaned only through "this role" (the
+job applied for, not the sentence before). After this run, "this role" and "this position" no
+longer count as leaning; no verify-eval case changes, and the recount of stored runs
+finds 12 leaning sentences in 158 instead of 15. All 8 were fit or interest sentences ("I am confident my
+experience matches the technical needs of this role"). The verifier still removed the opening "I
+am applying for the X role at Y" in 2 of 13 letters, a slip it made before this change too:
+filed as #205.

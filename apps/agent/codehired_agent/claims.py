@@ -469,8 +469,9 @@ _LEANS = re.compile(
     r"|them|there|here|such|both|the same|doing so|as a result|in turn|in that role|in this role"
     r"|which|while there|from there)\b"
     r"|\b(?:there|its|the same)\b"
-    r"|\b(?:that|this|these|those) (?:work|role|team|project|effort|job|position|company|system"
-    r"|service|change|migration|experience|tool|feature)s?\b",
+    # "this role" and "this position" are the job applied for, not the sentence before
+    r"|\b(?:that|this|these|those) (?:work|team|project|effort|system|service|change|migration"
+    r"|experience|tool|feature)s?\b",
     re.I,
 )
 

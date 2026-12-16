@@ -223,5 +223,7 @@ def test_a_sentence_that_leans_on_the_one_before() -> None:
         "At Granite Bank I cut batch time by 40%.",
         "I am applying for the Backend Engineer role at Acme.",
         "Before joining Acme, I wrote Python APIs.",
+        # The job applied for, not the sentence before
+        "My mentoring fits the leadership this role asks for.",
     ):
         assert not leans_on_previous(sentence), sentence

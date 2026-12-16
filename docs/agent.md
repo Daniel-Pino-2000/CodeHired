@@ -378,6 +378,12 @@ the platform" doesn't. Two things close most of that gap
   sentence with that meaning and then check the whole claim, at the same employer. When the
   sentence before is removed (by code, the verifier or the length limit), the one that leans on
   it goes too: it would point at something else.
+- **Where each line was written.** A line in the verifier's sources names the role it is under
+  ("b2 (under r1)") when that role is among them, so with two employers in one item the verifier
+  can tell which did what ("There I cut..." after a sentence about the other one). A sentence
+  that cites nothing is shown as needing nothing when it makes no claim ("I am excited to apply
+  for the role"): the 8B verifier used to reject those now and then, and the sentence leaning on
+  one would go with it.
 - **The prompts, v5.** The verifier's says what "stronger than the sources" means (a bigger role,
   more skill, a team's work as one's own, a bigger effect), with examples that aren't the
   evaluation's sentences. The generation prompt no longer offers "built" → "designed" as a fair
