@@ -1,10 +1,9 @@
-import type { ReviewedResume, StructuredResume } from '@codehired/shared/api'
+import type { ReviewedResume } from '@codehired/shared/api'
 import type { Tailoring, TailorSource, TailorSuggestion } from '../services/agent.ts'
 
-// What "Tailor my application" (#135) lets the user download: the cover letter, and their resume
-// with the suggested changes they accepted. Built here from the agent's result and the resume the
-// result was written from, with no model call: the structured resume the user reviewed, or the
-// file's stored text when they haven't reviewed one.
+// What "Tailor my application" (#135) needs to build the full rewritten resume (resumeDraft.ts)
+// and the cover letter's download: the file's lines as the agent numbered them, checks that the
+// stored resume is the one the result was written from, and the contact lines. No model call.
 
 // The agent's numbering (apps/agent/codehired_agent/claims.py, resume_sources): Python's
 // splitlines(), markers such as <<<RESUME>>> taken out, whitespace collapsed, and the non-empty
@@ -52,32 +51,6 @@ export function matchesSources (lines: ResumeLine[], sources: TailorSource[]) {
     })
 }
 
-// Each replaced line's id, with the suggestions that take its place (`replaces`, the first line a
-// suggestion cites: the agent picks it), in order
-function replacements (suggestions: TailorSuggestion[]) {
-  const replacing = new Map<string, string[]>()
-  for (const suggestion of suggestions) {
-    const id = suggestion.replaces
-    if (id) replacing.set(id, [...(replacing.get(id) ?? []), suggestion.text])
-  }
-  return replacing
-}
-
-// The resume as paragraphs, each accepted suggestion in place of the line it replaces (two on the
-// same line both go there, in order). Runs of blank lines become one; leading and trailing go.
-export function tailoredResume (lines: ResumeLine[], suggestions: TailorSuggestion[]): string[] {
-  const replacing = replacements(suggestions)
-  const out: string[] = []
-  for (const line of lines) {
-    const texts = (line.id && replacing.get(line.id)) || [line.text]
-    for (const text of texts) {
-      if (text || (out.length > 0 && out.at(-1) !== '')) out.push(text)
-    }
-  }
-  while (out.at(-1) === '') out.pop()
-  return out
-}
-
 // The cover letter as paragraphs; a closing such as "Sincerely,\nAda" keeps its line breaks
 export function letterParagraphs (result: Pick<Tailoring, 'greeting' | 'cover_letter' | 'closing'>): string[] {
   return [result.greeting, ...result.cover_letter.map((p) => p.text), result.closing]
@@ -88,7 +61,7 @@ export function letterParagraphs (result: Pick<Tailoring, 'greeting' | 'cover_le
 // --- From the structured resume the user reviewed ------------------------------------------------
 
 // False when the reviewed resume isn't the one the result was written from (reviewed again since),
-// or a line a suggestion replaces is gone
+// or the place of a change is gone: the line it replaces, or the line or header a new line follows
 export function matchesReviewed (reviewed: ReviewedResume, result: Pick<Tailoring, 'resume_reviewed_at' | 'suggestions'>) {
   if (reviewed.reviewedAt !== result.resume_reviewed_at) return false
   const { resume } = reviewed
@@ -98,7 +71,14 @@ export function matchesReviewed (reviewed: ReviewedResume, result: Pick<Tailorin
     ...resume.education.flatMap((entry) => entry.details),
     ...resume.sections.flatMap((section) => section.items)
   ].map((item) => item.id))
-  return result.suggestions.every((suggestion) => ids.has(suggestion.replaces))
+  const headers = new Set([...resume.experience, ...resume.education, ...resume.sections].map((part) => part.id))
+  return result.suggestions.every((suggestion) => placed(suggestion, ids, headers))
+}
+
+function placed (suggestion: TailorSuggestion, ids: Set<string>, headers: Set<string>) {
+  if (suggestion.kind === 'skills') return true
+  if (suggestion.kind === 'add') return ids.has(suggestion.after) || headers.has(suggestion.after)
+  return ids.has(suggestion.replaces)
 }
 
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/
@@ -122,34 +102,4 @@ export function contactLines (resumeText: string, name: string): string[] {
       ? line.text.slice(name.length).replace(SEPARATORS, '')
       : line.text))
     .filter(Boolean)
-}
-
-const joined = (parts: string[], separator: string) => parts.map((part) => part.trim()).filter(Boolean).join(separator)
-const dates = (start: string, end: string) => joined([start, end], ' – ')
-
-// The reviewed resume as paragraphs: name, headline and contact lines, then each part under its
-// heading, each accepted suggestion in place of the line it replaces
-export function structuredResume (resume: StructuredResume, contact: string[], suggestions: TailorSuggestion[]): string[] {
-  const replacing = replacements(suggestions)
-  const lines = (items: { id: string, text: string }[], bullet: string) =>
-    items.flatMap((item) => (replacing.get(item.id) ?? [item.text]).map((text) => `${bullet}${text}`))
-  const blocks: string[][] = [
-    [resume.name, resume.headline, ...contact].filter((text) => text.trim()),
-    resume.summary.length > 0 ? ['Summary', ...lines(resume.summary, '')] : [],
-    resume.experience.length > 0
-      ? ['Experience', ...resume.experience.flatMap((role) => [
-          joined([role.title, role.company, role.location, dates(role.start, role.end)], ' | '),
-          ...lines(role.bullets, '• ')
-        ])]
-      : [],
-    resume.education.length > 0
-      ? ['Education', ...resume.education.flatMap((entry) => [
-          joined([entry.degree, entry.school, dates(entry.start, entry.end)], ' | '),
-          ...lines(entry.details, '• ')
-        ])]
-      : [],
-    resume.skills.length > 0 ? ['Skills', resume.skills.join(', ')] : [],
-    ...resume.sections.map((section) => [section.heading, ...lines(section.items, '• ')])
-  ]
-  return blocks.filter((block) => block.length > 0).flatMap((block, index) => (index > 0 ? ['', ...block] : block))
 }

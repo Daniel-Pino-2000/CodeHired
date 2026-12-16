@@ -1,0 +1,229 @@
+import { describe, expect, test } from 'vitest'
+import type { StructuredResume } from '@codehired/shared/api'
+import type { TailorSuggestion } from '../services/agent.ts'
+import {
+  addOwnLine,
+  chooseSuggestion,
+  draftCounts,
+  draftParagraphs,
+  inResume,
+  lineOrigin,
+  linesDraft,
+  removeLine,
+  setLineText,
+  structuredDraft,
+  wordDiff,
+  type ResumeDraft
+} from './resumeDraft.ts'
+import { resumeLines } from './tailorExport.ts'
+
+const replace = (id: string, sources: string[], text: string, replaces = sources[0] ?? ''): TailorSuggestion =>
+  ({ id, kind: 'replace', sources, replaces, after: '', text, skills: [], why: '' })
+const add = (id: string, after: string, text: string): TailorSuggestion =>
+  ({ id, kind: 'add', sources: ['A1'], replaces: '', after, text, skills: [], why: '' })
+const skills = (id: string, names: string[]): TailorSuggestion =>
+  ({ id, kind: 'skills', sources: ['k1'], replaces: 'k1', after: '', text: `Skills: ${names.join(', ')}`, skills: names, why: '' })
+
+const lineOf = (draft: ResumeDraft, key: string) => {
+  const found = draft.sections.flatMap((s) => s.entries.flatMap((e) => e.lines)).find((l) => l.key === key)
+  if (!found) throw new Error(`no line ${key}`)
+  return found
+}
+
+const FILE = [
+  'Ada Lovelace',
+  'ada@example.com  |  +1 555 123 4567',
+  '',
+  '<<<SECTION>>> Experience',
+  'Backend Engineer, Initech, 2020 - 2024',
+  '- Built Python APIs on AWS',
+  '',
+  '',
+  '- Ran   the deploys'
+].join('\r\n')
+
+describe('from the file lines', () => {
+  const lines = resumeLines(FILE)
+
+  test('is the resume as it was with no change, blank runs folded into one', () => {
+    expect(draftParagraphs(linesDraft(lines, []))).toEqual([
+      'Ada Lovelace',
+      'ada@example.com | +1 555 123 4567',
+      '',
+      'Experience',
+      'Backend Engineer, Initech, 2020 - 2024',
+      '- Built Python APIs on AWS',
+      '',
+      '- Ran the deploys'
+    ])
+  })
+
+  test('puts each change in place of its line, a second one to the same line and new lines after it', () => {
+    const draft = linesDraft(lines, [
+      replace('S1', ['L5', 'A1'], '- Built Python REST APIs on AWS'),
+      replace('S2', ['L6', 'L4'], '- Led the move to Kubernetes at Initech', 'L4'),
+      replace('S3', ['L5'], '- Ran Kafka consumers'),
+      add('S4', 'L5', '- Wrote the runbook'),
+      add('S5', 'L6', '- Ran the on-call rota')
+    ])
+    expect(draftParagraphs(draft)).toEqual([
+      'Ada Lovelace',
+      'ada@example.com | +1 555 123 4567',
+      '',
+      'Experience',
+      '- Led the move to Kubernetes at Initech',
+      '- Built Python REST APIs on AWS',
+      '- Ran Kafka consumers',
+      '- Wrote the runbook',
+      '',
+      '- Ran the deploys',
+      '- Ran the on-call rota'
+    ])
+    expect(lineOf(draft, 'L5').original).toBe('- Built Python APIs on AWS')
+    expect(lineOf(draft, 'S3').original).toBeNull()
+  })
+})
+
+const RESUME: StructuredResume = {
+  name: 'Ada Lovelace',
+  headline: 'Backend engineer',
+  summary: [{ id: 'b1', text: 'Builds billing systems' }],
+  experience: [{
+    id: 'r1',
+    title: 'Backend Engineer',
+    company: 'Initech',
+    location: '',
+    start: '2020',
+    end: '2024',
+    bullets: [{ id: 'b2', text: 'Built Python APIs on AWS' }, { id: 'b3', text: 'Ran the deploys' }]
+  }],
+  education: [{ id: 'e1', school: 'State University', degree: 'BSc', start: '', end: '2019', details: [] }],
+  skills: ['Python', 'AWS'],
+  sections: [{ id: 's1', heading: 'Projects', items: [{ id: 'b4', text: 'Open-source CLI' }] }]
+}
+
+describe('from the structured resume', () => {
+  test('each part under its heading, every kind of change in its place', () => {
+    const draft = structuredDraft(RESUME, ['ada@example.com'], [
+      replace('S1', ['b3', 'b2'], 'Built Python REST APIs on AWS', 'b2'),
+      replace('S2', ['b4'], 'Open-source Python CLI'),
+      add('S3', 'r1', 'Ran Kafka consumers at Initech'),
+      add('S4', 'b2', 'Wrote the API runbook'),
+      skills('S5', ['AWS', 'Python', 'Kafka'])
+    ])
+    expect(draftParagraphs(draft)).toEqual([
+      'Ada Lovelace',
+      'Backend engineer',
+      'ada@example.com',
+      '',
+      'Summary',
+      'Builds billing systems',
+      '',
+      'Experience',
+      'Backend Engineer | Initech | 2020 – 2024',
+      '• Built Python REST APIs on AWS',
+      '• Wrote the API runbook',
+      '• Ran the deploys',
+      '• Ran Kafka consumers at Initech',
+      '',
+      'Education',
+      'BSc | State University | 2019',
+      '',
+      'Skills',
+      'AWS, Python, Kafka',
+      '',
+      'Projects',
+      '• Open-source Python CLI'
+    ])
+    expect(lineOf(draft, 'k1')).toMatchObject({ original: 'Python, AWS', text: 'AWS, Python, Kafka' })
+  })
+
+  test('a skills list from a change when the resume has none; nothing at all without one', () => {
+    const none = { ...RESUME, skills: [] }
+    expect(draftParagraphs(structuredDraft(none, [], []))).not.toContain('Skills')
+    expect(draftParagraphs(structuredDraft(none, [], [skills('S1', ['Kafka'])]))).toContain('Kafka')
+  })
+
+  test('a change whose place is gone is left out', () => {
+    const draft = structuredDraft(RESUME, [], [replace('S1', ['b9'], 'x'), add('S2', 'r9', 'y')])
+    expect(draftParagraphs(draft)).toEqual(draftParagraphs(structuredDraft(RESUME, [], [])))
+  })
+})
+
+describe('editing', () => {
+  const start = () => structuredDraft(RESUME, [], [
+    replace('S1', ['b2'], 'Built Python REST APIs on AWS'),
+    add('S2', 'r1', 'Ran Kafka consumers')
+  ])
+
+  test('a change in place is checked; the original back, or a new line turned down, is not in the download', () => {
+    let draft = start()
+    expect(lineOrigin(lineOf(draft, 'b2'))).toBe('suggested')
+    expect(draftCounts(draft)).toEqual({ suggested: 2, yours: 0 })
+
+    draft = chooseSuggestion(draft, 'b2', false)
+    draft = chooseSuggestion(draft, 'S2', false)
+    expect(lineOf(draft, 'b2')).toMatchObject({ text: 'Built Python APIs on AWS', useSuggestion: false })
+    expect(lineOrigin(lineOf(draft, 'b2'))).toBe('resume')
+    expect(inResume(lineOf(draft, 'S2'))).toBe(false)
+    expect(draftParagraphs(draft)).not.toContain('• Ran Kafka consumers')
+    expect(draftCounts(draft)).toEqual({ suggested: 0, yours: 0 })
+  })
+
+  test("an edited line is the user's, and choosing again drops the edit", () => {
+    let draft = setLineText(start(), 'b2', 'Built Python REST APIs on AWS for billing')
+    expect(lineOrigin(lineOf(draft, 'b2'))).toBe('edited')
+    expect(draftCounts(draft)).toEqual({ suggested: 1, yours: 1 })
+    expect(draftParagraphs(draft)).toContain('• Built Python REST APIs on AWS for billing')
+
+    // Typed back to what it was: not an edit
+    draft = setLineText(draft, 'b2', 'Built Python REST APIs on AWS')
+    expect(lineOrigin(lineOf(draft, 'b2'))).toBe('suggested')
+
+    draft = chooseSuggestion(setLineText(draft, 'b2', 'Mine'), 'b2', false)
+    expect(lineOf(draft, 'b2').text).toBe('Built Python APIs on AWS')
+  })
+
+  test("removing takes a line out and back in; the user's own line is deleted", () => {
+    let draft = removeLine(start(), 'b3')
+    expect(draftParagraphs(draft)).not.toContain('• Ran the deploys')
+    draft = removeLine(draft, 'b3', false)
+    expect(draftParagraphs(draft)).toContain('• Ran the deploys')
+
+    const [added, key] = addOwnLine(draft, 'r1')
+    expect(key).toBe('u1')
+    expect(lineOrigin(lineOf(added, key))).toBe('yours')
+    // Empty, it isn't downloaded
+    expect(draftParagraphs(added)).toEqual(draftParagraphs(draft))
+    const typed = setLineText(added, key, 'Mentored two interns')
+    const out = draftParagraphs(typed)
+    // Last under the role, after the new line that was already there
+    expect(out.indexOf('• Mentored two interns')).toBe(out.indexOf('• Ran the deploys') + 2)
+    expect(draftCounts(typed).yours).toBe(1)
+    expect(removeLine(typed, key).sections.flatMap((s) => s.entries.flatMap((e) => e.lines)).some((l) => l.key === key)).toBe(false)
+  })
+
+  test('a section with every line removed is left out; a role keeps its heading', () => {
+    let draft = removeLine(structuredDraft(RESUME, [], []), 'b4')
+    draft = removeLine(removeLine(draft, 'b2'), 'b3')
+    const paragraphs = draftParagraphs(draft)
+    expect(paragraphs).not.toContain('Projects')
+    expect(paragraphs).toContain('Backend Engineer | Initech | 2020 – 2024')
+  })
+})
+
+test('wordDiff marks the words removed and added', () => {
+  expect(wordDiff('Built Python APIs on AWS', 'Built Python REST APIs on AWS Lambda')).toEqual([
+    { text: 'Built Python ', change: 'same' },
+    { text: 'REST ', change: 'added' },
+    { text: 'APIs on AWS', change: 'same' },
+    { text: ' Lambda', change: 'added' }
+  ])
+  expect(wordDiff('Ran the deploys', '')).toEqual([{ text: 'Ran the deploys', change: 'removed' }])
+  // Names line up rather than the commas between them
+  expect(wordDiff('Python, AWS', 'AWS, Python')).toEqual([
+    { text: 'AWS, ', change: 'added' },
+    { text: 'Python', change: 'same' },
+    { text: ', AWS', change: 'removed' }
+  ])
+})

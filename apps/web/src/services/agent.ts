@@ -127,13 +127,23 @@ export interface TailorParagraph {
   sources: string[]
 }
 
+// A change to the resume that passed both checks. `replace`: a new wording of the line `replaces`
+// names. `add`: a new line after the line `after` names, or last under the role, education entry
+// or section it names. `skills`: the skills list (`k1`) as `skills` gives it.
 export interface TailorSuggestion {
   id: string
-  // The resume lines it changes, and the headers and answers it uses
+  kind: 'replace' | 'add' | 'skills'
+  // The resume lines it changes or comes from, and the headers and answers it uses
   sources: string[]
-  // The line it takes the place of (`b12`, or `L3` without a structured resume)
+  // The line it takes the place of (`b12`, or `L3` without a structured resume), `k1` for the
+  // skills list; empty for a new line
   replaces: string
+  // For a new line: a line (`b12`, `L3`) or a header (`r1`, `e1`, `s1`); otherwise empty
+  after: string
+  // The line as it reads; for the skills list, "Skills: " and the list
   text: string
+  // For the skills list: the whole list in its new order
+  skills: string[]
   why: string
 }
 

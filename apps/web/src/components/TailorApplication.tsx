@@ -1,24 +1,19 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router'
 import type { Tailoring, TailorSource } from '../services/agent.ts'
 import { ApiError } from '../services/api.ts'
 import { getResumeText, getReviewedResume } from '../services/resume.ts'
 import { useTailoring } from '../hooks/useTailoring.ts'
-import { useAuthStore } from '../store/authStore.ts'
+import { signOutOn401, useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
 import { buildDocument, saveFile, type DocumentFormat, type PlainDocument } from '../utils/documents.ts'
-import {
-  contactLines,
-  letterParagraphs,
-  matchesReviewed,
-  matchesSources,
-  resumeLines,
-  structuredResume,
-  tailoredResume
-} from '../utils/tailorExport.ts'
+import { draftParagraphs, linesDraft, structuredDraft, type ResumeDraft } from '../utils/resumeDraft.ts'
+import { contactLines, letterParagraphs, matchesReviewed, matchesSources, resumeLines } from '../utils/tailorExport.ts'
+import { ResumeEditor } from './ResumeEditor.tsx'
 import styles from './TailorApplication.module.css'
 
 const MAX_ANSWER = 1000
+const MAX_PARAGRAPH = 3000
 
 // What a source is, by its id (services/agent.ts, TailorSource)
 const SOURCE_LABELS: Record<string, string> = { b: 'Line', r: 'Role', e: 'Education', s: 'Section', h: 'Headline', k: 'Skills' }
@@ -99,41 +94,74 @@ async function unlessGone<T> (read: Promise<T>): Promise<T> {
   }
 }
 
-// The resume the result was written from, with the accepted suggestions in place of the lines they
-// replace: the structured resume the user reviewed, or the file's stored text. Read when the user
-// downloads it, and checked against what the result was written from.
-async function resumeDocument (result: Tailoring, accepted: Set<string>): Promise<PlainDocument> {
-  const suggestions = result.suggestions.filter((suggestion) => accepted.has(suggestion.id))
+// The full rewritten resume: the resume the result was written from (the structured one the user
+// reviewed, or the file's stored text), checked against what the result cites, with every change
+// in place
+async function loadDraft (result: Tailoring): Promise<ResumeDraft> {
   if (result.resume_reviewed_at !== null) {
     const [reviewed, file] = await Promise.all([unlessGone(getReviewedResume()), unlessGone(getResumeText())])
     if (!matchesReviewed(reviewed, result)) throw new Error(RESUME_CHANGED)
-    const contact = contactLines(file.text, reviewed.resume.name)
-    return { title: 'Resume', paragraphs: structuredResume(reviewed.resume, contact, suggestions) }
+    return structuredDraft(reviewed.resume, contactLines(file.text, reviewed.resume.name), result.suggestions)
   }
   const resume = await unlessGone(getResumeText())
   const lines = resumeLines(resume.text)
   if (!matchesSources(lines, result.sources)) throw new Error(RESUME_CHANGED)
-  return { title: 'Resume', paragraphs: tailoredResume(lines, suggestions) }
+  return linesDraft(lines, result.suggestions)
+}
+
+type DraftState = { status: 'loading' } | { status: 'ready', draft: ResumeDraft } | { status: 'error', message: string }
+
+function useResumeDraft (result: Tailoring) {
+  const [state, setState] = useState<DraftState>({ status: 'loading' })
+  useEffect(() => {
+    let current = true
+    loadDraft(result)
+      .then((draft) => { if (current) setState({ status: 'ready', draft }) })
+      .catch((error: unknown) => {
+        if (!current) return
+        if (signOutOn401(error)) return
+        setState({ status: 'error', message: error instanceof Error && error.message ? error.message : "Couldn't load your resume. Try again." })
+      })
+    return () => { current = false }
+  }, [result])
+  const setDraft = (draft: ResumeDraft) => setState({ status: 'ready', draft })
+  return [state, setDraft] as const
+}
+
+// A paragraph of the letter as the user has it: the agent's (checked) or their own edit
+interface LetterPart {
+  text: string
+  original: string
+  sources: string[]
 }
 
 function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) {
   const sources = new Map(result.sources.map((source) => [source.id, source]))
   const [copied, setCopied] = useState(false)
-  const [accepted, setAccepted] = useState<Set<string>>(new Set())
+  const [paragraphs, setParagraphs] = useState<LetterPart[]>(() =>
+    result.cover_letter.map((p) => ({ text: p.text, original: p.text, sources: p.sources })))
+  const [editingLetter, setEditingLetter] = useState(false)
+  const [draft, setDraft] = useResumeDraft(result)
+
+  const letterText = () => letterParagraphs({ ...result, cover_letter: paragraphs })
+  const editedParagraphs = paragraphs.filter((p) => p.text.trim() !== p.original.trim()).length
 
   async function copy () {
-    await navigator.clipboard.writeText(letterParagraphs(result).join('\n\n'))
+    await navigator.clipboard.writeText(letterText().join('\n\n'))
     setCopied(true)
   }
 
-  function toggle (id: string) {
-    const next = new Set(accepted)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    setAccepted(next)
+  function editParagraph (index: number, text: string) {
+    setParagraphs(paragraphs.map((p, i) => (i === index ? { ...p, text } : p)))
+    setCopied(false)
   }
 
-  const letter = async () => ({ title: 'Cover letter', paragraphs: letterParagraphs(result) })
+  const letter = async () => ({ title: 'Cover letter', paragraphs: letterText() })
+  const resume = async (): Promise<PlainDocument> => {
+    if (draft.status !== 'ready') throw new Error(RESUME_CHANGED)
+    return { title: 'Resume', paragraphs: draftParagraphs(draft.draft) }
+  }
+  const renderSources = (ids: string[]) => <Sources ids={ids} sources={sources} />
 
   return (
     <div className={styles.result}>
@@ -141,9 +169,14 @@ function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) 
         <div className={styles.sectionHeading}>
           <h3 className={styles.sectionTitle}>Cover letter</h3>
           {result.cover_letter.length > 0 && (
-            <button type='button' className='button button-secondary' onClick={copy}>
-              {copied ? 'Copied' : 'Copy letter'}
-            </button>
+            <div className={styles.letterActions}>
+              <button type='button' className='button button-secondary' onClick={() => setEditingLetter(!editingLetter)}>
+                {editingLetter ? 'Done editing' : 'Edit the letter'}
+              </button>
+              <button type='button' className='button button-secondary' onClick={copy}>
+                {copied ? 'Copied' : 'Copy letter'}
+              </button>
+            </div>
           )}
         </div>
         {result.cover_letter.length === 0
@@ -151,57 +184,68 @@ function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) 
           : (
             <div className={styles.letter}>
               <p>{result.greeting}</p>
-              {result.cover_letter.map((paragraph, index) => (
-                <div key={index} className={styles.paragraph}>
-                  <p>{paragraph.text}</p>
-                  <Sources ids={paragraph.sources} sources={sources} />
-                </div>
-              ))}
+              {paragraphs.map((paragraph, index) => {
+                const edited = paragraph.text.trim() !== paragraph.original.trim()
+                return (
+                  <div key={index} className={styles.paragraph}>
+                    {editingLetter
+                      ? (
+                        <label className={styles.letterEdit}>
+                          <span className='visually-hidden'>Paragraph {index + 1}</span>
+                          <textarea
+                            rows={5}
+                            maxLength={MAX_PARAGRAPH}
+                            value={paragraph.text}
+                            onChange={(event) => editParagraph(index, event.target.value)}
+                          />
+                        </label>
+                        )
+                      : <p>{paragraph.text}</p>}
+                    {edited
+                      ? <p className={styles.why}>Your edit, not checked. <button type='button' className={styles.link} onClick={() => editParagraph(index, paragraph.original)}>Undo my edit</button></p>
+                      : <Sources ids={paragraph.sources} sources={sources} />}
+                  </div>
+                )
+              })}
               <p>{result.closing}</p>
             </div>
             )}
-        {result.cover_letter.length > 0 && <Downloads label='Download the letter' fileName='cover-letter' make={letter} />}
+        {result.cover_letter.length > 0 && (
+          <Downloads
+            label={editedParagraphs > 0 ? 'Download the letter with your edits' : 'Download the letter'}
+            fileName='cover-letter'
+            make={letter}
+          />
+        )}
       </section>
 
-      {result.suggestions.length > 0 && (
-        <section className={styles.section}>
-          <h3 className={styles.sectionTitle}>Suggested resume changes</h3>
-          <p className={styles.hint}>Tick the changes you want, then download your resume with them in place.</p>
-          {result.resume_reviewed_at === null && (
-            <p className={styles.hint}>
-              These follow your file's lines. <Link to='/profile/resume'>Review how CodeHired reads your resume</Link> and
-              they'll name the role and bullet each one changes.
-            </p>
-          )}
-          <ol className={styles.suggestions}>
-            {result.suggestions.map((suggestion) => {
-              const replaced = sources.get(suggestion.replaces)
-              return (
-                <li key={suggestion.id}>
-                  <p className={styles.suggested}>{suggestion.text}</p>
-                  {suggestion.why && <p className={styles.why}>{suggestion.why}</p>}
-                  {replaced && <p className={styles.why}>Replaces: {replaced.text}</p>}
-                  <Sources ids={suggestion.sources} sources={sources} />
-                  <label className={styles.accept}>
-                    <input type='checkbox' checked={accepted.has(suggestion.id)} onChange={() => toggle(suggestion.id)} />
-                    Use this change
-                  </label>
-                </li>
-              )
-            })}
-          </ol>
-          <Downloads
-            label={`Download my resume with ${accepted.size} ${accepted.size === 1 ? 'change' : 'changes'}`}
-            fileName='resume-tailored'
-            make={() => resumeDocument(result, accepted)}
-          />
-        </section>
-      )}
+      <section className={styles.section}>
+        <h3 className={styles.sectionTitle}>Your tailored resume</h3>
+        <p className={styles.hint}>
+          {result.suggestions.length > 0
+            ? 'Your resume with every checked change in place, next to the original. Undo any change, edit any line, or add your own, then download it. Lines you write or edit are yours: they are downloaded as you wrote them, but not checked.'
+            : 'No change to your resume passed the checks. Your resume is below as it is: edit it or add lines of your own, then download it.'}
+        </p>
+        {result.resume_reviewed_at === null && (
+          <p className={styles.hint}>
+            This follows your file's lines. <Link to='/profile/resume'>Review how CodeHired reads your resume</Link> and
+            the changes will name the role and bullet each one changes, and can update your skills list.
+          </p>
+        )}
+        {draft.status === 'loading' && <p className={styles.hint}>Loading your resume…</p>}
+        {draft.status === 'error' && <p role='alert' className={styles.error}>{draft.message}</p>}
+        {draft.status === 'ready' && (
+          <>
+            <ResumeEditor draft={draft.draft} onChange={setDraft} renderSources={renderSources} />
+            <Downloads label='Download this resume' fileName='resume-tailored' make={resume} />
+          </>
+        )}
+      </section>
 
       {result.removed.length > 0 && (
         <details className={styles.removed}>
           <summary>Removed by the checks ({result.removed.length})</summary>
-          <p className={styles.hint}>These parts said something your resume and answers don't, or changed no line of your resume, so they were taken out. Each says why.</p>
+          <p className={styles.hint}>These parts said something your resume and answers don't, or had no place in your resume, so they were taken out. Each says why.</p>
           <ul>
             {result.removed.map((removed, index) => (
               <li key={index}>
@@ -215,15 +259,15 @@ function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) 
 
       <p className={styles.hint}>
         Written by AI from your resume and your answers only; every part shows the lines it came from, and two checks
-        removed anything they couldn't trace. Nothing is saved or sent: copy or download what you want to keep, and read it
-        before you use it. <button type='button' className={styles.link} onClick={onEdit}>Change my answers</button>
+        removed anything they couldn't trace. Your own edits aren't checked. Nothing is saved or sent: copy or download
+        what you want to keep, and read it before you use it. <button type='button' className={styles.link} onClick={onEdit}>Change my answers</button>
       </p>
     </div>
   )
 }
 
 // "Tailor my application" on a job page (#135): gap questions first, then a cover letter and
-// suggested resume changes written only from the user's resume and answers.
+// the full tailored resume, written only from the user's resume and answers.
 export function TailorApplication ({ jobId }: { jobId: string }) {
   const user = useAuthStore((state) => state.user)
   const authStatus = useAuthStore((state) => state.status)
@@ -260,14 +304,14 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
 
       {!user && (
         <p className={styles.hint}>
-          <Link to={loginPath(location)}>Sign in</Link> to get a cover letter and suggested resume changes for this job,
+          <Link to={loginPath(location)}>Sign in</Link> to get a cover letter and a tailored resume for this job,
           written only from your own resume.
         </p>
       )}
       {user && step === 'idle' && !error && (
         <p className={styles.hint}>
           A few questions about skills the posting asks for and your resume doesn't show, then a cover letter and
-          suggested changes to your resume lines. Only what your resume and answers say: nothing is invented, sent or
+          your resume tailored to the posting, to edit. Only what your resume and answers say: nothing is invented, sent or
           saved. Uses your <Link to='/profile'>uploaded resume</Link>; takes about a minute.
         </p>
       )}

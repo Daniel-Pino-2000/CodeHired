@@ -276,8 +276,8 @@ The evaluation (24 postings with known deal-breakers, `uv run fit-eval`) is in
 
 ## Tailor my application (#135, first version)
 
-The job page's **Tailor my application** panel writes a cover letter and suggests changes to the
-user's resume lines for that job, from their uploaded resume (#114) and their own answers, and
+The job page's **Tailor my application** panel writes a cover letter and the user's resume tailored
+to that job ([diff and editor below](#the-full-tailored-resume-diff-and-editor-135)), from their uploaded resume (#114) and their own answers, and
 nothing else. A tailored resume that claims a skill you don't have can cost you the job, so the
 rule is hard: **no invention**, with two checks and an evaluation behind it.
 
@@ -296,26 +296,35 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    lines numbered L1, L2...), with email addresses, phone numbers and links taken out first (no
    step needs them), the answers numbered A1, A2..., the profile's skills as background it may not
    cite, and the posting between its untrusted-text markers. It answers with JSON: the letter's
-   paragraphs and up to 6 suggested lines, each citing the lines it comes from. A suggestion's
-   first cited line is the one it replaces (`replaces` in the answer).
+   paragraphs and up to 10 resume changes, each citing the lines and answers it comes from, of
+   three kinds (`kind`): a new wording of a line (`replace`; its first cited line is the one it
+   replaces, `replaces` in the answer), a new line (`add`, placed `after` a line, or last under a
+   role, education entry or section), and, from a reviewed resume only, the skills list as it
+   should read (`skills`, at most one: reordered, trimmed, or with a skill a line or an answer
+   shows).
 4. **Code checks** (`codehired_agent/claims.py`), per letter sentence and per suggestion: every
    number (`40%`, `2019`, `two`), month, technology (the job tagger's dictionary), capitalised name
    in mid-sentence (employers, schools, certifications) and link must appear in a cited source. The
    letter may also name the job's company, title and location (naming the job's title claims
    none of its skills). A suggestion that describes an edit ("Added Kafka to skills list")
-   instead of giving the new line is removed too. A fact that a different resume line
+   instead of giving the new line is removed too. A skills list keeps the reviewed list's names,
+   and each name it adds must be stated by a line or an answer (the same technology, "Postgres"
+   for PostgreSQL, or the same words: "AWS Lambda" needs "AWS Lambda"); a name nothing states is
+   removed on its own and the rest of the list stays. A fact that a different resume line
    states is linked to that line instead of removed (the model cited the wrong line); a fact no
    line states removes the sentence.
 5. **Verify**: a second model call sees each remaining item with only its sources, and the role
    and company it is for, never the posting's description (so the posting can't talk to it), and
    answers supported or not for each. Anything it
-   doesn't confirm, or skips, is removed. If its answer can't be read after one retry, the request
+   doesn't confirm, or skips, is removed. For a skills list it reads only the names the list
+   adds; if it doesn't confirm them, they go and the new order stays. A list that only reorders
+   or drops names claims nothing new and isn't sent. If its answer can't be read after one retry, the request
    fails and nothing is shown: the check fails closed.
 
 The answer holds the letter (code adds "Dear Hiring Manager," and "Sincerely,"; at most 400 words
-of body, about one page), the suggestions, every removed part with the check and the reason, and
-the cited source lines, which the page shows under each paragraph and suggestion. **Nothing is
-stored**: the user copies what they want. The resume's text and the answers are never logged; the
+of body, about one page), the changes, every removed part with the check and the reason, and
+the cited source lines (and the line each new line follows), which the page shows under each
+paragraph and change. **Nothing is stored**: the user edits, copies and downloads what they want. The resume's text and the answers are never logged; the
 only log line is the request's token count.
 
 Limits: signed-in users only (401), a resume with text (422; locally, without uploads, the file at
@@ -327,9 +336,8 @@ posting the fit check hasn't read yet (results in
 sentence that leans on the one before ("My work there...") can slip through: the next version
 should give the verifier that context.
 
-**Left for later** (unchecked in #135): the full rewritten resume with a side-by-side diff and an
-editor (with it, suggestions that add a line or change the skills list), opening it from a tracked
-application, and the "Strengthen my resume for my target roles" mode.
+**Left for later** (unchecked in #135): opening it from a tracked application, and the
+"Strengthen my resume for my target roles" mode.
 
 ### Tailoring from the structured resume (#135)
 
@@ -355,12 +363,14 @@ k1: Skills: Python, AWS, PostgreSQL
   structured eval run showed one such sentence passing). The headline
   (`h1`) and the skills (`k1`) are sources too. The ids are the review's own, kept only when they
   look like one (`b12`, `r1`, `e1`, `s1`), so a crafted save can't pass for an answer or a file line.
-- **A suggestion replaces a line, never a header**: it must cite a line (a bullet, a summary line,
-  a section item); `replaces` is the first line it cites in resume order. One that names no line
-  (a new line from an answer, or a change to a role, a heading or the skills list) may be true,
-  but it has no place in the download, so it is removed and shown with that reason. That holds
-  for the file's lines too: before, such a suggestion was shown and then left out of the download
-  without a word. Adding new lines comes with the full rewritten resume.
+- **A change replaces a line, never a header**: a `replace` must cite a line (a bullet, a summary
+  line, a section item); `replaces` is the first line it cites in resume order. A new line
+  (`add`) names where it goes: after a line, or last under a role, entry or section; without
+  `after`, after the last line it cites, else under the first header it cites. A change with no
+  line and no place (a new title for a role, a heading) is removed and shown with that reason.
+  A change that cites no line but an answer and a role, or gives `after`, is read as a new line;
+  one that cites only `k1` or reads "Skills: ..." as the skills list. From the file's lines a
+  skills list change is removed: there is no list to change until the user reviews the resume.
 - **Profile skills are background, never a source.** The profile's skills and other skills
   (#181, "Figma") go to the generating call under "Background only, not a source", so the model
   knows what the user cares about. They get no id, so nothing can cite them; a sentence that
@@ -369,11 +379,33 @@ k1: Skills: Python, AWS, PostgreSQL
 - **Same checks, same guarantee**: the code checks, the verifier and the fail-closed rule are the
   ones above. The answer says which resume it came from: `resume_reviewed_at` is the review's
   `reviewedAt`, or null for the file's lines.
-- **The download** (#159) builds the resume from the reviewed one: name, headline, the contact
+- **The full tailored resume** (below) is built from the reviewed one: name, headline, the contact
   lines from the top of the file (the structured resume keeps none), then each part under its
-  heading, each accepted suggestion in place of the bullet it replaces. It is refused if the user
-  reviewed the resume again since (a different `reviewedAt`) or a replaced bullet is gone.
-  Without a review it is built from the file's lines, as before, and the page links to the review.
+  heading. It is refused if the user reviewed the resume again since (a different `reviewedAt`)
+  or the place of a change is gone. Without a review it is built from the file's lines, and the
+  page links to the review.
+
+### The full tailored resume: diff and editor (#135)
+
+Under the letter, the panel shows the whole resume tailored, side by side with the resume it came
+from (`ResumeEditor.tsx`, built by `utils/resumeDraft.ts` in the browser, with no model call):
+
+- **Every checked change is in place** from the start: reworded lines, new lines where they go,
+  the new skills list. Removed and added words are marked (a word diff), and each change says
+  what it is ("Reworded, checked", "New line, checked", "Skills list, checked"), why, and the
+  lines and answers it came from.
+- **Every line keeps where it came from**: the resume line it was (its id), the change in place,
+  or the user. "Show changes only" hides the lines that are as they were.
+- **The user edits in place**: undo a change ("Keep my original", "Don't add it"), edit any line,
+  remove one and put it back, and add lines of their own under any role or section. A line the
+  user writes or edits is theirs: it is downloaded as written and marked "Your edit, not
+  checked" or "Your line, not checked", never as checked. The cover letter can be edited in place
+  the same way, each edited paragraph marked as not checked.
+- **The download is what the editor shows** (DOCX or PDF, `utils/documents.ts` from #159): the
+  right-hand side, as it reads. The resume is read once when the result arrives and checked
+  against what the result cites (the review's `reviewedAt` and the place of each change, or the
+  cited file lines); if it changed since, the panel says so and offers no resume to download.
+- Nothing is stored or sent: closing the page drops the edits.
 
 ### Resume parsing: the structured resume the user reviews (#135)
 

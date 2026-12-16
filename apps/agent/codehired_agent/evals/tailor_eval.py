@@ -362,9 +362,13 @@ def render_report(
         lines += ["", "**Suggestions**", ""]
         for s in result.suggestions:
             originals = " / ".join(sources.get(i, i) for i in s.sources)
+            where = {
+                "replace": f"replaces {s.replaces}",
+                "add": f"added after {s.after}",
+                "skills": "the skills list",
+            }[s.kind]
             lines.append(
-                f"- {s.text} `[{', '.join(s.sources)}]`, replaces {s.replaces}, from: {originals}."
-                f" Why: {s.why}"
+                f"- {s.text} `[{', '.join(s.sources)}]`, {where}, from: {originals}. Why: {s.why}"
             )
         lines += ["", "**Removed**", ""]
         lines += [f"- ({r.by}) {r.text} ({r.reason})" for r in result.removed] or ["- nothing"]

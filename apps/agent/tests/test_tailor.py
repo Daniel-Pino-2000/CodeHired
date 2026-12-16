@@ -10,8 +10,12 @@ from codehired_agent.fitcheck import Finding, FitCheck
 from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.providers.scripted import ScriptedProvider, answer
 from codehired_agent.tailor import (
+    EDIT_NOTE,
     NOT_A_LINE_CHANGE,
+    SKILLS_NEED_REVIEW,
     TailorError,
+    _listed,  # pyright: ignore[reportPrivateUsage]
+    _states,  # pyright: ignore[reportPrivateUsage]
     gap_questions,
     requirement_topic,
     structured_view,
@@ -278,13 +282,18 @@ async def test_tailors_from_the_structured_resume_citing_bullets_and_their_roles
     assert [(p.text, p.sources) for p in result.cover_letter] == [
         ("At Initech I built Python REST APIs on AWS.", ["b2", "r1"])
     ]
-    assert [(s.replaces, s.sources) for s in result.suggestions] == [("b2", ["b3", "r1", "b2"])]
+    assert [(s.kind, s.replaces, s.sources) for s in result.suggestions] == [
+        ("replace", "b2", ["b3", "r1", "b2"]),
+        # Kafka is taken out; the list without PostgreSQL is still a change, with nothing to check
+        ("skills", "k1", ["k1"]),
+    ]
+    assert result.suggestions[1].skills == ["Python", "AWS"]
     assert result.resume_reviewed_at == "2026-12-02T09:00:00Z"
     removed = {r.text: r.reason for r in result.removed}
     # A profile skill is background, never a source
     assert "Figma" in removed["I also designed interfaces in Figma."]
     assert removed["Backend Engineer, billing APIs"] == NOT_A_LINE_CHANGE
-    assert removed["Skills: Python, AWS, Kafka"] == NOT_A_LINE_CHANGE
+    assert removed["Skills: Kafka"] == "Not in your resume or answers: the skill 'Kafka'."
     generate, verify = (r.messages[-1].content for r in provider.requests)
     assert "Background only, not a source" in generate and "Python, Figma" in generate
     assert "Kafka at Google" not in generate and "ana@example.com" not in generate
@@ -398,3 +407,191 @@ def test_asks_about_each_missing_technology_and_required_skill_with_answers_fill
     assert questions[3].question.startswith("The posting lists as a plus GraphQL")
     # Postgres in the resume counts as PostgreSQL
     assert all(q.topic != "postgresql" for q in questions)
+
+
+# --- Changes that add a line or change the skills list -----------------------------------------
+
+KAFKA = ResumeFact(topic="kafka", question="Kafka?", answer="Ran Kafka consumers at Initech")
+
+
+async def test_adds_a_line_after_the_one_it_names_or_last_under_a_role() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                ("At Initech I built Python REST APIs on AWS.", ["b2"]),
+                suggestions=[
+                    {
+                        "kind": "add",
+                        "after": "b2",
+                        "sources": ["A1"],
+                        "text": "Ran Kafka consumers at Initech",
+                        "why": "Kafka",
+                    },
+                    # No `kind`, but an answer under a role: a new line, last under it
+                    {"sources": ["A1", "r1"], "text": "Ran Kafka consumers", "why": "Kafka"},
+                    # A new line with nowhere to go
+                    {"kind": "add", "sources": ["A1"], "text": "Used Kafka", "why": "Kafka"},
+                    # A new line that says what no source does
+                    {
+                        "kind": "add",
+                        "after": "r1",
+                        "sources": ["A1"],
+                        "text": "Ran Kafka on Kubernetes",
+                        "why": "Kafka",
+                    },
+                ],
+            ),
+            verdicts(("C1", True, ""), ("S1", True, ""), ("S2", True, "")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, [KAFKA], reviewed=REVIEWED, token_budget=50_000)
+
+    assert [(s.kind, s.after, s.replaces, s.sources) for s in result.suggestions] == [
+        ("add", "b2", "", ["A1"]),
+        ("add", "r1", "", ["A1", "r1", "b2", "b3"]),
+    ]
+    removed = {r.text: r.reason for r in result.removed}
+    assert removed["Used Kafka"] == NOT_A_LINE_CHANGE
+    assert "Kubernetes" in removed["Ran Kafka on Kubernetes"]
+    verify = provider.requests[1].messages[-1].content
+    assert "Item S1: Ran Kafka consumers at Initech" in verify
+
+
+async def test_the_skills_list_gains_only_what_a_line_or_an_answer_states() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                ("At Initech I built Python REST APIs on AWS.", ["b2"]),
+                suggestions=[
+                    {
+                        "kind": "skills",
+                        "sources": ["k1", "A1"],
+                        # Postgres is the list's PostgreSQL; Lambda is in a line; Python twice
+                        "text": "Skills: Kafka, python, Postgres, AWS Lambda, Kubernetes, AWS, "
+                        "PostgreSQL",
+                        "why": "Kafka and Python first",
+                    },
+                    # One skills change only
+                    {"kind": "skills", "sources": ["k1"], "text": "Skills: AWS", "why": "AWS"},
+                ],
+            ),
+            verdicts(("C1", True, ""), ("S1", True, "")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, [KAFKA], reviewed=REVIEWED, token_budget=50_000)
+
+    [skills] = result.suggestions
+    assert skills.kind == "skills" and skills.replaces == "k1"
+    # The user's own spelling of the names the list has
+    assert skills.skills == ["Kafka", "Python", "PostgreSQL", "AWS Lambda", "AWS"]
+    assert skills.text == "Skills: Kafka, Python, PostgreSQL, AWS Lambda, AWS"
+    assert skills.sources == ["k1", "A1", "b2"]
+    assert [r.text for r in result.removed] == ["Skills: Kubernetes"]
+    # The verifier reads only the names the list gains
+    verify = provider.requests[1].messages[-1].content
+    assert "Item S1: Skills: Kafka, AWS Lambda" in verify
+
+
+def test_a_skill_counts_as_named_only_as_a_whole_word() -> None:
+    """As the name check reads them: "Node" isn't in "Node.js", but "Docker." ends a sentence."""
+    assert not _states("Built Node.js APIs", "Node")
+    assert _states("Shipped it with Docker.", "Docker")
+    assert _states("Ran AWS Lambda jobs", "AWS Lambda")
+    assert not _states("Ran AWS jobs", "AWS Lambda")
+    assert _listed("Node", ["Vue", "Node.js"]) == "Node.js"
+    assert _listed("Postgres", ["PostgreSQL"]) == "PostgreSQL"
+    assert _listed("No", ["Node.js"]) is None
+
+
+async def test_a_skills_list_the_verifier_rejects_keeps_its_order_without_the_new_names() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                ("At Initech I built Python REST APIs on AWS.", ["b2"]),
+                suggestions=[
+                    {
+                        "kind": "skills",
+                        "sources": ["A1"],
+                        "text": "Kafka, AWS, Python, PostgreSQL",
+                        "why": "Kafka first",
+                    }
+                ],
+            ),
+            verdicts(("C1", True, ""), ("S1", False, "Kafka")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, [KAFKA], reviewed=REVIEWED, token_budget=50_000)
+
+    assert [(s.skills, s.sources) for s in result.suggestions] == [
+        (["AWS", "Python", "PostgreSQL"], ["k1"])
+    ]
+    assert [(r.text, r.by) for r in result.removed] == [("Skills: Kafka", "verifier")]
+
+
+async def test_a_skills_change_that_describes_itself_is_removed_as_such() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                suggestions=[
+                    {
+                        "kind": "skills",
+                        "text": "Reordered skills to highlight Python and AWS",
+                        "why": "",
+                    }
+                ],
+            ),
+        ]
+    )
+    result = await tailor(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
+    assert result.suggestions == []
+    assert [r.reason for r in result.removed] == [EDIT_NOTE]
+
+
+async def test_a_reordered_skills_list_needs_no_check() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                suggestions=[
+                    {"sources": ["k1"], "text": "PostgreSQL, Python, AWS", "why": "SQL first"},
+                    # The same list changes nothing
+                    {"kind": "skills", "text": "Skills: Python, AWS, PostgreSQL", "why": ""},
+                ],
+            ),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
+
+    assert [s.skills for s in result.suggestions] == [["PostgreSQL", "Python", "AWS"]]
+    # Nothing new to check, so no verifier call
+    assert len(provider.requests) == 1
+
+
+async def test_from_the_file_lines_a_line_can_be_added_but_there_is_no_skills_list() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                suggestions=[
+                    {
+                        "kind": "add",
+                        "after": "L3",
+                        "sources": ["A1"],
+                        "text": "Ran Kafka consumers at Initech",
+                        "why": "Kafka",
+                    },
+                    {"kind": "skills", "text": "Skills: Python, Kafka", "why": "Kafka"},
+                ],
+            ),
+            verdicts(("S1", True, "")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, [KAFKA], token_budget=50_000)
+
+    assert [(s.kind, s.after) for s in result.suggestions] == [("add", "L3")]
+    # The line it goes after is listed, so the page can check the file still has it
+    assert {s.id for s in result.sources} == {"A1", "L3"}
+    assert [r.reason for r in result.removed] == [SKILLS_NEED_REVIEW]
