@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -47,7 +47,7 @@ const RESULT: Tailoring = {
   greeting: 'Dear Hiring Manager,',
   cover_letter: [{ text: 'At Initech I built Python APIs on AWS.', sources: ['L2', 'A1'] }],
   closing: 'Sincerely,',
-  suggestions: [{ id: 'S1', sources: ['L3'], replaces: 'L3', text: 'Built Python REST APIs on AWS', why: 'The posting asks for APIs.' }],
+  suggestions: [{ id: 'S1', kind: 'replace', sources: ['L3'], replaces: 'L3', after: '', text: 'Built Python REST APIs on AWS', skills: [], why: 'The posting asks for APIs.' }],
   removed: [{ part: 'cover_letter', text: 'I led a team of 12.', reason: "Not in your resume or answers: the number '12'.", by: 'code' }],
   sources: [
     { id: 'L2', kind: 'resume', text: 'Backend Engineer, Initech, 2020 - 2024' },
@@ -78,7 +78,7 @@ const REVIEWED: ReviewedResume = {
       bullets: [{ id: 'b1', text: 'Built Python APIs on AWS' }, { id: 'b2', text: 'Ran the deploys' }]
     }],
     education: [],
-    skills: [],
+    skills: ['AWS'],
     sections: []
   }
 }
@@ -86,10 +86,15 @@ const REVIEWED: ReviewedResume = {
 const STRUCTURED_RESULT: Tailoring = {
   ...RESULT,
   cover_letter: [{ text: 'At Initech I built Python APIs on AWS.', sources: ['b1', 'r1'] }],
-  suggestions: [{ id: 'S1', sources: ['b1', 'r1'], replaces: 'b1', text: 'Built Python REST APIs on AWS', why: 'The posting asks for APIs.' }],
+  suggestions: [
+    { id: 'S1', kind: 'replace', sources: ['b1', 'r1'], replaces: 'b1', after: '', text: 'Built Python REST APIs on AWS', skills: [], why: 'The posting asks for APIs.' },
+    { id: 'S2', kind: 'add', sources: ['A1'], replaces: '', after: 'r1', text: 'Ran Kafka consumers at Initech', skills: [], why: 'The posting asks for Kafka.' },
+    { id: 'S3', kind: 'skills', sources: ['k1', 'b1', 'A1'], replaces: 'k1', after: '', text: 'Skills: Python, Kafka, AWS', skills: ['Python', 'Kafka', 'AWS'], why: 'Kafka first.' }
+  ],
   sources: [
     { id: 'r1', kind: 'resume', text: 'Backend Engineer at Initech, 2020 - 2024' },
-    { id: 'b1', kind: 'resume', text: 'Built Python APIs on AWS' }
+    { id: 'b1', kind: 'resume', text: 'Built Python APIs on AWS' },
+    { id: 'A1', kind: 'answer', text: 'Kafka: Ran consumers at Initech' }
   ],
   resume_reviewed_at: REVIEWED.reviewedAt
 }
@@ -97,6 +102,16 @@ const STRUCTURED_RESULT: Tailoring = {
 const RESUME_TEXT = 'Ada Lovelace\n\nBackend Engineer, Initech, 2020 - 2024\n- Built Python APIs on AWS\n- Ran the deploys'
 
 const json = (body: unknown, status = 200) => new Response(body === null ? null : JSON.stringify(body), { status })
+
+// A paragraph that reads `text`, though the diff marks some of its words
+const reads = (text: string) => (_: string, element: Element | null) => element?.tagName === 'P' && element.textContent === text
+
+// The row of the tailored resume whose tailored side reads `text`
+const row = (text: string) => {
+  const found = screen.getAllByRole('listitem').find((item) => item.querySelector('p')?.textContent === text)
+  if (!found) throw new Error(`no row reading ${text}`)
+  return found
+}
 
 const renderPanel = () => render(<MemoryRouter initialEntries={['/jobs/job-1']}><TailorApplication jobId='job-1' /></MemoryRouter>)
 
@@ -112,6 +127,7 @@ describe('TailorApplication', () => {
       if (url.endsWith('/agent/tailor/questions')) return json(QUESTIONS)
       if (url.endsWith('/agent/tailor')) return json(RESULT)
       if (url.includes('/me/resume/facts/') && init?.method === 'DELETE') return json(null, 204)
+      if (url.endsWith('/me/resume/text')) return json({ fileName: 'cv.pdf', uploadedAt: 'x', text: RESUME_TEXT, truncated: false })
       return json({ topic: 'kafka', question: 'q', answer: 'a', updatedAt: 'x' })
     })
     vi.stubGlobal('fetch', fetch)
@@ -125,8 +141,8 @@ describe('TailorApplication', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Write my cover letter' }))
 
     expect(await screen.findByText('At Initech I built Python APIs on AWS.')).toBeInTheDocument()
-    expect(screen.getByText('Built Python REST APIs on AWS')).toBeInTheDocument()
-    expect(screen.getByText('Backend Engineer, Initech, 2020 - 2024')).toBeInTheDocument()
+    expect(await screen.findByText(reads('Built Python REST APIs on AWS'))).toBeInTheDocument()
+    expect(screen.getAllByText('Backend Engineer, Initech, 2020 - 2024').length).toBeGreaterThan(0)
     expect(screen.getByText('Removed by the checks (1)')).toBeInTheDocument()
 
     const calls = fetch.mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${String(url).replace(/^.*?(\/(agent|me)\/)/, '$1')}`)
@@ -134,7 +150,9 @@ describe('TailorApplication', () => {
       'POST /agent/tailor/questions',
       'PUT /me/resume/facts/kafka',
       'DELETE /me/resume/facts/graphql',
-      'POST /agent/tailor'
+      'POST /agent/tailor',
+      // The resume it was written from, for the full tailored resume
+      'GET /me/resume/text'
     ])
     const put = fetch.mock.calls.at(1)?.at(1) as RequestInit | undefined
     expect(JSON.parse(String(put?.body))).toEqual({ question: QUESTIONS.questions.at(0)?.question, answer: 'Ran consumers at Initech' })
@@ -192,14 +210,16 @@ describe('TailorApplication', () => {
     expect(vi.mocked(saveFile).mock.calls.map(([, name]) => name)).toEqual(['cover-letter.docx', 'cover-letter.pdf'])
   })
 
-  test('downloads the resume with the changes the user ticked, each in place of its line', async () => {
+  test('shows the full tailored resume with every change in place, and downloads what it shows', async () => {
     const fetch = await showResult()
-    expect(screen.getByText('Replaces: - Built Python APIs on AWS')).toBeInTheDocument()
+    const changed = row('Built Python REST APIs on AWS')
+    expect(within(changed).getByText('Reworded, checked')).toBeInTheDocument()
+    expect(within(changed).getByText('REST')).toContainHTML('ins')
+    expect(within(changed).getByText('- Built Python APIs on AWS', { exact: false })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Use this change' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Download my resume with 1 change as PDF' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Download this resume as PDF' }))
 
-    expect(fetch.mock.calls.at(-1)?.at(0)).toMatch(/\/me\/resume\/text$/)
+    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/me/resume/text'))).toHaveLength(1)
     expect(buildDocument).toHaveBeenCalledWith('pdf', {
       title: 'Resume',
       paragraphs: ['Ada Lovelace', '', 'Backend Engineer, Initech, 2020 - 2024', 'Built Python REST APIs on AWS', '- Ran the deploys']
@@ -207,19 +227,50 @@ describe('TailorApplication', () => {
     expect(saveFile).toHaveBeenCalledWith(expect.any(Blob), 'resume-tailored.pdf')
   })
 
+  test("a change undone, a line edited and one removed: the download is the user's version", async () => {
+    await showResult()
+    await userEvent.click(within(row('Built Python REST APIs on AWS')).getByRole('button', { name: 'Keep my original' }))
+    expect(within(row('- Built Python APIs on AWS')).getByText('Suggestion not used')).toBeInTheDocument()
+
+    await userEvent.click(within(row('- Ran the deploys')).getByRole('button', { name: 'Edit' }))
+    const field = screen.getByRole('textbox', { name: 'Edit this line' })
+    await userEvent.clear(field)
+    await userEvent.type(field, '- Ran the weekly deploys')
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(within(row('- Ran the weekly deploys')).getByText('Your edit, not checked')).toBeInTheDocument()
+
+    await userEvent.click(within(row('Ada Lovelace')).getByRole('button', { name: 'Remove' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Download this resume as DOCX' }))
+
+    expect(buildDocument).toHaveBeenCalledWith('docx', {
+      title: 'Resume',
+      paragraphs: ['Backend Engineer, Initech, 2020 - 2024', '- Built Python APIs on AWS', '- Ran the weekly deploys']
+    })
+  })
+
   test('from the file\'s lines, suggests reviewing the resume', async () => {
     await showResult()
     expect(screen.getByRole('link', { name: 'Review how CodeHired reads your resume' })).toHaveAttribute('href', '/profile/resume')
   })
 
-  test('from the reviewed resume, names roles and bullets and downloads it with the changes in place', async () => {
+  test('from the reviewed resume: new lines, the skills list and lines of the user\'s own', async () => {
     const fetch = await showResult(`Ada Lovelace\nada@example.com\n${RESUME_TEXT}`, STRUCTURED_RESULT, REVIEWED)
     expect(screen.queryByRole('link', { name: 'Review how CodeHired reads your resume' })).not.toBeInTheDocument()
-    expect(screen.getByText('Replaces: Built Python APIs on AWS')).toBeInTheDocument()
-    expect(screen.getAllByText('Role').length).toBeGreaterThan(0)
+    expect(await screen.findByText('New line, checked')).toBeInTheDocument()
+    expect(within(row('Python, Kafka, AWS')).getByText('Skills list, checked')).toBeInTheDocument()
+    expect(screen.getAllByText('Your answer').length).toBeGreaterThan(0)
 
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Use this change' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Download my resume with 1 change as DOCX' }))
+    await userEvent.click(screen.getByRole('button', { name: '+ Add a line under Backend Engineer' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Edit this line' }), 'Mentored two interns')
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(within(row('Mentored two interns')).getByText('Your line, not checked')).toBeInTheDocument()
+    expect(screen.getByText('3 checked changes in place, 1 line of your own')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show changes only' }))
+    expect(screen.queryByText('Ran the deploys')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show changes only' }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download this resume as DOCX' }))
 
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([expect.stringMatching(/\/me\/resume\/structured$/)]))
     expect(buildDocument).toHaveBeenCalledWith('docx', {
@@ -231,35 +282,46 @@ describe('TailorApplication', () => {
         'Experience',
         'Backend Engineer | Initech | 2020 – 2024',
         '• Built Python REST APIs on AWS',
-        '• Ran the deploys'
+        '• Ran the deploys',
+        '• Ran Kafka consumers at Initech',
+        '• Mentored two interns',
+        '',
+        'Skills',
+        'Python, Kafka, AWS'
       ]
     })
   })
 
-  test("won't download from a resume reviewed again since the result was written", async () => {
-    await showResult(RESUME_TEXT, STRUCTURED_RESULT, { ...REVIEWED, reviewedAt: '2026-12-10T00:00:00Z' })
-    await userEvent.click(screen.getByRole('button', { name: 'Download my resume with 0 changes as PDF' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Your resume changed since this was written.')
-    expect(buildDocument).not.toHaveBeenCalled()
-  })
-
-  test('with no change ticked, the resume downloads as it is', async () => {
+  test('edits the letter in place and downloads the edit, shown as not checked', async () => {
     await showResult()
-    await userEvent.click(screen.getByRole('button', { name: 'Download my resume with 0 changes as DOCX' }))
-    expect(vi.mocked(buildDocument).mock.calls.at(0)?.at(1)).toMatchObject({ paragraphs: expect.arrayContaining(['- Built Python APIs on AWS']) })
+    await userEvent.click(screen.getByRole('button', { name: 'Edit the letter' }))
+    const paragraph = screen.getByRole('textbox', { name: 'Paragraph 1' })
+    await userEvent.clear(paragraph)
+    await userEvent.type(paragraph, 'At Initech I built APIs.')
+    await userEvent.click(screen.getByRole('button', { name: 'Done editing' }))
+
+    expect(screen.getByText('Your edit, not checked.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Download the letter with your edits as PDF' }))
+    expect(buildDocument).toHaveBeenCalledWith('pdf', { title: 'Cover letter', paragraphs: ['Dear Hiring Manager,', 'At Initech I built APIs.', 'Sincerely,'] })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo my edit' }))
+    expect(screen.getByText('At Initech I built Python APIs on AWS.')).toBeInTheDocument()
   })
 
-  test("won't download a resume that changed since the result was written", async () => {
-    await showResult('Grace Hopper\nCompiler Engineer, Remington Rand\n- Wrote the A-0 compiler')
-    await userEvent.click(screen.getByRole('button', { name: 'Download my resume with 0 changes as DOCX' }))
-
+  test("won't show a resume reviewed again since the result was written", async () => {
+    await showResult(RESUME_TEXT, STRUCTURED_RESULT, { ...REVIEWED, reviewedAt: '2026-12-10T00:00:00Z' })
     expect(await screen.findByRole('alert')).toHaveTextContent('Your resume changed since this was written.')
-    expect(buildDocument).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /Download this resume/ })).not.toBeInTheDocument()
   })
 
-  test("won't download a resume that was removed", async () => {
+  test("won't show a resume that changed since the result was written", async () => {
+    await showResult('Grace Hopper\nCompiler Engineer, Remington Rand\n- Wrote the A-0 compiler')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your resume changed since this was written.')
+    expect(screen.queryByRole('button', { name: /Download this resume/ })).not.toBeInTheDocument()
+  })
+
+  test("won't show a resume that was removed", async () => {
     await showResult(null)
-    await userEvent.click(screen.getByRole('button', { name: 'Download my resume with 0 changes as PDF' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Your resume changed since this was written.')
   })
 

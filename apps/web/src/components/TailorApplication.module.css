@@ -129,18 +129,6 @@
   font-weight: 600;
 }
 
-.suggestions {
-  display: grid;
-  gap: 12px;
-  max-width: 72ch;
-  margin-top: 10px;
-  padding-left: 20px;
-}
-
-.suggested {
-  font-weight: 600;
-}
-
 .why {
   color: var(--color-text-muted);
   font-size: 14px;
@@ -195,11 +183,25 @@
   margin-top: 0;
 }
 
-.accept {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-  font-size: 14px;
-  cursor: pointer;
+.letterActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.letterEdit textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.letterEdit textarea:focus {
+  outline: none;
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
 }

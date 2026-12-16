@@ -1,0 +1,215 @@
+.editor {
+  margin-top: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.counts {
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.columns,
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.columns {
+  padding: 8px 14px 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.section {
+  padding: 10px 14px 14px;
+}
+
+.section + .section {
+  border-top: 1px solid var(--color-border);
+}
+
+.sectionTitle {
+  font-size: 15px;
+}
+
+.entry {
+  margin-top: 8px;
+}
+
+.heading {
+  font-weight: 600;
+}
+
+.rows {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  padding: 6px 0;
+  border-top: 1px dashed var(--color-border);
+}
+
+.before {
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.after {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+
+.out .after .none,
+.none {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.text {
+  margin: 0;
+}
+
+.removedWords {
+  background: color-mix(in srgb, var(--color-danger) 14%, transparent);
+  color: var(--color-text);
+  text-decoration: line-through;
+}
+
+.addedWords {
+  background: var(--color-success-soft);
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-success);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.meta:empty {
+  display: none;
+}
+
+.badge {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.checked {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.yours {
+  background: var(--color-brand-soft);
+  color: var(--color-text);
+}
+
+.muted {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.why {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.action,
+.addLine {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-brand);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.addLine {
+  margin-top: 6px;
+}
+
+.edit {
+  display: grid;
+  gap: 6px;
+}
+
+.edit textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.edit textarea:focus {
+  outline: none;
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
+}
+
+.edit button {
+  justify-self: start;
+}
+
+/* Narrow screens: before above after */
+@media (max-width: 640px) {
+  .columns {
+    display: none;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .before:not(:empty) {
+    font-size: 14px;
+  }
+}

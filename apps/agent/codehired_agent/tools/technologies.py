@@ -46,6 +46,14 @@ def tag_technologies(text: str) -> list[str]:
     return [slug for _, slug in sorted(found)]
 
 
+def without_technologies(text: str) -> str:
+    """The text with every technology name it mentions taken out: "AWS Lambda" leaves "Lambda",
+    "Postgres" leaves nothing."""
+    for _, pattern in _patterns():
+        text = pattern.sub(" ", text)
+    return " ".join(text.split())
+
+
 @lru_cache(maxsize=1)
 def _labels() -> dict[str, str]:
     dictionary: dict[str, dict[str, Any]] = json.loads(DICTIONARY_PATH.read_text(encoding="utf-8"))

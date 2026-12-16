@@ -6,9 +6,7 @@ import {
   letterParagraphs,
   matchesReviewed,
   matchesSources,
-  resumeLines,
-  structuredResume,
-  tailoredResume
+  resumeLines
 } from './tailorExport.ts'
 
 const RESUME = [
@@ -25,7 +23,7 @@ const RESUME = [
 
 // `replaces` is the first line it cites, as the agent picks it
 const suggestion = (id: string, sources: string[], text: string, replaces = sources[0] ?? ''): TailorSuggestion =>
-  ({ id, sources, replaces, text, why: '' })
+  ({ id, kind: 'replace', sources, replaces, after: '', text, skills: [], why: '' })
 
 describe('resumeLines', () => {
   test('numbers the non-empty lines like the agent, markers out and whitespace collapsed', () => {
@@ -82,42 +80,6 @@ describe('matchesSources', () => {
   })
 })
 
-describe('tailoredResume', () => {
-  const lines = resumeLines(RESUME)
-
-  test('is the resume as it was with no change accepted, blank runs folded into one', () => {
-    expect(tailoredResume(lines, [])).toEqual([
-      'Ada Lovelace',
-      'ada@example.com | +1 555 123 4567',
-      '',
-      'Experience',
-      'Backend Engineer, Initech, 2020 - 2024',
-      '- Built Python APIs on AWS',
-      '',
-      '- Ran the deploys'
-    ])
-  })
-
-  test('puts each accepted change in place of its line, keeping the lines it only cites', () => {
-    const result = tailoredResume(lines, [
-      suggestion('S1', ['L5', 'A1'], '- Built Python REST APIs on AWS'),
-      suggestion('S2', ['L6', 'L4'], '- Led the move to Kubernetes at Initech', 'L4'),
-      suggestion('S3', ['L5'], '- Ran Kafka consumers')
-    ])
-    expect(result).toEqual([
-      'Ada Lovelace',
-      'ada@example.com | +1 555 123 4567',
-      '',
-      'Experience',
-      '- Led the move to Kubernetes at Initech',
-      '- Built Python REST APIs on AWS',
-      '- Ran Kafka consumers',
-      '',
-      '- Ran the deploys'
-    ])
-  })
-})
-
 test('letterParagraphs: greeting, paragraphs and closing, empty parts left out', () => {
   const result = {
     greeting: 'Dear Hiring Manager,',
@@ -157,37 +119,17 @@ describe('from the structured resume', () => {
     expect(matchesReviewed(REVIEWED, { ...result, suggestions: [suggestion('S1', ['b9'], 'x')] })).toBe(false)
   })
 
+  test('matchesReviewed: a new line needs the line or header it follows; the skills list is always there', () => {
+    const add = (after: string): TailorSuggestion => ({ ...suggestion('S1', ['A1'], 'Ran Kafka', ''), kind: 'add', after })
+    const skills: TailorSuggestion = { ...suggestion('S2', ['k1'], 'Skills: AWS', 'k1'), kind: 'skills', skills: ['AWS'] }
+    const result = (suggestions: TailorSuggestion[]) => ({ resume_reviewed_at: REVIEWED.reviewedAt, suggestions })
+    expect(matchesReviewed(REVIEWED, result([add('b2'), add('r1'), add('s1'), skills]))).toBe(true)
+    expect(matchesReviewed(REVIEWED, result([add('r9')]))).toBe(false)
+    expect(matchesReviewed(REVIEWED, result([add('')]))).toBe(false)
+  })
+
   test('contactLines: the top lines with an email, a link or a phone number, without the name', () => {
     const text = 'Ada Lovelace | ada@example.com\nlinkedin.com/in/ada  ·  +1 (555) 123-4567\nBackend Engineer, 2020 - 2024\n- Built APIs'
     expect(contactLines(text, 'Ada Lovelace')).toEqual(['ada@example.com', 'linkedin.com/in/ada · +1 (555) 123-4567'])
-  })
-
-  test('structuredResume: each part under its heading, changes in place of the lines they replace', () => {
-    const changes = [
-      suggestion('S1', ['b3', 'b2'], 'Built Python REST APIs on AWS', 'b2'),
-      suggestion('S2', ['b4'], 'Open-source Python CLI')
-    ]
-    expect(structuredResume(REVIEWED.resume, ['ada@example.com'], changes)).toEqual([
-      'Ada Lovelace',
-      'Backend engineer',
-      'ada@example.com',
-      '',
-      'Summary',
-      'Builds billing systems',
-      '',
-      'Experience',
-      'Backend Engineer | Initech | 2020 – 2024',
-      '• Built Python REST APIs on AWS',
-      '• Ran the deploys',
-      '',
-      'Education',
-      'BSc | State University | 2019',
-      '',
-      'Skills',
-      'Python, AWS',
-      '',
-      'Projects',
-      '• Open-source Python CLI'
-    ])
   })
 })

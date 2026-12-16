@@ -21,7 +21,7 @@ def fit_check_prompt() -> str:
 
 # Tailoring (#135): the generation prompt and the verifier's, versioned together. Evaluation reports
 # name the version they ran with
-TAILOR_PROMPT_VERSION = "3"
+TAILOR_PROMPT_VERSION = "4"
 
 # The ids the prompt's rules and example use: the structured resume's (#135) or the file's lines
 _TAILOR_IDS = {
@@ -32,6 +32,13 @@ _TAILOR_IDS = {
         "$SUGGESTION_SOURCES": " Cite lines (b12), never a role, heading or the skills alone.",
         "$LETTER_IDS": '"b3", "b4", "r1"',
         "$SUGGESTION_IDS": '"b7"',
+        "$ADD_AFTER": "the line it goes after (b7), or the role, education entry or section it goes"
+        " last under (r1)",
+        "$ADD_EXAMPLE": "r1",
+        "$SKILLS_KIND": '\n- "skills": the skills list (k1) as it should read for this posting, at'
+        " most one: the posting's skills first, others dropped if they don't matter here, and a"
+        ' new skill only when a line or an answer shows it (cite them). `text`: "Skills: " and'
+        " the list.",
     },
     False: {
         "$RESUME_IDS": "its lines, L1, L2...",
@@ -39,6 +46,9 @@ _TAILOR_IDS = {
         "$SUGGESTION_SOURCES": "",
         "$LETTER_IDS": '"L2", "L5"',
         "$SUGGESTION_IDS": '"L7"',
+        "$ADD_AFTER": "the line it goes after (L7)",
+        "$ADD_EXAMPLE": "L7",
+        "$SKILLS_KIND": "\n- No other kind: change lines only, not a skills list.",
     },
 }
 

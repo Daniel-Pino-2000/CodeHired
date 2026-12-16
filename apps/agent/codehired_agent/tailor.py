@@ -7,20 +7,25 @@ A fixed workflow, not the chat loop, each step with typed input and output:
    resume never names, and the required skills the fit check found the candidate lacks. The user's
    answers are stored by the API as facts (GET /me/resume/facts); a skipped question stays a gap.
 2. Generate (`tailor`): one model call reads the resume, the answers (A1, A2...) and the posting,
-   and writes the cover letter's paragraphs and up to six suggested resume lines, each citing the
-   resume lines it comes from. The resume is the structured one the user reviewed (#178): roles,
-   education and sections (r1, e1, s1) with the lines under them (b12), so a suggestion names the
-   bullet it replaces. Without a reviewed one, it is the file's lines (L1, L2...). Contact details
-   are taken out either way. The profile's skills come along as background the model can't cite:
-   a skill's name alone supports no claim.
+   and writes the cover letter's paragraphs and up to ten resume changes, each citing the resume
+   lines and answers it comes from: a new wording of a line (`replace`), a new line placed after a
+   line or under a role (`add`, for what an answer or another line states), or the skills list as
+   it should read (`skills`: reordered, trimmed, or with a skill a line or an answer shows). The
+   resume is the structured one the user reviewed (#178): roles, education and sections (r1, e1,
+   s1) with the lines under them (b12), so a change names the bullet it replaces or follows.
+   Without a reviewed one, it is the file's lines (L1, L2...), and there is no skills list to
+   change. Contact details are taken out either way. The profile's skills come along as background
+   the model can't cite: a skill's name alone supports no claim.
 3. Code checks (claims.py), per cover-letter sentence and per suggestion: every number, month,
-   skill, name and link must be in a cited source (or, once linked again, in another one).
+   skill, name and link must be in a cited source (or, once linked again, in another one). A skill
+   the skills list gains must be stated by a line or an answer.
 4. Verify: a second model call sees each remaining item with its sources only (never the posting,
    so the posting can't talk to it) and says whether the sources support it. An item it doesn't
    confirm is removed. If its answer can't be read, nothing is returned: the check fails closed.
 
 Everything removed comes back in `removed`, with the reason, so the user sees it. The templates
-around the text (greeting, closing) are code's. Nothing is stored: the user keeps what they want.
+around the text (greeting, closing) are code's. Nothing is stored: the web app builds the full
+rewritten resume from the reviewed resume and these changes, the user edits it, and downloads it.
 
 Privacy: the resume is personal data. Contact details never reach the model, and nothing here
 logs any of its text or the answers.
@@ -45,6 +50,7 @@ from codehired_agent.claims import (
     source_text,
     split_sentences,
 )
+from codehired_agent.claims import skills as named_skills
 from codehired_agent.fitcheck import FitCheck
 from codehired_agent.models import (
     JobDetail,
@@ -56,11 +62,17 @@ from codehired_agent.models import (
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION, tailor_prompt, tailor_verify_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
 from codehired_agent.tools.job import format_job
-from codehired_agent.tools.technologies import tag_technologies, technology_label
+from codehired_agent.tools.technologies import (
+    tag_technologies,
+    technology_label,
+    without_technologies,
+)
 
 MAX_QUESTIONS = 8
 MAX_PARAGRAPHS = 5
-MAX_SUGGESTIONS = 6
+# Changes to lines (replaced or added), and one to the skills list
+MAX_SUGGESTIONS = 10
+MAX_SKILLS = 60
 # About one page with the greeting and the closing
 MAX_LETTER_WORDS = 400
 MAX_ITEM_CHARS = 600
@@ -81,12 +93,20 @@ _EDIT_NOTE = re.compile(
     re.I,
 )
 
-# A suggestion that names no line of the resume to replace: a new line (from an answer, say), or a
-# change to a role, a heading or the skills. It may be true, but it has no place in the download
+# A change that names no line of the resume to replace and no place for a new line: a new title
+# for a role, say, or a heading. It may be true, but it has no place in the resume
 NOT_A_LINE_CHANGE = (
-    "It doesn't change one of your resume's lines (it adds a new line, or changes a role, a "
-    "heading or your skills), so it can't be placed in your resume."
+    "It names none of your resume's lines to change and no place for a new line (it may change a "
+    "role or a heading), so it can't be placed in your resume."
 )
+# A skills list change without a reviewed resume: the file's lines have no list to change
+SKILLS_NEED_REVIEW = (
+    "It changes your skills list, which CodeHired knows only once you review how it reads your "
+    "resume."
+)
+# "Skills: Python, AWS" or "Technical skills: ..."
+_SKILLS_LINE = re.compile(r"^\s*(?:technical\s+|key\s+)?skills?\s*:\s*", re.I)
+_SKILL_SPLIT = re.compile(r"\s*[,;|•·]\s*")
 
 RESUME_START = "<<<RESUME>>>"
 RESUME_END = "<<<END_RESUME>>>"
@@ -209,6 +229,10 @@ class ResumeView:
     # The ids a suggestion can take the place of, in resume order: the structured resume's lines
     # (never a header or the skills), or every line of the file
     replaceable: list[str] = field(default_factory=lambda: [])
+    # The roles, education entries and sections a new line can go under (last)
+    headers: list[str] = field(default_factory=lambda: [])
+    # The reviewed skills list; None for the file's lines, which have none to change
+    skills: list[str] | None = None
     # When the user reviewed the structured resume it came from; None for the file's lines
     reviewed_at: str | None = None
     intro: str = "The candidate's resume, one line each (contact details removed):"
@@ -264,7 +288,10 @@ def structured_view(reviewed: ReviewedResume) -> ResumeView:
                 add(item.id, item.text, parent, line=True)
 
     def header(source_id: str, text: str) -> str | None:
-        return source_id if _STRUCTURED_ID.match(source_id) and add(source_id, text) else None
+        if _STRUCTURED_ID.match(source_id) and add(source_id, text):
+            view.headers.append(source_id)
+            return source_id
+        return None
 
     if resume.headline.strip():
         add("h1", f"Headline: {resume.headline}")
@@ -283,8 +310,9 @@ def structured_view(reviewed: ReviewedResume) -> ResumeView:
             lines(entry.details, header(entry.id, text))
     for section in resume.sections:
         lines(section.items, header(section.id, f"{_between(section.heading) or 'Other'}:"))
-    if resume.skills:
-        add("k1", "Skills: " + ", ".join(_between(skill) for skill in resume.skills))
+    view.skills = [name for name in (_between(skill) for skill in resume.skills) if name]
+    if view.skills:
+        add("k1", "Skills: " + ", ".join(view.skills))
     return view
 
 
@@ -297,7 +325,11 @@ class ModelParagraph(BaseModel):
 
 
 class ModelSuggestion(BaseModel):
+    # "replace", "add" or "skills"; read leniently (`_kind`), so a model's other word is no failure
+    kind: str = "replace"
     sources: list[str] = Field(default_factory=lambda: [])
+    # For "add": the line it goes after, or the role, entry or section it goes last under
+    after: str = ""
     text: str
     why: str = ""
 
@@ -338,13 +370,22 @@ class LetterParagraph(BaseModel):
 
 class Suggestion(BaseModel):
     id: str
-    # The resume lines it changes (and the headers and answers it uses)
+    # `replace`: a new wording of the line `replaces`. `add`: a new line, after the line `after`
+    # names or last under the role, entry or section it names. `skills`: the skills list (`k1`) as
+    # `skills` gives it. Only `replace` in eval runs stored before the others existed
+    kind: Literal["replace", "add", "skills"] = "replace"
+    # The resume lines it changes or comes from (and the headers and answers it uses)
     sources: list[str]
     # The line it takes the place of: the first resume line it cites (a bullet such as `b12`, or
-    # `L3` without a structured resume). The other lines it cites back it up and stay. Empty only in
-    # eval runs stored before it existed
+    # `L3` without a structured resume), or `k1` for the skills list. The other lines it cites back
+    # it up and stay. Empty for `add`, and in eval runs stored before it existed
     replaces: str = ""
+    # For `add`: a line (`b12`, `L3`) or a header (`r1`, `e1`, `s1`)
+    after: str = ""
+    # The line as it reads; for `skills`, "Skills: " and the list
     text: str
+    # For `skills`: the whole list in its new order
+    skills: list[str] = Field(default_factory=lambda: [])
     why: str
 
 
@@ -377,6 +418,171 @@ class Tailoring(BaseModel):
     input_tokens: int
     output_tokens: int
     generated_at: str
+
+
+# --- Resume changes ----------------------------------------------------------------------------
+
+
+@dataclass
+class _Change:
+    """A resume change that passed the code checks, before the verifier reads it."""
+
+    kind: Literal["replace", "add", "skills"]
+    text: str
+    why: str
+    linked: list[Source]
+    replaces: str = ""
+    after: str = ""
+    # For `skills`: the new list, the reviewed one, and the names the new one adds
+    skills: list[str] = field(default_factory=lambda: [])
+    original: list[str] = field(default_factory=lambda: [])
+    added: list[str] = field(default_factory=lambda: [])
+
+    @property
+    def claim(self) -> str:
+        """What the verifier reads: the line, or the skills the list gains ("" for none)."""
+        if self.kind != "skills":
+            return self.text
+        return _skills_text(self.added) if self.added else ""
+
+    def without_added(self) -> "_Change | None":
+        """The skills list without the names it adds, or None when that changes nothing."""
+        kept = [name for name in self.skills if name not in self.added]
+        if not kept or _same_names(kept, self.original):
+            return None
+        return _Change(
+            "skills",
+            _skills_text(kept),
+            self.why,
+            [s for s in self.linked if s.id == "k1"],
+            replaces=self.replaces,
+            skills=kept,
+            original=self.original,
+        )
+
+    def suggestion(self, suggestion_id: str) -> Suggestion:
+        return Suggestion(
+            id=suggestion_id,
+            kind=self.kind,
+            sources=[s.id for s in self.linked],
+            replaces=self.replaces,
+            after=self.after,
+            text=self.text,
+            skills=self.skills,
+            why=self.why,
+        )
+
+
+def _kind(
+    suggestion: ModelSuggestion, text: str, lines: Sequence[str], direct: Sequence[Source]
+) -> Literal["replace", "add", "skills"]:
+    """What a change is. The model's word first; then, for a change that cites no line, what it
+    looks like: "Skills: ..." or the skills list alone is the list, and a place to go or an
+    answer under a role is a new line."""
+    kind = suggestion.kind.strip().casefold()
+    if kind.startswith("skill"):
+        return "skills"
+    if not lines and (_SKILLS_LINE.match(text) or any(s.id == "k1" for s in direct)):
+        return "skills"
+    if kind in {"add", "new", "insert", "new line", "add_line", "new_line"}:
+        return "add"
+    if not lines and (suggestion.after.strip() or any(s.kind == "answer" for s in direct)):
+        return "add"
+    return "replace"
+
+
+def _place(
+    after: str,
+    lines: Sequence[str],
+    direct: Sequence[Source],
+    view: ResumeView,
+    by_id: dict[str, Source],
+) -> str:
+    """Where a new line goes: the line or header `after` names; else after the last line it
+    cites, else last under the first header it cites. "" when it names no place."""
+    named = by_id.get(after.strip().casefold())
+    if named is not None and (named.id in view.replaceable or named.id in view.headers):
+        return named.id
+    if lines:
+        return lines[-1]
+    return next((s.id for s in direct if s.id in view.headers), "")
+
+
+def _skill_names(text: str) -> list[str]:
+    seen: set[str] = set()
+    found: list[str] = []
+    for raw in _SKILL_SPLIT.split(_SKILLS_LINE.sub("", text)):
+        name = " ".join(raw.strip(" .").split())
+        if name and len(name) <= 60 and name.casefold() not in seen and len(found) < MAX_SKILLS:
+            seen.add(name.casefold())
+            found.append(name)
+    return found
+
+
+def _skills_text(names: Sequence[str]) -> str:
+    return "Skills: " + ", ".join(names)
+
+
+def _same_names(first: Sequence[str], second: Sequence[str]) -> bool:
+    return [n.casefold() for n in first] == [n.casefold() for n in second]
+
+
+def _states(text: str, name: str) -> bool:
+    """True when `text` names the skill: the same words, or, for a name that is only technologies,
+    the same ones ("Postgres" for PostgreSQL). "AWS Lambda" needs "AWS Lambda": AWS isn't Lambda."""
+    wanted = set(named_skills(name))
+    pure = not re.search(r"\w", without_technologies(name))
+    if wanted and pure and wanted <= set(named_skills(text)):
+        return True
+    return re.search(rf"(?<!\w){re.escape(name.casefold())}(?!\w)", text.casefold()) is not None
+
+
+def _skills_change(
+    text: str,
+    why: str,
+    original: Sequence[str],
+    cited: Sequence[Source],
+    every: Sequence[Source],
+    removed: list[Removed],
+) -> _Change | None:
+    """The skills list a change gives: the reviewed list's names as they were, and each name it
+    adds only when a line or an answer states it (the cited ones first). A name nothing states is
+    removed by itself; the rest of the list stays. None when the list doesn't change."""
+    have = {name.casefold(): name for name in original}
+    linked = [s for s in every if s.id == "k1"]
+    names: list[str] = []
+    added: list[str] = []
+    for name in _skill_names(text):
+        if name.casefold() in have:
+            names.append(have[name.casefold()])
+            continue
+        support = next((s for s in [*cited, *every] if _states(s.text, name)), None)
+        if support is None:
+            removed.append(
+                Removed(
+                    part="suggestion",
+                    text=_skills_text([name]),
+                    reason=f"Not in your resume or answers: the skill {name!r}.",
+                    by="code",
+                )
+            )
+            continue
+        names.append(name)
+        added.append(name)
+        if support not in linked:
+            linked.append(support)
+    if not names or _same_names(names, original):
+        return None
+    return _Change(
+        "skills",
+        _skills_text(names),
+        why,
+        linked,
+        replaces="k1",
+        skills=names,
+        original=list(original),
+        added=added,
+    )
 
 
 # --- 2 to 4: generate, check, verify -----------------------------------------------------------
@@ -437,26 +643,50 @@ async def tailor(
             else:
                 sentences.append((index, sentence, linked))
 
-    # (suggestion, the line it replaces, its sources)
-    suggestions: list[tuple[ModelSuggestion, str, list[Source]]] = []
-    for suggestion in generated.suggestions[:MAX_SUGGESTIONS]:
+    changes: list[_Change] = []
+    skills_seen = False
+    for suggestion in generated.suggestions:
         text = " ".join(SOURCE_IDS.sub("", suggestion.text).split())[:MAX_ITEM_CHARS]
-        direct, cited = _cited(suggestion.sources, by_id, view.parents)
         if not text:
             continue
+        direct, cited = _cited(suggestion.sources, by_id, view.parents)
+        why = " ".join(suggestion.why.split())[:300]
         # The line it replaces is one it names: a role's lines back it up, never become its target
         lines = sorted((s.id for s in direct if s.id in order), key=order.__getitem__)
-        if not lines:
-            removed.append(
-                Removed(
-                    part="suggestion",
-                    text=text,
-                    reason=NOT_A_LINE_CHANGE,
-                    by="code",
+        kind = _kind(suggestion, text, lines, direct)
+
+        if kind == "skills":
+            if skills_seen:
+                continue
+            skills_seen = True
+            if view.skills is None:
+                removed.append(
+                    Removed(part="suggestion", text=text, reason=SKILLS_NEED_REVIEW, by="code")
                 )
+                continue
+            change = _skills_change(text, why, view.skills, cited, every, removed)
+            if change is not None:
+                changes.append(change)
+            continue
+
+        if sum(c.kind != "skills" for c in changes) >= MAX_SUGGESTIONS:
+            continue
+        after = ""
+        if kind == "add":
+            after = _place(suggestion.after, lines, direct, view, by_id)
+            if not after:
+                removed.append(
+                    Removed(part="suggestion", text=text, reason=NOT_A_LINE_CHANGE, by="code")
+                )
+                continue
+        elif not lines:
+            removed.append(
+                Removed(part="suggestion", text=text, reason=NOT_A_LINE_CHANGE, by="code")
             )
             continue
-        if any(text.casefold() == s.text.casefold().lstrip("-•* ") for s in cited):
+        # The same words as a line it cites (or, for a new line, as any line) change nothing
+        same = every if kind == "add" else cited
+        if any(text.casefold() == s.text.casefold().lstrip("-•* ") for s in same):
             continue
         if _EDIT_NOTE.search(text):
             removed.append(
@@ -473,11 +703,14 @@ async def tailor(
             removed.append(
                 Removed(part="suggestion", text=text, reason=_reason(problems), by="code")
             )
+        elif kind == "add":
+            changes.append(_Change("add", text, why, linked, after=after))
         else:
-            suggestions.append((suggestion.model_copy(update={"text": text}), lines[0], linked))
+            changes.append(_Change("replace", text, why, linked, replaces=lines[0]))
 
     items = [(f"C{i}", s, src) for i, (_, s, src) in enumerate(sentences, 1)]
-    items += [(f"S{i}", s.text, src) for i, (s, _, src) in enumerate(suggestions, 1)]
+    # A skills list that only drops or reorders names claims nothing new: no check to make
+    items += [(f"S{i}", c.claim, c.linked) for i, c in enumerate(changes, 1) if c.claim]
     verdicts: dict[str, ModelItemCheck] = {}
     if items:
         verification, usage = await ask_json(
@@ -528,24 +761,23 @@ async def tailor(
         ids.extend(s.id for s in linked if s.id not in ids)
 
     kept_suggestions: list[Suggestion] = []
-    for number, (suggestion, replaces, linked) in enumerate(suggestions, 1):
-        if confirmed(f"S{number}", "suggestion", suggestion.text):
-            kept_suggestions.append(
-                Suggestion(
-                    id=f"S{len(kept_suggestions) + 1}",
-                    sources=[s.id for s in linked],
-                    replaces=replaces,
-                    text=suggestion.text,
-                    why=" ".join(suggestion.why.split())[:300],
-                )
-            )
+    for number, change in enumerate(changes, 1):
+        if change.claim and not confirmed(f"S{number}", "suggestion", change.claim):
+            if change.kind != "skills":
+                continue
+            # The skills it adds go; the order and the names it dropped can stay
+            change = change.without_added()
+            if change is None:
+                continue
+        kept_suggestions.append(change.suggestion(f"S{len(kept_suggestions) + 1}"))
 
     letter = [
         LetterParagraph(text=" ".join(texts), sources=ids)
         for _, (texts, ids) in sorted(paragraphs.items())
     ]
+    # With the line or header a new line goes after, so the page can check it is still there
     cited_ids = {i for p in letter for i in p.sources} | {
-        i for s in kept_suggestions for i in s.sources
+        i for s in kept_suggestions for i in [*s.sources, s.after] if i
     }
     return Tailoring(
         job_id=job.id,
