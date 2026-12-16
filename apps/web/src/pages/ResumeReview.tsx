@@ -2,12 +2,14 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { ResumeItem, StructuredResume } from '@codehired/shared/api'
+import { AiPausedNotice } from '../components/AiPausedNotice.tsx'
 import { Field } from '../components/Field.tsx'
 import fieldStyles from '../components/Field.module.css'
 import { AGENT_URL } from '../config.ts'
 import { readResume, type ResumeParse } from '../services/agent.ts'
 import { ApiError, errorStatus } from '../services/api.ts'
 import { getResumeStatus, getReviewedResume, saveReviewedResume } from '../services/resume.ts'
+import { useAiPaused } from '../store/aiStatusStore.ts'
 import { formatDate } from '../utils/format.ts'
 import { cleanResume, highestId, splitSkills, STRUCTURE_LIMITS, structureErrors } from '../utils/resumeStructure.ts'
 import profileStyles from './Profile.module.css'
@@ -87,6 +89,9 @@ export default function ResumeReviewPage () {
   }
 
   const canRead = AGENT_URL !== null
+  // Reading the file calls the model: not while the AI features are paused (#220). A resume
+  // reviewed before stays editable
+  const aiPaused = useAiPaused()
 
   return (
     <section className={`container ${profileStyles.page}`}>
@@ -123,13 +128,14 @@ export default function ResumeReviewPage () {
             The agent reads your file once and sorts its lines. It copies your words and never adds any: a field it
             can't find in your file is left out, and lines it couldn't place are listed for you.
           </p>
-          {canRead
+          {canRead && aiPaused && <AiPausedNotice compact />}
+          {canRead && !aiPaused
             ? (
               <button type='button' className='button button-primary' onClick={read} disabled={busy !== null} aria-busy={busy === 'reading'}>
                 {busy === 'reading' ? 'Reading your resume…' : 'Read my resume'}
               </button>
               )
-            : <p className={styles.muted}>Reading resumes isn't available on this server.</p>}
+            : !canRead && <p className={styles.muted}>Reading resumes isn't available on this server.</p>}
           {busy === 'reading' && <p className={styles.muted} role='status'>This takes up to a minute.</p>}
           {error && <p role='alert' className={fieldStyles.error}>{error}</p>}
         </div>
@@ -145,7 +151,7 @@ export default function ResumeReviewPage () {
           saved={saved}
           onChange={() => setSaved(false)}
           onSave={save}
-          onReadAgain={canRead ? read : null}
+          onReadAgain={canRead && !aiPaused ? read : null}
         />
       )}
     </section>
