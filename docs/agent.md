@@ -281,6 +281,16 @@ to that job ([diff and editor below](#the-full-tailored-resume-diff-and-editor-1
 nothing else. A tailored resume that claims a skill you don't have can cost you the job, so the
 rule is hard: **no invention**, with two checks and an evaluation behind it.
 
+**From a tracked application.** Each CodeHired job on `/applications` has a "Tailor my
+application" link to its page, which opens with the job chosen and the panel started (the gap
+questions asked), brought into view and focused. The request travels in router state and is cleared
+once started, so a reload or Back doesn't start it again. A manual entry has no posting to tailor
+from, so it has no link. There is no saved result to reopen, by design: the result is never stored
+([below](#tailor-my-application-135-first-version)), a stored one would be personal data to keep
+and delete, and it would go stale as soon as the resume or the answers changed (the panel already
+refuses to show a result written from an older resume). So it always starts afresh; the fit check it
+starts from is cached, so that is quick.
+
 It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each step typed:
 
 1. **Gap questions** (`POST /agent/tailor/questions`, `{"job_id": "..."}`): the fit check (#132,
