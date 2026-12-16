@@ -1,5 +1,6 @@
 import type { StructuredResume } from '@codehired/shared/api'
 import type { TailorSuggestion } from '../services/agent.ts'
+import type { DocumentParagraph } from './documents.ts'
 import type { ResumeLine } from './tailorExport.ts'
 
 // The full rewritten resume of "Tailor my application" (#135): the resume the result was written
@@ -261,17 +262,22 @@ export function addOwnLine (draft: ResumeDraft, entryKey: string): [ResumeDraft,
 // --- The download ------------------------------------------------------------------------------
 
 // The resume as paragraphs: each section's title, each entry's heading and lines, a blank paragraph
-// between sections. A section left with nothing is left out.
-export function draftParagraphs (draft: ResumeDraft): string[] {
-  const blocks: string[][] = []
+// between sections. A section left with nothing is left out. The name, the section titles and the
+// entries' headings are marked as headings; every other line is plain text.
+export function draftParagraphs (draft: ResumeDraft): DocumentParagraph[] {
+  const blocks: DocumentParagraph[][] = []
   for (const section of draft.sections) {
-    const block: string[] = []
+    const block: DocumentParagraph[] = []
     for (const entry of section.entries) {
-      const lines = entry.lines.filter(inResume).map((l) => `${entry.bullet ? '• ' : ''}${l.text.trim()}`)
-      if (entry.heading) block.push(entry.heading)
+      const lines = entry.lines.filter(inResume).map((l): DocumentParagraph => {
+        const text = l.text.trim()
+        // The name is the structured resume's own first line; the file's lines have no name to find
+        return section.key === 'top' && l.key === 'name' ? { text, kind: 'name' } : `${entry.bullet ? '• ' : ''}${text}`
+      })
+      if (entry.heading) block.push({ text: entry.heading, kind: 'entry' })
       block.push(...lines)
     }
-    if (block.length > 0) blocks.push(section.title ? [section.title, ...block] : block)
+    if (block.length > 0) blocks.push(section.title ? [{ text: section.title, kind: 'section' }, ...block] : block)
   }
   return blocks.flatMap((block, index) => (index > 0 ? ['', ...block] : block))
 }

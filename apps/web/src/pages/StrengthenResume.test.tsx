@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ReviewedResume, User } from '@codehired/shared/api'
 import type { StrengthenQuestions, Strengthening } from '../services/agent.ts'
 import { useAuthStore } from '../store/authStore.ts'
-import { buildDocument } from '../utils/documents.ts'
+import { buildDocument, type PlainDocument } from '../utils/documents.ts'
 import StrengthenResumePage from './StrengthenResume.tsx'
 
 // The files themselves are tested in utils/documents.test.ts
@@ -126,8 +126,8 @@ describe('StrengthenResumePage', () => {
     expect(screen.getByText('Removed by the checks (1)')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Download this resume as DOCX' }))
-    const document = vi.mocked(buildDocument).mock.calls.at(0)?.at(1) as { paragraphs: string[] }
-    expect(document.paragraphs.some((p) => p.endsWith('Ran Kafka consumers at Initech'))).toBe(true)
+    const document = vi.mocked(buildDocument).mock.calls.at(0)?.at(1) as PlainDocument
+    expect(document.paragraphs.some((p) => (typeof p === 'string' ? p : p.text).endsWith('Ran Kafka consumers at Initech'))).toBe(true)
 
     const calls = fetch.mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${String(url).replace(/^.*?(\/(agent|me)\/)/, '$1')}`)
     expect(calls.slice(0, 3)).toEqual([
