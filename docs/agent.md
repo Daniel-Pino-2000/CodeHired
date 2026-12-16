@@ -349,7 +349,43 @@ chat messages. A tailoring costs about 5,000 to 7,500 tokens on `qwen3:8b`, 8,00
 posting the fit check hasn't read yet (results in
 [agent_eval.md](agent_eval.md#tailoring-evaluation-135)).
 
-**Left for later** (unchecked in #135): the "Strengthen my resume for my target roles" mode.
+### Strengthen my resume for my target roles (#135)
+
+The second mode has no one job: it strengthens the resume for the jobs the user wants. Their
+**target roles are the jobs CodeHired recommends for their profile** (#133: ranked by the
+profile's skills, levels and workplaces), so there is nothing new to fill in, and changing the
+profile changes the targets. The page is `/profile/strengthen`, linked from the resume part of
+the profile ("Strengthen my resume for my target roles") and from the top of "Recommended for
+you" ("Strengthen my resume for these jobs"). Not from the assistant: this is a fixed workflow
+whose result is a document to review in the diff and editor, which the chat can't show, and the
+issue asks for a structured workflow, not free chat. Its code is `codehired_agent/strengthen.py`.
+
+1. **Targets and gap questions** (`POST /agent/strengthen/questions`, `{}`), by code, no model
+   call: the top 10 recommended jobs (`GET /me/recommendations?limit=10`), and for each technology
+   they list, how many of them list it and where the resume names it ("Backend Engineer at
+   Initech, 2020 - 2024", "Skills list", "Line 4"). Then one question per technology at least two
+   of them ask for (any, with one or two jobs) that the resume never names ("6 of your 10 top
+   recommended jobs ask for Kubernetes, and your resume doesn't mention it. Have you used it?"),
+   most asked first, at most 8. An answer is saved under the technology's slug, the same topic
+   tailoring for one job uses, so one answer serves both modes. The page shows the counts as soon
+   as it opens.
+2. **Generate** (`POST /agent/strengthen`): one model call (prompt `strengthen.md`, v1) reads the
+   resume and the answers as tailoring's does, and instead of a posting, the jobs' titles and the
+   counts, each marked "the resume names it", "answer A2 speaks to it" or "a gap: leave it out".
+   **No posting's description reaches the model**: the tags are what the jobs ask for, and ten
+   descriptions would be ten times the tokens and ten third-party texts. It answers with up to 10
+   changes of the same three kinds (`replace`, `add`, `skills`).
+3. **Code checks and verifier**: the same ones, in the same function (`check_and_verify` in
+   `tailor.py`). The verifier is told no role, since there is none.
+
+The answer has tailoring's resume part (`suggestions`, `removed`, `sources`,
+`resume_reviewed_at`) plus `targets` (the jobs and the counts), so the page opens the result in
+the same diff and editor with the same DOCX/PDF download. A technology several jobs ask for that
+nothing the user gave shows (a skipped question, or an answer that says no) is listed as a **gap
+worth learning**: the resume never claims it. Nothing is stored. The limits are tailoring's:
+signed in, a verified email, a resume with text, profile skills (422 "Add your skills"), at least
+one recommended job (422), `AGENT_TAILOR_TOKEN_BUDGET` and `AGENT_TAILOR_CHAT_UNITS`. Results in
+[agent_eval.md](agent_eval.md#strengthen-evaluation-135).
 
 ### What a line claims beyond its sources (#135)
 

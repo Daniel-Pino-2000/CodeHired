@@ -22,14 +22,17 @@ function where (item: TargetDemand) {
   return 'Not on your resume'
 }
 
-// What the target jobs ask for, most asked first, and where the resume shows it
+// What the target jobs ask for, most asked first, and where the resume shows it. What only one of
+// several jobs asks for is listed on one line
 function Demand ({ targets }: { targets: TargetRoles }) {
   const total = targets.jobs.length
+  const shown = targets.demand.filter((d) => d.jobs >= least(targets)).slice(0, MAX_DEMAND)
+  const others = targets.demand.filter((d) => !shown.includes(d))
   return (
     <section className={styles.targets} aria-labelledby='strengthen-demand'>
       <h2 id='strengthen-demand' className={styles.heading}>What your top {total} recommended {total === 1 ? 'job asks' : 'jobs ask'} for</h2>
       <ul className={styles.demand}>
-        {targets.demand.slice(0, MAX_DEMAND).map((item) => (
+        {shown.map((item) => (
           <li key={item.topic} className={item.found_in.length > 0 || item.answered ? undefined : styles.missing}>
             <span className={styles.skill}>{item.label}</span>
             <span className={styles.count}>{item.jobs} of {total} jobs</span>
@@ -37,6 +40,11 @@ function Demand ({ targets }: { targets: TargetRoles }) {
           </li>
         ))}
       </ul>
+      {others.length > 0 && (
+        <p className={tailorStyles.hint}>
+          Fewer of them ask for {others.map((d) => d.label).join(', ')}.
+        </p>
+      )}
       <details className={styles.jobs}>
         <summary>The {total} {total === 1 ? 'job' : 'jobs'}</summary>
         <ol>

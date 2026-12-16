@@ -108,7 +108,9 @@ describe('StrengthenResumePage', () => {
     const demand = await screen.findByRole('heading', { name: 'What your top 3 recommended jobs ask for' })
     const list = within(demand.closest('section')!)
     expect(list.getByText('On your resume: Backend Engineer at Initech, 2020 - 2024')).toBeInTheDocument()
-    expect(list.getAllByText('Not on your resume')).toHaveLength(3)
+    expect(list.getAllByText('Not on your resume')).toHaveLength(2)
+    // Asked for by one job of three: one line, not a row
+    expect(list.getByText('Fewer of them ask for Rust.')).toBeInTheDocument()
     expect(list.getByRole('link', { name: 'Platform Engineer' })).toHaveAttribute('href', '/jobs/job-2')
 
     await userEvent.type(screen.getByRole('textbox', { name: /ask for Kafka/ }), 'Ran consumers at Initech')
