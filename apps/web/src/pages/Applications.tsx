@@ -2,7 +2,9 @@ import { useId, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { Link } from 'react-router'
 import type { Application, ApplicationStatus } from '@codehired/shared/api'
+import { AGENT_URL } from '../config.ts'
 import { errorStatus } from '../services/api.ts'
+import { useFromState, type TailorState } from '../hooks/useFromState.ts'
 import { ApplicationForm } from '../components/ApplicationForm.tsx'
 import { useApplicationsStore } from '../store/applicationsStore.ts'
 import { APPLICATION_STATUSES, groupByStatus, isFollowUpDue, localToday, toCsv } from '../utils/applications.ts'
@@ -120,6 +122,7 @@ function ApplicationCard ({ application, today }: { application: Application, to
   const update = useApplicationsStore((state) => state.update)
   const remove = useApplicationsStore((state) => state.remove)
   const statusId = useId()
+  const from = useFromState()
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -215,6 +218,17 @@ function ApplicationCard ({ application, today }: { application: Application, to
         <select id={statusId} className={`select ${styles.status}`} value={application.status} onChange={handleStatus} disabled={busy}>
           {APPLICATION_STATUSES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </select>
+        {/* A CodeHired job only: the agent tailors from the posting, which a manual entry doesn't have.
+            Where the agent runs, like the panel on the job page. */}
+        {application.jobId && AGENT_URL !== null && (
+          <Link
+            to={`/jobs/${encodeURIComponent(application.jobId)}`}
+            state={{ ...from, tailor: true } satisfies TailorState}
+            className={styles.textButton}
+          >
+            Tailor my application<span className='visually-hidden'> for {application.title}</span>
+          </Link>
+        )}
         <button type='button' className={styles.textButton} onClick={() => setEditing(true)} disabled={busy}>
           Edit<span className='visually-hidden'> {application.title}</span>
         </button>

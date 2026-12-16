@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ReviewedResume, User } from '@codehired/shared/api'
 import type { GapQuestions, Tailoring } from '../services/agent.ts'
@@ -323,6 +323,42 @@ describe('TailorApplication', () => {
   test("won't show a resume that was removed", async () => {
     await showResult(null)
     expect(await screen.findByRole('alert')).toHaveTextContent('Your resume changed since this was written.')
+  })
+
+  test('opened from a tracked application, starts at once, once, and brings the panel into view', async () => {
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/agent/tailor/questions')) return json(QUESTIONS)
+      return json(null, 500)
+    })
+    vi.stubGlobal('fetch', fetch)
+    // jsdom has no scrolling
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    let state: unknown
+    function State () {
+      state = useLocation().state
+      return null
+    }
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/jobs/job-1', state: { from: '/applications', tailor: true } }]}>
+        <TailorApplication jobId='job-1' />
+        <State />
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByRole('textbox', { name: /asks for Kafka/ })).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('heading', { name: 'Tailor my application' })).toHaveFocus()
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    // The entry forgets the request (a reload doesn't start it again) and keeps where it came from
+    expect(state).toEqual({ from: '/applications' })
+  })
+
+  test('opened without the request, waits for the button', () => {
+    vi.stubGlobal('fetch', vi.fn())
+    renderPanel()
+    expect(screen.getByRole('button', { name: 'Tailor my application' })).toBeEnabled()
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   test('signed out, links to sign in', () => {

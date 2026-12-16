@@ -17,6 +17,8 @@
 
 .title {
   font-size: 18px;
+  /* Brought into view from a tracked application: clear of the sticky header */
+  scroll-margin-top: 96px;
 }
 
 .hint {
