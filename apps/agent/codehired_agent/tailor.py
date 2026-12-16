@@ -249,6 +249,8 @@ class ResumeView:
     skills: list[str] | None = None
     # When the user reviewed the structured resume it came from; None for the file's lines
     reviewed_at: str | None = None
+    # A role's employer, by the role's id: a new line from an answer that names it goes there
+    companies: dict[str, str] = field(default_factory=lambda: {})
     intro: str = "The candidate's resume, one line each (contact details removed):"
 
 
@@ -315,7 +317,10 @@ def structured_view(reviewed: ReviewedResume) -> ResumeView:
     if resume.experience:
         view.listing.append("Experience:")
         for role in resume.experience:
-            lines(role.bullets, header(role.id, _role_header(role)))
+            role_id = header(role.id, _role_header(role))
+            if role_id and _between(role.company):
+                view.companies[role_id] = _between(role.company)
+            lines(role.bullets, role_id)
     if resume.education:
         view.listing.append("Education:")
         for entry in resume.education:
@@ -535,13 +540,24 @@ def _place(
     by_id: dict[str, Source],
 ) -> str:
     """Where a new line goes: the line or header `after` names; else after the last line it
-    cites, else last under the first header it cites. "" when it names no place."""
+    cites, else last under the first header it cites, else under the one role whose employer the
+    answers it cites name. "" when it names no place."""
     named = by_id.get(after.strip().casefold())
     if named is not None and (named.id in view.replaceable or named.id in view.headers):
         return named.id
     if lines:
         return lines[-1]
-    return next((s.id for s in direct if s.id in view.headers), "")
+    header = next((s.id for s in direct if s.id in view.headers), "")
+    if header:
+        return header
+    # An answer that names one employer of the resume ("a Redis cache at Hooli"): under that role
+    answers = " ".join(s.text for s in direct if s.kind == "answer").casefold()
+    roles = [
+        role
+        for role, company in view.companies.items()
+        if re.search(rf"(?<!\w){re.escape(company.casefold())}(?!\w)", answers)
+    ]
+    return roles[0] if len(roles) == 1 else ""
 
 
 def _skill_names(text: str) -> list[str]:

@@ -63,7 +63,7 @@ def tailor_prompt(structured: bool = False) -> str:
 
 # Strengthen my resume for my target roles (#135): the generation prompt, versioned on its own. Its
 # changes go through the same code checks and the same verifier (TAILOR_PROMPT_VERSION)
-STRENGTHEN_PROMPT_VERSION = "2"
+STRENGTHEN_PROMPT_VERSION = "3"
 
 _STRENGTHEN_SKILLS = {
     True: '\n- "skills": the skills list (k1) as it should read for these jobs, at most one: what'

@@ -413,6 +413,7 @@ def test_asks_about_each_missing_technology_and_required_skill_with_answers_fill
 # --- Changes that add a line or change the skills list -----------------------------------------
 
 KAFKA = ResumeFact(topic="kafka", question="Kafka?", answer="Ran Kafka consumers at Initech")
+REDIS = ResumeFact(topic="redis", question="Redis?", answer="Yes, a cache for a side project")
 
 
 async def test_adds_a_line_after_the_one_it_names_or_last_under_a_role() -> None:
@@ -430,8 +431,10 @@ async def test_adds_a_line_after_the_one_it_names_or_last_under_a_role() -> None
                     },
                     # No `kind`, but an answer under a role: a new line, last under it
                     {"sources": ["A1", "r1"], "text": "Ran Kafka consumers", "why": "Kafka"},
-                    # A new line with nowhere to go
+                    # No place named, but the answer names Initech: last under that role
                     {"kind": "add", "sources": ["A1"], "text": "Used Kafka", "why": "Kafka"},
+                    # A new line with nowhere to go: the answer names no employer
+                    {"kind": "add", "sources": ["A2"], "text": "Used Redis", "why": "Redis"},
                     # A new line that says what no source does
                     {
                         "kind": "add",
@@ -442,18 +445,22 @@ async def test_adds_a_line_after_the_one_it_names_or_last_under_a_role() -> None
                     },
                 ],
             ),
-            verdicts(("C1", True, ""), ("S1", True, ""), ("S2", True, "")),
+            verdicts(("C1", True, ""), ("S1", True, ""), ("S2", True, ""), ("S3", True, "")),
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, [KAFKA], reviewed=REVIEWED, token_budget=50_000)
+    result = await tailor(
+        provider, JOB, RESUME, [KAFKA, REDIS], reviewed=REVIEWED, token_budget=50_000
+    )
 
-    assert [(s.kind, s.after, s.replaces, s.sources) for s in result.suggestions] == [
-        ("add", "b2", "", ["A1"]),
-        ("add", "r1", "", ["A1", "r1", "b2", "b3"]),
+    assert [(s.kind, s.after, s.replaces, s.text) for s in result.suggestions] == [
+        ("add", "b2", "", "Ran Kafka consumers at Initech"),
+        ("add", "r1", "", "Ran Kafka consumers"),
+        ("add", "r1", "", "Used Kafka"),
     ]
+    assert result.suggestions[1].sources == ["A1", "r1", "b2", "b3"]
     removed = {r.text: r.reason for r in result.removed}
-    assert removed["Used Kafka"] == NOT_A_LINE_CHANGE
+    assert removed["Used Redis"] == NOT_A_LINE_CHANGE
     assert "Kubernetes" in removed["Ran Kafka on Kubernetes"]
     verify = provider.requests[1].messages[-1].content
     assert "Item S1: Ran Kafka consumers at Initech" in verify

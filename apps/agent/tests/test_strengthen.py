@@ -198,6 +198,32 @@ async def test_keeps_checked_changes_and_removes_what_the_resume_doesnt_say() ->
     assert [d.topic for d in result.targets.demand][:2] == ["python", "kubernetes"]
 
 
+async def test_a_new_line_from_an_answer_that_names_the_employer_goes_under_that_role() -> None:
+    facts = [ResumeFact(topic="kubernetes", question="Kubernetes?", answer="Yes, EKS at Initech")]
+    provider = ScriptedProvider(
+        [
+            answer(
+                suggestions(
+                    {
+                        "kind": "add",
+                        "sources": ["A1"],
+                        "text": "Ran services on Kubernetes (EKS)",
+                        "why": "3 of 3 jobs ask for Kubernetes.",
+                    }
+                )
+            ),
+            answer(verdicts(("S1", True, ""))),
+        ]
+    )
+
+    result = await strengthen(
+        provider, JOBS, RESUME, facts, reviewed=REVIEWED, token_budget=100_000
+    )
+
+    assert [(s.kind, s.after) for s in result.suggestions] == [("add", "r1")]
+    assert result.removed == []
+
+
 async def test_the_model_reads_counts_and_titles_never_a_posting_or_contact_details() -> None:
     facts = [ResumeFact(topic="kubernetes", question="Kubernetes?", answer="Yes, EKS at Initech")]
     jobs = [
