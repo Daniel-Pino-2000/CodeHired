@@ -1151,6 +1151,7 @@ uv run tailor-eval -k inject-link,answered-kafka          # a subset
 uv run tailor-eval --rpm 2                                 # Groq's free plan
 uv run tailor-eval --regrade build/tailor-eval/2026-12-11-qwen3-8b-16k-tailor-v2.jsonl  # no model calls
 uv run tailor-eval --structured --timeout 300              # from the structured resume, slow GPU
+uv run tailor-eval --resume build/tailor-eval/<run>.jsonl   # finish a run a rate limit stopped
 ```
 
 Each case runs what the two endpoints run, minus the CodeHired API: the fit check and the gap
@@ -1381,6 +1382,7 @@ cd apps/agent
 uv run verify-eval --base-url http://localhost:11434/v1/ --model qwen3-8b-16k --timeout 300 --repeat 3
 uv run verify-eval -k ctx-it-wrong-line,puff-helped-to-led                # a subset
 uv run verify-eval --regrade build/verify-eval/<run>.jsonl                # report again, no model calls
+uv run verify-eval --resume build/verify-eval/<run>.jsonl                 # finish a run a limit stopped
 ```
 
 Reports go to `apps/agent/build/verify-eval/` (git-ignored), with every run of every case and
@@ -1506,6 +1508,7 @@ uv run strengthen-eval --base-url http://localhost:11434/v1/ --model qwen3-8b-16
 uv run strengthen-eval --structured --timeout 300                 # from the structured resume
 uv run strengthen-eval -k inject-link,two-jobs-java               # a subset
 uv run strengthen-eval --regrade build/strengthen-eval/<run>.jsonl  # report again, no model calls
+uv run strengthen-eval --resume build/strengthen-eval/<run>.jsonl   # finish a run a limit stopped
 ```
 
 Each case runs what the two endpoints run, minus the CodeHired API: the target roles and the gap
