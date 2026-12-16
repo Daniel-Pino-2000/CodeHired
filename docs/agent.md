@@ -523,7 +523,8 @@ user corrects the result and saves it.
   entry's own items, that holds two or more becomes its header. A resume often spreads a header
   over several lines (employer and place above the title, dates below it, school under the
   degree), and a model often names one of them (#212), so the unused lines between and next to
-  the header lines (up to two on each side) count too, and for a role, the employer line a group
+  the header lines (up to two on each side, or a line the model gave as one of the entry's own
+  items) count too, and for a role, the employer line a group
   of roles sits under (after a promotion): up over the roles above it to the first line made of
   its employer and place, when the role's own lines hold nothing but its fields, stopping at
   another employer's line. Such a line counts only when it is made of the entry's fields, with at

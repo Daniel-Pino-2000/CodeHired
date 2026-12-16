@@ -544,6 +544,31 @@ def test_education_on_stacked_lines_keeps_school_degree_and_years(header: list[s
     assert (dropped, unplaced) == ([], [])
 
 
+def test_a_school_line_given_as_a_detail_of_its_degree_is_its_header() -> None:
+    text = """Education
+Grado en Ingeniería Informática          2012 – 2016
+Universidad del Mediterráneo Oriental
+Skills
+"""
+    resume, unplaced, dropped = read(
+        text,
+        education=[
+            dict(
+                school="Universidad del Mediterráneo Oriental",
+                degree="Grado en Ingeniería Informática",
+                start="2012",
+                end="2016",
+                header=["L2"],
+                details=[["L3"]],
+            )
+        ],
+    )
+
+    [entry] = resume.education
+    assert (entry.school, entry.details) == ("Universidad del Mediterráneo Oriental", [])
+    assert (dropped, unplaced) == ([], [])
+
+
 def test_an_employer_line_under_a_title_and_dates_line_is_kept() -> None:
     text = """Experience
 Backend Developer          Mar 2019 – Present

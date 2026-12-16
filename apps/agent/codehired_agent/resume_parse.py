@@ -320,12 +320,17 @@ def build(
     near: dict[int, list[str]] = {}
     for entry in [*roles, *schools]:
         own, fields = headers[id(entry)], _normalized(_fields(entry))
+        # A line the model gave as one of the entry's own items ("University of Northbridge" as a
+        # detail of its degree) is in its block too: made of its fields, it is a header line
+        items_of_entry = entry.bullets if isinstance(entry, ModelRole) else entry.details
+        own_items = {i for group in items_of_entry for i in ids(group)} - placed
         spots: list[int] = []
         if own:
             first, last = min(order[i] for i in own), max(order[i] for i in own)
 
             def fits(n: int) -> bool:
-                return unused(n) and _left_over(haystack[n], fields) <= _LEFT_OVER  # noqa: B023
+                usable = unused(n) or lines[n].id in own_items  # noqa: B023
+                return usable and _left_over(haystack[n], fields) <= _LEFT_OVER  # noqa: B023
 
             spots = [
                 *(n for n in range(first + 1, last) if fits(n)),
