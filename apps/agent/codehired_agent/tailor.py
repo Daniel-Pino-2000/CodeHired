@@ -527,14 +527,37 @@ def _same_names(first: Sequence[str], second: Sequence[str]) -> bool:
     return [n.casefold() for n in first] == [n.casefold() for n in second]
 
 
+def _only_technologies(name: str) -> set[str]:
+    """The technologies a name is, when it is nothing else ("Postgres"); empty otherwise ("AWS
+    Lambda" is AWS and more)."""
+    if re.search(r"\w", without_technologies(name)):
+        return set()
+    return set(named_skills(name))
+
+
 def _states(text: str, name: str) -> bool:
-    """True when `text` names the skill: the same words, or, for a name that is only technologies,
-    the same ones ("Postgres" for PostgreSQL). "AWS Lambda" needs "AWS Lambda": AWS isn't Lambda."""
-    wanted = set(named_skills(name))
-    pure = not re.search(r"\w", without_technologies(name))
-    if wanted and pure and wanted <= set(named_skills(text)):
+    """True when `text` names the skill: the same words as whole words, as the name check reads
+    them ("Node" isn't in "Node.js"), or, for a name that is only technologies, the same ones
+    ("Postgres" for PostgreSQL). "AWS Lambda" needs "AWS Lambda": AWS isn't Lambda."""
+    wanted = _only_technologies(name)
+    if wanted and wanted <= set(named_skills(text)):
         return True
-    return re.search(rf"(?<!\w){re.escape(name.casefold())}(?!\w)", text.casefold()) is not None
+    words = rf"(?<![\w.+#-]){re.escape(name.casefold())}(?![\w+#]|[.-]\w)"
+    return re.search(words, text.casefold()) is not None
+
+
+def _listed(name: str, original: Sequence[str]) -> str | None:
+    """The list's own name for a skill the model wrote another way: the same name, the same
+    technology ("Postgres" for PostgreSQL), or its start ("Node" for Node.js)."""
+    folded = name.casefold()
+    wanted = _only_technologies(name)
+    for skill in original:
+        other = skill.casefold()
+        if other == folded or (wanted and wanted == _only_technologies(skill)):
+            return skill
+        if other.startswith(folded) and not other[len(folded)].isalnum():
+            return skill
+    return None
 
 
 def _skills_change(
@@ -545,16 +568,18 @@ def _skills_change(
     every: Sequence[Source],
     removed: list[Removed],
 ) -> _Change | None:
-    """The skills list a change gives: the reviewed list's names as they were, and each name it
-    adds only when a line or an answer states it (the cited ones first). A name nothing states is
-    removed by itself; the rest of the list stays. None when the list doesn't change."""
-    have = {name.casefold(): name for name in original}
+    """The skills list a change gives: the reviewed list's names as the user wrote them, and each
+    name it adds only when a line or an answer states it (the cited ones first). A name nothing
+    states is removed by itself; the rest of the list stays. None when the list doesn't change."""
     linked = [s for s in every if s.id == "k1"]
     names: list[str] = []
     added: list[str] = []
     for name in _skill_names(text):
-        if name.casefold() in have:
-            names.append(have[name.casefold()])
+        # The user's own spelling of a skill the list has: never renamed
+        listed = _listed(name, original)
+        if listed is not None:
+            if listed not in names:
+                names.append(listed)
             continue
         support = next((s for s in [*cited, *every] if _states(s.text, name)), None)
         if support is None:

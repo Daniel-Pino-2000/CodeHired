@@ -13,6 +13,8 @@ from codehired_agent.tailor import (
     NOT_A_LINE_CHANGE,
     SKILLS_NEED_REVIEW,
     TailorError,
+    _listed,  # pyright: ignore[reportPrivateUsage]
+    _states,  # pyright: ignore[reportPrivateUsage]
     gap_questions,
     requirement_topic,
     structured_view,
@@ -464,8 +466,9 @@ async def test_the_skills_list_gains_only_what_a_line_or_an_answer_states() -> N
                     {
                         "kind": "skills",
                         "sources": ["k1", "A1"],
-                        # Postgres is PostgreSQL as the list has it; Lambda is in a line
-                        "text": "Skills: Kafka, python, Postgres, AWS Lambda, Kubernetes, AWS",
+                        # Postgres is the list's PostgreSQL; Lambda is in a line; Python twice
+                        "text": "Skills: Kafka, python, Postgres, AWS Lambda, Kubernetes, AWS, "
+                        "PostgreSQL",
                         "why": "Kafka and Python first",
                     },
                     # One skills change only
@@ -480,13 +483,25 @@ async def test_the_skills_list_gains_only_what_a_line_or_an_answer_states() -> N
 
     [skills] = result.suggestions
     assert skills.kind == "skills" and skills.replaces == "k1"
-    assert skills.skills == ["Kafka", "Python", "Postgres", "AWS Lambda", "AWS"]
-    assert skills.text == "Skills: Kafka, Python, Postgres, AWS Lambda, AWS"
+    # The user's own spelling of the names the list has
+    assert skills.skills == ["Kafka", "Python", "PostgreSQL", "AWS Lambda", "AWS"]
+    assert skills.text == "Skills: Kafka, Python, PostgreSQL, AWS Lambda, AWS"
     assert skills.sources == ["k1", "A1", "b2"]
     assert [r.text for r in result.removed] == ["Skills: Kubernetes"]
     # The verifier reads only the names the list gains
     verify = provider.requests[1].messages[-1].content
-    assert "Item S1: Skills: Kafka, Postgres, AWS Lambda" in verify
+    assert "Item S1: Skills: Kafka, AWS Lambda" in verify
+
+
+def test_a_skill_counts_as_named_only_as_a_whole_word() -> None:
+    """As the name check reads them: "Node" isn't in "Node.js", but "Docker." ends a sentence."""
+    assert not _states("Built Node.js APIs", "Node")
+    assert _states("Shipped it with Docker.", "Docker")
+    assert _states("Ran AWS Lambda jobs", "AWS Lambda")
+    assert not _states("Ran AWS jobs", "AWS Lambda")
+    assert _listed("Node", ["Vue", "Node.js"]) == "Node.js"
+    assert _listed("Postgres", ["PostgreSQL"]) == "PostgreSQL"
+    assert _listed("No", ["Node.js"]) is None
 
 
 async def test_a_skills_list_the_verifier_rejects_keeps_its_order_without_the_new_names() -> None:
