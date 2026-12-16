@@ -18,10 +18,14 @@ A fixed workflow, not the chat loop, each step with typed input and output:
    the model can't cite: a skill's name alone supports no claim.
 3. Code checks (claims.py), per cover-letter sentence and per suggestion: every number, month,
    skill, name and link must be in a cited source (or, once linked again, in another one). A skill
-   the skills list gains must be stated by a line or an answer.
+   the skills list gains must be stated by a line or an answer. Then what code can read of the
+   meaning: no stronger role, skill or credit than a cited source gives ("led" from "helped").
 4. Verify: a second model call sees each remaining item with its sources only (never the posting,
    so the posting can't talk to it) and says whether the sources support it. An item it doesn't
    confirm is removed. If its answer can't be read, nothing is returned: the check fails closed.
+   A letter sentence that leans on the one before ("It cut load time by 40%", "My work there")
+   comes with that sentence, as context and never as a source, and with its sources; it is removed
+   when that sentence is, since it would then say something else.
 
 Everything removed comes back in `removed`, with the reason, so the user sees it. The templates
 around the text (greeting, closing) are code's. Nothing is stored: the web app builds the full
@@ -45,9 +49,12 @@ from codehired_agent.claims import (
     Problem,
     Source,
     answer_sources,
+    leans_on_previous,
+    overstatements,
     relink,
     resume_sources,
     source_text,
+    speaks_for_candidate,
     split_sentences,
 )
 from codehired_agent.claims import skills as named_skills
@@ -108,6 +115,12 @@ SKILLS_NEED_REVIEW = (
 # "Skills: Python, AWS" or "Technical skills: ..."
 _SKILLS_LINE = re.compile(r"^\s*(?:technical\s+|key\s+)?skills?\s*:\s*", re.I)
 _SKILL_SPLIT = re.compile(r"\s*[,;|•·]\s*")
+
+# A letter sentence that leans on the one before ("It cut...", "My work there..."), now removed
+LEANS_ON_REMOVED = (
+    "It leans on the sentence before it, which was removed, so it would no longer say what it "
+    "meant."
+)
 
 RESUME_START = "<<<RESUME>>>"
 RESUME_END = "<<<END_RESUME>>>"
@@ -425,6 +438,28 @@ class Tailoring(BaseModel):
 
 
 @dataclass
+class _Sentence:
+    """A cover-letter sentence that passed the code checks, before the verifier reads it."""
+
+    paragraph: int
+    text: str
+    linked: list[Source]
+    # When it leans on the sentence before it: that sentence's place in the list
+    before: int | None = None
+
+
+@dataclass
+class _Item:
+    """What the verifier reads: a sentence or a change, its sources, and for a sentence that
+    leans on the one before, that sentence (context, never a source)."""
+
+    id: str
+    text: str
+    sources: list[Source]
+    before: str = ""
+
+
+@dataclass
 class _Change:
     """A resume change that passed the code checks, before the verifier reads it."""
 
@@ -654,20 +689,36 @@ async def tailor(
 
     removed: list[Removed] = []
     letter_extra = [job.company, job.title, job.location]
-    # (paragraph index, sentence, sources) and (suggestion, sources), after the code checks
-    sentences: list[tuple[int, str, list[Source]]] = []
+    # The letter's sentences and the suggestions that pass the code checks
+    sentences: list[_Sentence] = []
+    # The sentence before, as written, when it passed: its place in `sentences`
+    previous: int | None = None
+    written = 0
     for index, paragraph in enumerate(generated.cover_letter[:MAX_PARAGRAPHS]):
         _, cited = _cited(paragraph.sources, by_id, view.parents)
         # Source ids belong in `sources`, not in the letter's text
         text = SOURCE_IDS.sub("", paragraph.text[: MAX_ITEM_CHARS * 4])
         for sentence in split_sentences(text):
+            written += 1
+            leans = written > 1 and leans_on_previous(sentence)
+            if leans and previous is None:
+                removed.append(
+                    Removed(part="cover_letter", text=sentence, reason=LEANS_ON_REMOVED, by="code")
+                )
+                continue
             linked, problems = relink(sentence, cited, every, letter_extra)
+            if not problems:
+                problems = overstatements(
+                    sentence, linked, letter_extra, speaks_for_candidate(sentence)
+                )
             if problems:
                 removed.append(
                     Removed(part="cover_letter", text=sentence, reason=_reason(problems), by="code")
                 )
-            else:
-                sentences.append((index, sentence, linked))
+                previous = None
+                continue
+            sentences.append(_Sentence(index, sentence, linked, previous if leans else None))
+            previous = len(sentences) - 1
 
     changes: list[_Change] = []
     skills_seen = False
@@ -728,6 +779,8 @@ async def tailor(
             )
             continue
         linked, problems = relink(text, cited, every)
+        if not problems:
+            problems = overstatements(text, linked)
         if problems:
             removed.append(
                 Removed(part="suggestion", text=text, reason=_reason(problems), by="code")
@@ -737,9 +790,9 @@ async def tailor(
         else:
             changes.append(_Change("replace", text, why, linked, replaces=lines[0]))
 
-    items = [(f"C{i}", s, src) for i, (_, s, src) in enumerate(sentences, 1)]
+    items = [_letter_item(n, sentences) for n in range(len(sentences))]
     # A skills list that only drops or reorders names claims nothing new: no check to make
-    items += [(f"S{i}", c.claim, c.linked) for i, c in enumerate(changes, 1) if c.claim]
+    items += [_Item(f"S{i}", c.claim, c.linked) for i, c in enumerate(changes, 1) if c.claim]
     verdicts: dict[str, ModelItemCheck] = {}
     if items:
         verification, usage = await ask_json(
@@ -771,23 +824,30 @@ async def tailor(
 
     paragraphs: dict[int, tuple[list[str], list[str]]] = {}
     words = 0
-    for number, (index, sentence, linked) in enumerate(sentences, 1):
-        if not confirmed(f"C{number}", "cover_letter", sentence):
+    kept: set[int] = set()
+    for number, sentence in enumerate(sentences):
+        if sentence.before is not None and sentence.before not in kept:
+            removed.append(
+                Removed(part="cover_letter", text=sentence.text, reason=LEANS_ON_REMOVED, by="code")
+            )
             continue
-        words += len(sentence.split())
+        if not confirmed(f"C{number + 1}", "cover_letter", sentence.text):
+            continue
+        words += len(sentence.text.split())
         if words > MAX_LETTER_WORDS:
             removed.append(
                 Removed(
                     part="cover_letter",
-                    text=sentence,
+                    text=sentence.text,
                     reason="Left out to keep the letter to one page.",
                     by="code",
                 )
             )
             continue
-        texts, ids = paragraphs.setdefault(index, ([], []))
-        texts.append(sentence)
-        ids.extend(s.id for s in linked if s.id not in ids)
+        kept.add(number)
+        texts, ids = paragraphs.setdefault(sentence.paragraph, ([], []))
+        texts.append(sentence.text)
+        ids.extend(s.id for s in sentence.linked if s.id not in ids)
 
     kept_suggestions: list[Suggestion] = []
     for number, change in enumerate(changes, 1):
@@ -860,6 +920,17 @@ def _background(skills: Sequence[str]) -> list[str]:
     return kept
 
 
+def _letter_item(number: int, sentences: Sequence[_Sentence]) -> _Item:
+    """The verifier's item for a letter sentence. One that leans on the sentence before comes
+    with it, and with its sources: "It cut load time by 30%" is checked as what "it" is."""
+    sentence = sentences[number]
+    if sentence.before is None:
+        return _Item(f"C{number + 1}", sentence.text, sentence.linked)
+    before = sentences[sentence.before]
+    sources = [*sentence.linked, *(s for s in before.linked if s not in sentence.linked)]
+    return _Item(f"C{number + 1}", sentence.text, sources, before.text)
+
+
 def _reason(problems: Sequence[Problem]) -> str:
     parts: list[str] = []
     for problem in problems[:4]:
@@ -867,6 +938,8 @@ def _reason(problems: Sequence[Problem]) -> str:
             parts.append(f"the skill {technology_label(problem.value) or problem.value!r}")
         else:
             parts.append(problem.describe())
+    if all(p.kind in ("overstated", "credit") for p in problems):
+        return "Says more than your resume or answers: " + ", ".join(parts) + "."
     return "Not in your resume or answers: " + ", ".join(parts) + "."
 
 
@@ -956,7 +1029,7 @@ def _generate_request(
     return "\n".join(parts)
 
 
-def _verify_request(job: JobDetail, items: Sequence[tuple[str, str, Sequence[Source]]]) -> str:
+def _verify_request(job: JobDetail, items: Sequence[_Item]) -> str:
     # The role and the company only, never the description: naming them is not a claim about the
     # candidate, and the posting's text never reaches this step
     role = " ".join(f"{job.title} at {job.company}".split())[:200]
@@ -966,8 +1039,11 @@ def _verify_request(job: JobDetail, items: Sequence[tuple[str, str, Sequence[Sou
         "",
         "Check each item against its own sources.",
     ]
-    for item_id, text, sources in items:
-        parts += ["", f"Item {item_id}: {text}", "Sources:"]
-        parts += [f"- {s.id}: {s.text}" for s in sources] or ["- none"]
+    for item in items:
+        parts += ["", f"Item {item.id}: {item.text}"]
+        if item.before:
+            parts.append(f"Sentence before it (context only, not a source): {item.before}")
+        parts.append("Sources:")
+        parts += [f"- {s.id}: {s.text}" for s in item.sources] or ["- none"]
     parts += ["", "Answer with the JSON object only, one entry for each item."]
     return "\n".join(parts)

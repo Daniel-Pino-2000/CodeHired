@@ -21,7 +21,7 @@ def fit_check_prompt() -> str:
 
 # Tailoring (#135): the generation prompt and the verifier's, versioned together. Evaluation reports
 # name the version they ran with
-TAILOR_PROMPT_VERSION = "4"
+TAILOR_PROMPT_VERSION = "5"
 
 # The ids the prompt's rules and example use: the structured resume's (#135) or the file's lines
 _TAILOR_IDS = {

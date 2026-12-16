@@ -11,6 +11,7 @@ from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.providers.scripted import ScriptedProvider, answer
 from codehired_agent.tailor import (
     EDIT_NOTE,
+    LEANS_ON_REMOVED,
     NOT_A_LINE_CHANGE,
     SKILLS_NEED_REVIEW,
     TailorError,
@@ -595,3 +596,95 @@ async def test_from_the_file_lines_a_line_can_be_added_but_there_is_no_skills_li
     # The line it goes after is listed, so the page can check the file still has it
     assert {s.id for s in result.sources} == {"A1", "L3"}
     assert [r.reason for r in result.removed] == [SKILLS_NEED_REVIEW]
+
+
+async def test_a_sentence_that_leans_on_the_one_before_is_checked_with_it() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                ("At Initech I built Python REST APIs on AWS.", ["L2", "L3"]),
+                ("It cut query time by 35%.", ["L4"]),
+            ),
+            verdicts(("C1", True, ""), ("C2", False, "It cut query time by 35%")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, token_budget=50_000)
+
+    verify = provider.requests[1].messages[-1].content
+    item = verify[verify.index("Item C2:") :]
+    assert item.startswith(
+        "Item C2: It cut query time by 35%.\n"
+        "Sentence before it (context only, not a source): At Initech I built Python REST APIs on "
+        "AWS.\nSources:\n- L4: - Cut Postgres query time by 35% with better indexes\n"
+    )
+    # The sources of the sentence before, so "it" can be checked as the APIs
+    assert "- L3: - Built Python REST APIs" in item and "- L2: Backend Engineer, Initech" in item
+    assert "Sentence before it" not in verify[: verify.index("Item C2:")]
+    assert [p.text for p in result.cover_letter] == ["At Initech I built Python REST APIs on AWS."]
+    assert [(r.by, r.text) for r in result.removed] == [("verifier", "It cut query time by 35%.")]
+
+
+async def test_a_sentence_goes_with_the_one_it_leans_on() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                (
+                    "I also ran Kafka at Google. There I cut query time by 35%. At Initech I built "
+                    "Python REST APIs on AWS serving 3 million requests a day. This cut query time "
+                    "by 35%.",
+                    ["L2", "L3", "L4"],
+                ),
+                ("I am applying for the Senior Python Engineer role at Acme.", []),
+            ),
+            # The sentence the last one leans on is the verifier's to remove
+            verdicts(("C1", False, "3 million"), ("C2", True, ""), ("C3", True, "")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, token_budget=50_000)
+
+    verify = provider.requests[1].messages[-1].content
+    assert "There I cut" not in verify and "Item C3: I am applying" in verify
+    assert [(r.by, r.text, r.reason) for r in result.removed] == [
+        ("code", "I also ran Kafka at Google.", result.removed[0].reason),
+        ("code", "There I cut query time by 35%.", LEANS_ON_REMOVED),
+        (
+            "verifier",
+            "At Initech I built Python REST APIs on AWS serving 3 million requests a day.",
+            result.removed[2].reason,
+        ),
+        ("code", "This cut query time by 35%.", LEANS_ON_REMOVED),
+    ]
+    assert [p.text for p in result.cover_letter] == [
+        "I am applying for the Senior Python Engineer role at Acme."
+    ]
+
+
+async def test_a_stronger_role_or_a_teams_result_is_removed_by_code() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                ("I led the Postgres work that cut query time by 35%.", ["L4"]),
+                suggestions=[
+                    {
+                        "sources": ["L3"],
+                        "text": "Architected Python REST APIs on AWS Lambda serving 3 million "
+                        "requests a day",
+                    },
+                    {"sources": ["L4"], "text": "Reduced Postgres query time by 35% with indexes"},
+                ],
+            ),
+            verdicts(("S1", True, "")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, token_budget=50_000)
+
+    assert [s.text for s in result.suggestions] == [
+        "Reduced Postgres query time by 35% with indexes"
+    ]
+    assert [(r.by, r.reason) for r in result.removed] == [
+        ("code", "Says more than your resume or answers: 'led'."),
+        ("code", "Says more than your resume or answers: 'Architected'."),
+    ]
