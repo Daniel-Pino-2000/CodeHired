@@ -124,11 +124,15 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
   const panel = useRef<HTMLElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
 
+  // The history entry that asked to start, once acted on. The router shows the cleared entry in a
+  // transition, a moment later (#210); until then this keeps a failed start from starting again.
+  const handled = useRef<string | null>(null)
   const requested = user !== null && step === 'idle' && (location.state as TailorState | null)?.tailor === true
   useEffect(() => {
-    if (!requested) return
+    if (!requested || handled.current === location.key) return
     // On a timer, so React's second run of effects in development starts it only once
     const timer = setTimeout(() => {
+      handled.current = location.key
       // Once: the history entry forgets the request, so a reload or Back doesn't start it again
       const { tailor: _, ...rest } = location.state as TailorState
       void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: rest })
