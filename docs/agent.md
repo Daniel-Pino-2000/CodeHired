@@ -520,8 +520,15 @@ user corrects the result and saves it.
   header holds them, so a company named elsewhere (in a line that gives instructions, say) can't
   become an employer. When the named header holds fewer than two of the entry's fields (a small
   model often names none, or names the section's heading), the unused line, or a line of the
-  entry's own items, that holds two or more becomes its header. A line is used once, and a header
-  line is never an item. Plain section headings and a skills line whose skills were all kept
+  entry's own items, that holds two or more becomes its header. A resume often spreads a header
+  over several lines (employer and place above the title, dates below it, school under the
+  degree), and a model often names one of them (#212), so the unused lines between and next to
+  the header lines (up to two on each side) count too, and for a role, the employer line a group
+  of roles sits under (after a promotion): up over the roles above it to the first line made of
+  its employer and place, when the role's own lines hold nothing but its fields, stopping at
+  another employer's line. Such a line counts only when it is made of the entry's fields, with at
+  most two other words ("GmbH"): a sentence that names one isn't, nor is another role's line. A
+  line is used once, and a header line is never an item. Plain section headings and a skills line whose skills were all kept
   count as placed. The answer lists
   every field dropped and every line placed nowhere (contact lines and the name's line aside), and
   the page shows both, so the user sees nothing went missing.

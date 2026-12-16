@@ -10,8 +10,10 @@ One model call, under the same rule as tailoring: nothing that isn't in the resu
    never text, so their wording is the resume's own. Only short header fields (title, company,
    dates, school, skills...) come back as text.
 3. Code keeps a field only when it is copied from the resume: a role's title, company, place and
-   dates from the lines the model named as that role's header, so a name that appears elsewhere
-   (in a line that gives instructions, say) can't become an employer. It says what it dropped.
+   dates from the lines the model named as that role's header, or the lines next to them that
+   hold only its fields (an employer line above the title, dates below it), so a name that
+   appears elsewhere (in a line that gives instructions, say) can't become an employer. It says
+   what it dropped.
    A line the model placed nowhere is listed, so the user sees nothing went missing.
 
 The resume is untrusted input: the model is told it is data, and since every kept word is the
@@ -21,7 +23,7 @@ the user sees in review. Nothing is stored here: the page saves what the user co
 """
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -59,6 +61,12 @@ _DASHES = re.compile(r"[‐-―−]")
 # A line that is only contact details once they are taken out: "[email] | [phone] | [link]"
 _CONTACT_ONLY = re.compile(r"^(?:\[(?:email|phone|link)\]|[\s|·•,;/\-–—])*$")
 _SKILL_SEPARATORS = re.compile(r"\s*[,;|•·]\s*")
+_WORD = re.compile(r"\w+")
+# An entry's header lines are searched for its fields with this many lines on each side (#212),
+# and such a line may hold this many words besides the fields
+_NEAR = 2
+_LEFT_OVER = 2
+_DATE_WORDS = frozenset({"to", "until", "since", "from"})
 # Section headings a resume uses, as normalize() writes them
 _HEADINGS = frozenset(
     {
@@ -288,12 +296,85 @@ def build(
             free = [s.id for s in lines if s.id not in placed and s.id not in cited]
             best = max([*free, *mine], key=holds, default="")
             if best and holds(best) >= 2 and best not in placed:
-                own = [best]
+                # The model's header lines that hold one of its fields stay: one line of several
+                own = [*(i for i in own if holds(i)), best]
                 placed.add(best)
         headers[id(entry)] = own
 
-    def header(entry: ModelRole | ModelEducation) -> list[str]:
-        return [normalize(by_id[i].text) for i in headers[id(entry)]]
+    # A resume often spreads an entry's header over several lines (employer and place above the
+    # title, dates below it, school under the degree), and a model often names only one of them
+    # (#212). So an entry's fields are also copied from the lines between and next to its header
+    # lines, and a role's employer and place from the employer line a group of roles sits under.
+    # Such a line counts only when it is made of the entry's own fields: a line that gives
+    # instructions is a sentence, so a name in it still can't become an employer.
+    order = {s.id: n for n, s in enumerate(lines)}
+
+    def unused(n: int) -> bool:
+        line_id = lines[n].id
+        return (
+            line_id not in placed
+            and line_id not in cited
+            and haystack[n].rstrip(" :") not in _HEADINGS
+        )
+
+    near: dict[int, list[str]] = {}
+    for entry in [*roles, *schools]:
+        own, fields = headers[id(entry)], _normalized(_fields(entry))
+        spots: list[int] = []
+        if own:
+            first, last = min(order[i] for i in own), max(order[i] for i in own)
+
+            def fits(n: int) -> bool:
+                return unused(n) and _left_over(haystack[n], fields) <= _LEFT_OVER  # noqa: B023
+
+            spots = [
+                *(n for n in range(first + 1, last) if fits(n)),
+                *_run(range(first - 1, max(first - 1 - _NEAR, -1), -1), fits),
+                *_run(range(last + 1, min(last + 1 + _NEAR, len(lines))), fits),
+            ]
+        near[id(entry)] = [lines[n].id for n in spots]
+        placed.update(near[id(entry)])
+
+    # A role under an employer line: "Northwind Freight, Chicago, IL" above three roles after a
+    # promotion, each with only its title and dates. From the role's header, up over the roles
+    # above it (their lines and bullets) to the first line made of its employer and place. Only
+    # for a role whose own lines hold nothing but its fields, and the climb stops at another
+    # group's employer line, so a role never takes the employer of a role at another one.
+    role_lines: dict[str, ModelRole] = {}
+    for role in roles:
+        for i in [*headers[id(role)], *near[id(role)]]:
+            role_lines.setdefault(i, role)
+        for bullet in role.bullets:
+            for i in ids(bullet):
+                role_lines.setdefault(i, role)
+    employer_line: dict[int, list[str]] = {}
+    for role in roles:
+        employer_line[id(role)] = []
+        own = [*headers[id(role)], *near[id(role)]]
+        employer = _normalized([role.company, role.location])
+        everything = _normalized(_fields(role))
+        if not own or not employer:
+            continue
+        if any(_left_over(normalize(by_id[i].text), everything) > 0 for i in own):
+            continue
+        n = min(order[i] for i in own) - 1
+        while n >= 0:
+            line_id, line = lines[n].id, haystack[n]
+            if (line_id in role_lines or unused(n)) and _left_over(line, employer) <= _LEFT_OVER:
+                employer_line[id(role)] = [line_id]
+                placed.add(line_id)
+                role_lines.setdefault(line_id, role)
+                break
+            other = role_lines.get(line_id)
+            if other is None or (other.company and normalize(other.company) in line):
+                break
+            n -= 1
+
+    def header(entry: ModelRole | ModelEducation, *, employer: bool = False) -> list[str]:
+        chosen = [*headers[id(entry)], *near[id(entry)]]
+        if employer:
+            chosen += employer_line.get(id(entry), [])
+        return [normalize(by_id[i].text) for i in chosen]
 
     def copied(
         value: str, where: str, within: Sequence[str] | None = None, limit: int = MAX_FIELD_CHARS
@@ -323,12 +404,12 @@ def build(
     summary = items(generated.summary)
     experience: list[ResumeRole] = []
     for number, role in enumerate(roles, 1):
-        where, own = f"experience {number}", header(role)
+        where, own, group = f"experience {number}", header(role), header(role, employer=True)
         entry = ResumeRole(
             id=f"r{number}",
             title=copied(role.title, f"{where}: title", own),
-            company=copied(role.company, f"{where}: company", own),
-            location=copied(role.location, f"{where}: location", own),
+            company=copied(role.company, f"{where}: company", group),
+            location=copied(role.location, f"{where}: location", group),
             start=copied(role.start, f"{where}: start", own),
             end=copied(role.end, f"{where}: end", own),
             bullets=items(role.bullets),
@@ -403,6 +484,32 @@ def build(
         if s.id not in taken and s.id not in placed and not is_placed(line)
     ]
     return resume, unplaced, dropped
+
+
+def _run(steps: Iterable[int], ok: Callable[[int], bool]) -> list[int]:
+    """The line numbers from `steps` up to the first that isn't `ok`."""
+    found: list[int] = []
+    for n in steps:
+        if not ok(n):
+            break
+        found.append(n)
+    return found
+
+
+def _left_over(line: str, fields: Sequence[str]) -> int:
+    """How many words of a normalized line are not one of the (normalized) fields, or a word that
+    joins two dates ("to"). A line that holds none of them counts as all left over: a line made
+    of an entry's fields leaves none or a few ("GmbH"), a sentence that names one leaves many."""
+    left = line
+    for value in sorted(fields, key=len, reverse=True):
+        left = left.replace(value, " ")
+    if left == line:
+        return 1_000
+    return sum(word not in _DATE_WORDS for word in _WORD.findall(left))
+
+
+def _normalized(fields: Sequence[str]) -> list[str]:
+    return [normalize(f) for f in fields if f.strip()]
 
 
 def _fields(entry: ModelRole | ModelEducation) -> list[str]:
