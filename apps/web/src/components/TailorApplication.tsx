@@ -1,8 +1,9 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
-import { Link, useLocation } from 'react-router'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
 import type { Tailoring, TailorSource } from '../services/agent.ts'
 import { ApiError } from '../services/api.ts'
 import { getResumeText, getReviewedResume } from '../services/resume.ts'
+import type { TailorState } from '../hooks/useFromState.ts'
 import { useTailoring } from '../hooks/useTailoring.ts'
 import { signOutOn401, useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
@@ -267,14 +268,33 @@ function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) 
 }
 
 // "Tailor my application" on a job page (#135): gap questions first, then a cover letter and
-// the full tailored resume, written only from the user's resume and answers.
+// the full tailored resume, written only from the user's resume and answers. Opened from a tracked
+// application (TailorState), it starts at once and brings the panel into view.
 export function TailorApplication ({ jobId }: { jobId: string }) {
   const user = useAuthStore((state) => state.user)
   const authStatus = useAuthStore((state) => state.status)
   const location = useLocation()
+  const navigate = useNavigate()
   const { step, questions, result, error, start, write, edit } = useTailoring(jobId)
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const titleId = useId()
+  const panel = useRef<HTMLElement>(null)
+  const title = useRef<HTMLHeadingElement>(null)
+
+  const requested = user !== null && step === 'idle' && (location.state as TailorState | null)?.tailor === true
+  useEffect(() => {
+    if (!requested) return
+    // On a timer, so React's second run of effects in development starts it only once
+    const timer = setTimeout(() => {
+      // Once: the history entry forgets the request, so a reload or Back doesn't start it again
+      const { tailor: _, ...rest } = location.state as TailorState
+      void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: rest })
+      panel.current?.scrollIntoView({ block: 'start' })
+      title.current?.focus({ preventScroll: true })
+      void start()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [requested, location, navigate, start])
 
   if (authStatus === 'loading') return null
 
@@ -292,9 +312,9 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
   const busy = step === 'asking' || step === 'writing'
 
   return (
-    <section className={styles.panel} aria-labelledby={titleId}>
+    <section ref={panel} className={styles.panel} aria-labelledby={titleId}>
       <div className={styles.heading}>
-        <h2 id={titleId} className={styles.title}>Tailor my application</h2>
+        <h2 id={titleId} ref={title} tabIndex={-1} className={styles.title}>Tailor my application</h2>
         {user && (step === 'idle' || step === 'asking') && (
           <button type='button' className='button button-secondary' onClick={begin} disabled={busy}>
             {step === 'asking' ? 'Reading the posting…' : error ? 'Try again' : 'Tailor my application'}
