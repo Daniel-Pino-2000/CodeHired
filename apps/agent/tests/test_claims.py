@@ -125,6 +125,15 @@ def test_million_is_a_number_either_way() -> None:
     assert kinds("I served 3 million users.", ["for 1.2 million users"]) == [("number", "3")]
 
 
+def test_a_number_with_a_plus_says_more_than_the_number() -> None:
+    # Found running the strengthen mode (#135): "300 merchants" became "300+ merchants"
+    source = ["Built React components for the checkout used by 300 merchants"]
+    assert kinds("Built React components for 300+ merchants", source) == [("number", "300+")]
+    assert kinds("Served 1,200+ users", ["Served 1,200 users"]) == [("number", "1200+")]
+    assert kinds("Served 300+ merchants", ["Served 300+ merchants"]) == []
+    assert kinds("Wrote C++ for 3 apps", ["Wrote C++ for 3 apps"]) == []
+
+
 def test_a_word_made_from_a_technology_is_that_skill_not_a_name() -> None:
     # #199: the source states Docker, so "Dockerized" is no new name
     sources = [

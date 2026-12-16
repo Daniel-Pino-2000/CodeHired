@@ -210,12 +210,18 @@ _COMMON = frozenset(
 )
 
 
+# A plain figure only: "1.2M+" for "1.2 million" stays allowed (#199)
+_PLUS = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)*)\s?\+(?!\+)")
+
+
 def numbers(text: str) -> set[str]:
     """Every number the text states, normalized: `1,200` and `1200` are one number, `two` is 2."""
     found = {n.replace(",", "") for n in _NUMBER.findall(text)}
     found |= {_NUMBER_WORDS[w.casefold()] for w in _NUMBER_WORD.findall(text)}
     # "2M users" says "million" as much as "2 million users" does
     found |= {_SCALES[m.casefold()] for m in _SCALED.findall(text)}
+    # "300+ merchants" says more than "300 merchants": the plus is a number of its own
+    found |= {m.replace(",", "") + "+" for m in _PLUS.findall(text)}
     return {n.rstrip("0").rstrip(".") if "." in n else n for n in found}
 
 

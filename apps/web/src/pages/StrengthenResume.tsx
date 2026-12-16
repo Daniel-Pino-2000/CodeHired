@@ -155,7 +155,7 @@ export default function StrengthenResumePage () {
         {step === 'done' && result && (
           <div className={tailorStyles.result}>
             <WorthLearning targets={result.targets} />
-            <TailoredResume result={result} title='Your strengthened resume' fileName='resume-strengthened' changed={RESUME_CHANGED} />
+            <TailoredResume result={result} title='Your strengthened resume' fileName='resume-strengthened' changed={RESUME_CHANGED} label='Strengthened' />
             <RemovedByChecks result={result} />
             <p className={tailorStyles.hint}>
               Written by AI from your resume and your answers only; every change shows the lines it came from, and two

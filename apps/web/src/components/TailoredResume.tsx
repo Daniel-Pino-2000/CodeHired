@@ -180,10 +180,12 @@ interface TailoredResumeProps {
   fileName: string
   // Shown when the resume changed since the result was written: what to do again
   changed: string
+  // What the changed side of the editor is called
+  label?: string
 }
 
 // The full rewritten resume, to edit and download
-export function TailoredResume ({ result, title, fileName, changed }: TailoredResumeProps) {
+export function TailoredResume ({ result, title, fileName, changed, label }: TailoredResumeProps) {
   const [draft, setDraft] = useResumeDraft(result, changed)
   const sources = sourceMap(result)
 
@@ -211,7 +213,7 @@ export function TailoredResume ({ result, title, fileName, changed }: TailoredRe
       {draft.status === 'error' && <p role='alert' className={styles.error}>{draft.message}</p>}
       {draft.status === 'ready' && (
         <>
-          <ResumeEditor draft={draft.draft} onChange={setDraft} renderSources={renderSources} />
+          <ResumeEditor draft={draft.draft} onChange={setDraft} renderSources={renderSources} label={label} />
           <Downloads label='Download this resume' fileName={fileName} make={resume} />
         </>
       )}

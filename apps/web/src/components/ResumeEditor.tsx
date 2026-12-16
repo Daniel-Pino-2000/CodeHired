@@ -41,12 +41,14 @@ function Badge ({ tone, children }: { tone: 'checked' | 'yours' | 'muted', child
 interface RowProps {
   line: DraftLine
   editing: boolean
+  // What the right side is called: "Tailored", "Strengthened"
+  label: string
   renderSources: (ids: string[]) => ReactNode
   onEdit: (editing: boolean) => void
   onChange: (update: (draft: ResumeDraft) => ResumeDraft) => void
 }
 
-function Row ({ line, editing, renderSources, onEdit, onChange }: RowProps) {
+function Row ({ line, editing, label, renderSources, onEdit, onChange }: RowProps) {
   const origin = lineOrigin(line)
   const shown = inResume(line)
   const { suggestion } = line
@@ -70,7 +72,7 @@ function Row ({ line, editing, renderSources, onEdit, onChange }: RowProps) {
           : <Marked before={line.original ?? ''} after={shown ? line.text : ''} side='before' />}
       </div>
       <div className={styles.after}>
-        <span className='visually-hidden'>Tailored: </span>
+        <span className='visually-hidden'>{label}: </span>
         {editing
           ? (
             <div className={styles.edit}>
@@ -132,12 +134,14 @@ interface ResumeEditorProps {
   draft: ResumeDraft
   onChange: (draft: ResumeDraft) => void
   renderSources: (ids: string[]) => ReactNode
+  // What the right side is called
+  label?: string
 }
 
 // The full rewritten resume (#135) side by side with the resume it came from: every change marked
 // word by word and linked to its sources, each one undoable, every line editable in place, and
 // lines of the user's own added. What the right side shows is what downloads.
-export function ResumeEditor ({ draft, onChange, renderSources }: ResumeEditorProps) {
+export function ResumeEditor ({ draft, onChange, renderSources, label = 'Tailored' }: ResumeEditorProps) {
   const [editing, setEditing] = useState<string | null>(null)
   const [changesOnly, setChangesOnly] = useState(false)
   const counts = draftCounts(draft)
@@ -167,7 +171,7 @@ export function ResumeEditor ({ draft, onChange, renderSources }: ResumeEditorPr
       </div>
       <div className={styles.columns} aria-hidden='true'>
         <span>Your resume</span>
-        <span>Tailored</span>
+        <span>{label}</span>
       </div>
       {draft.sections.map((section) => {
         const entries = section.entries.filter((entry) => !changesOnly || visible(entry).length > 0)
@@ -184,6 +188,7 @@ export function ResumeEditor ({ draft, onChange, renderSources }: ResumeEditorPr
                       key={line.key}
                       line={line}
                       editing={editing === line.key}
+                      label={label}
                       renderSources={renderSources}
                       onEdit={(open) => setEditing(open ? line.key : null)}
                       onChange={update}
