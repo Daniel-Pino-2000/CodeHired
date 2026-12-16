@@ -1,4 +1,6 @@
 .panel {
+  /* Brought into view from a tracked application: clear of the sticky header */
+  scroll-margin-top: 80px;
   margin-bottom: 28px;
   padding: 18px 20px;
   border: 1px solid var(--color-border);
@@ -17,8 +19,6 @@
 
 .title {
   font-size: 18px;
-  /* Brought into view from a tracked application: clear of the sticky header */
-  scroll-margin-top: 96px;
 }
 
 .hint {

@@ -278,6 +278,7 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
   const { step, questions, result, error, start, write, edit } = useTailoring(jobId)
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const titleId = useId()
+  const panel = useRef<HTMLElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
 
   const requested = user !== null && step === 'idle' && (location.state as TailorState | null)?.tailor === true
@@ -288,7 +289,7 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
       // Once: the history entry forgets the request, so a reload or Back doesn't start it again
       const { tailor: _, ...rest } = location.state as TailorState
       void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: rest })
-      title.current?.scrollIntoView({ block: 'start' })
+      panel.current?.scrollIntoView({ block: 'start' })
       title.current?.focus({ preventScroll: true })
       void start()
     }, 0)
@@ -311,7 +312,7 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
   const busy = step === 'asking' || step === 'writing'
 
   return (
-    <section className={styles.panel} aria-labelledby={titleId}>
+    <section ref={panel} className={styles.panel} aria-labelledby={titleId}>
       <div className={styles.heading}>
         <h2 id={titleId} ref={title} tabIndex={-1} className={styles.title}>Tailor my application</h2>
         {user && (step === 'idle' || step === 'asking') && (
