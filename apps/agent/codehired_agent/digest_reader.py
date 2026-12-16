@@ -20,7 +20,9 @@ read waits for tomorrow (the digest lists those jobs as not checked yet):
 
 Needs the agent's model settings (`AGENT_BASE_URL`, `AGENT_MODEL`, `AGENT_API_KEY`), CodeHired's
 database (`DATABASE_URL`, `DATABASE_AUTH_TOKEN`) and API (`CODEHIRED_API_URL`); without the model or
-a hosted database it does nothing and says so.
+a hosted database it does nothing and says so. While the AI features are paused
+(`AI_FEATURES=paused`, pause.py, #220) it does nothing either: the workflow passes the repository
+variable `AI_FEATURES`.
 """
 
 import asyncio
@@ -35,6 +37,7 @@ from codehired_agent.api_client import ApiClient, ApiError, JobNotFoundError
 from codehired_agent.config import Settings, get_settings
 from codehired_agent.db import Database, TursoDatabase, database_from_url
 from codehired_agent.fitcheck import FitCheckError, RequirementsStore, extract_requirements
+from codehired_agent.pause import AiPause
 from codehired_agent.providers import provider_from_settings
 from codehired_agent.providers.base import ChatProvider, ProviderError, ProviderRateLimited
 from codehired_agent.providers.retry import RetryOnRateLimit
@@ -152,6 +155,9 @@ async def read_shortlisted(
 
 async def run(settings: Settings) -> ReadSummary | None:
     """The run's summary, or None when it was skipped."""
+    if AiPause.from_settings(settings).paused:
+        print("Digest readings skipped: the AI features are paused (AI_FEATURES=paused)")
+        return None
     provider = provider_from_settings(settings)
     db = database_from_url(settings.database_url, settings.database_auth_token)
     if provider is None or not isinstance(db, TursoDatabase):

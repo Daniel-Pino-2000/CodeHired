@@ -1,5 +1,6 @@
 import type { Level, StructuredResume, Workplace } from '@codehired/shared/api'
 import { AGENT_URL } from '../config.ts'
+import { useAiStatusStore } from '../store/aiStatusStore.ts'
 import { signOutLocally } from '../store/authStore.ts'
 import { ApiError } from './api.ts'
 
@@ -71,8 +72,11 @@ async function agentError (response: Response) {
   if (response.status === 401) signOutLocally()
   const data: { detail?: unknown, code?: unknown } = await response.json().catch(() => ({}))
   const message = typeof data.detail === 'string' ? data.detail : FALLBACK_MESSAGES[response.status] ?? UNAVAILABLE
+  // `ai_paused`: the AI features were paused (#220), so the entry points show the notice from now on
+  if (data.code === 'ai_paused') useAiStatusStore.getState().markPaused(message)
   // `email_unverified`: the account must verify its email first (#182)
-  return new ApiError(message, response.status, undefined, data.code === 'email_unverified' ? data.code : undefined)
+  const code = data.code === 'email_unverified' || data.code === 'ai_paused' ? data.code : undefined
+  return new ApiError(message, response.status, undefined, code)
 }
 
 // Runs the check with the session cookie. Errors are ApiErrors with a message written for people:

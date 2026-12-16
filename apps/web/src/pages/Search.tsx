@@ -8,6 +8,7 @@ import { SearchFilters } from '../components/SearchFilters.tsx'
 import { AGENT_URL, PAGE_SIZE, RELEVANCE_SORT, SORTS } from '../config.ts'
 import type { FilterKey, SearchFilterValues } from '../config.ts'
 import { useJobs, useSources } from '../hooks/useJobs.ts'
+import { useAiPaused } from '../store/aiStatusStore.ts'
 import { withoutValue } from '../utils/filterList.ts'
 import { FILTER_KEYS, usedFilters } from '../utils/filterLabels.ts'
 import { updatedAgo } from '../utils/format.ts'
@@ -19,6 +20,7 @@ import { PageMeta } from '../components/PageMeta.tsx'
 // All search state lives in the URL, so results can be shared, bookmarked and survive a reload
 export default function SearchPage () {
   const sortId = useId()
+  const aiPaused = useAiPaused()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const filters = Object.fromEntries(FILTER_KEYS.map((key) => [key, searchParams.get(key) ?? ''])) as SearchFilterValues
@@ -136,7 +138,7 @@ export default function SearchPage () {
 
       <JobList jobs={jobs} loading={loading} error={error} headingLevel={2} />
       {/* No jobs: the assistant can search in other words. The terms only fill in a draft (#184) */}
-      {AGENT_URL !== null && !loading && !error && jobs.length === 0 && (
+      {AGENT_URL !== null && !aiPaused && !loading && !error && jobs.length === 0 && (
         <p className={styles.askAssistant}>
           Not finding it?{' '}
           <Link to={filters.text.trim() ? `/assistant?${new URLSearchParams({ q: filters.text.trim() })}` : '/assistant'}>

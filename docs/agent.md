@@ -586,6 +586,41 @@ deployed, and its variables: [deploy.md](deploy.md#the-agent-demo). What it chan
 - **Logs:** no trajectory file (the file system is read-only); the log line of each request, and
   one with the day's token total, go to the function's log.
 
+### Pausing the AI features (#220)
+
+A switch for the weeks the agent is being worked on or a long eval needs the free model quota
+(`codehired_agent/pause.py`). Visitors get one honest notice instead of random "budget used"
+errors, and the owner can still test on the live site.
+
+| Setting | Where | Effect |
+| --- | --- | --- |
+| `AI_FEATURES` | Vercel (Production) | `paused` (any case): paused. Unset or anything else: on, nothing changes |
+| `AI_FEATURES_ALLOWLIST` | Vercel | User ids, comma-separated, that keep the features while paused. Entries that aren't ids are ignored (and never logged) |
+| `AI_FEATURES_BACK_BY` | Vercel | Optional text the notice ends with: "It should be back by December 20." |
+| `AI_FEATURES` | GitHub repository variable | `paused`: `digest-read` skips its model readings; the digest lists those jobs as not checked yet |
+
+Vercel reads a changed variable only in a new deployment, so pausing or resuming the site needs a
+redeploy; the GitHub variable takes effect on the next workflow run. A user finds their id at
+`/api/auth/me` while signed in (`user.id`).
+
+- **The agent:** while paused, every route that may call the model (`POST /agent/chat`,
+  `/agent/fit-check`, `/agent/tailor/questions`, `/agent/tailor`, `/agent/strengthen/questions`,
+  `/agent/strengthen`, `/agent/resume/parse`) first answers
+  `503 {"detail": "<the notice>", "code": "ai_paused", "back_by": ...}`, before the rate limit,
+  the budget or any read. With an allowlist and a session cookie it asks the API who is signed in
+  (`GET /auth/me`) and lets an allowlisted id through, to the usual checks and limits; an API it
+  can't reach counts as not allowlisted. Confirming a pending save calls no model and still works.
+- **`GET /agent/status`:** `{"ai_paused", "message", "back_by"}` for the caller. Calls no model,
+  and while on not even the API.
+- **The web app** asks it once per signed-in user (`components/Layout.tsx`,
+  `store/aiStatusStore.ts`). Until it answers, and when the agent can't be reached, the features
+  show as usual. While paused the assistant page shows the notice and the recorded conversation;
+  the job page shows the notice in place of the fit check, "Ask the assistant about this job" and
+  tailoring; applications, recommendations, the profile's resume section and the resume review
+  show it in place of their AI links and buttons; the search page drops "Ask the assistant". A
+  request refused with `ai_paused` (a page opened before the switch) turns the notice on too. Job
+  summaries (Gemini, from the API) and everything without a model are not affected.
+
 ## Trajectory log
 
 Every chat request appends one JSON line to `AGENT_LOG_PATH` (default

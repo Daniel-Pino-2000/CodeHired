@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { Link } from 'react-router'
 import type { ResumeStatus } from '@codehired/shared/api'
+import { AiPausedNotice } from './AiPausedNotice.tsx'
 import fieldStyles from './Field.module.css'
 import { AGENT_URL } from '../config.ts'
 import { errorStatus } from '../services/api.ts'
+import { useAiPaused } from '../store/aiStatusStore.ts'
 import {
   checkResumeFile,
   formatFileSize,
@@ -40,6 +42,7 @@ export function ResumeUpload ({ userId, onAddSkills }: ResumeUploadProps) {
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [busy, setBusy] = useState<'uploading' | 'removing' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const aiPaused = useAiPaused()
   const [confirmingRemove, setConfirmingRemove] = useState(false)
   const [added, setAdded] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -174,7 +177,9 @@ export function ResumeUpload ({ userId, onAddSkills }: ResumeUploadProps) {
         </p>
       )}
 
-      {file && file.hasText && AGENT_URL !== null && (
+      {/* While the AI features are paused, why the link is gone (#220) */}
+      {file && file.hasText && AGENT_URL !== null && aiPaused && <AiPausedNotice compact />}
+      {file && file.hasText && AGENT_URL !== null && !aiPaused && (
         <p className={styles.review}>
           <Link to='/profile/strengthen'>Strengthen my resume for my target roles →</Link> Changes that bring out what
           the jobs recommended for you ask for, only from what your resume says.

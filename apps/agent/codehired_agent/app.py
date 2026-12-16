@@ -8,6 +8,9 @@ do `POST /agent/tailor/questions` and `POST /agent/tailor` (tailor.py, #135),
 `POST /agent/strengthen/questions` and `POST /agent/strengthen` (strengthen.py, #135), and
 `POST /agent/resume/parse` (resume_parse.py, #135).
 
+While `AI_FEATURES=paused`, each of those answers `503 {code: "ai_paused"}` before any model call,
+except for the allowlisted users, and `GET /agent/status` tells the web app so (pause.py, #220).
+
 State that must outlive a request (pending writes, each posting's requirements, the daily counts)
 lives in the agent's database (db.py), so the hosted demo can run as a serverless function
 (hosted.py).
@@ -43,6 +46,7 @@ from codehired_agent.fitcheck import (
 from codehired_agent.loop import MODEL_DAILY_LIMIT_MESSAGE, Guards, run_agent
 from codehired_agent.mcp_server import build_server
 from codehired_agent.models import Application, Job, JobDetail, ResumeFact, ReviewedResume
+from codehired_agent.pause import AI_PAUSED_CODE, AiPause, AiPaused
 from codehired_agent.pending import (
     PendingActionExpired,
     PendingActionNotFound,
@@ -202,6 +206,15 @@ class StrengthenQuestions(BaseModel):
     questions: list[GapQuestion]
 
 
+class AgentStatus(BaseModel):
+    """GET /agent/status: whether the AI features are paused for the caller (#220)."""
+
+    ai_paused: bool
+    # The notice to show instead of the features, while paused
+    message: str | None = None
+    back_by: str | None = None
+
+
 class ConfirmedAction(BaseModel):
     status: Literal["done"] = "done"
     summary: str
@@ -234,6 +247,7 @@ def create_app(
         token_budget=settings.agent_daily_token_budget,
         chats_per_user=settings.agent_chats_per_user_per_day,
     )
+    pause = AiPause.from_settings(settings)
 
     @app.exception_handler(DatabaseError)
     async def database_down(  # pyright: ignore[reportUnusedFunction]
@@ -249,6 +263,39 @@ def create_app(
         return JSONResponse(
             {"detail": EMAIL_UNVERIFIED_MESSAGE, "code": "email_unverified"}, status_code=403
         )
+
+    @app.exception_handler(AiPaused)
+    async def ai_paused(  # pyright: ignore[reportUnusedFunction]
+        _request: Request, exc: AiPaused
+    ) -> JSONResponse:
+        return JSONResponse(
+            {
+                "detail": exc.pause.message,
+                "code": AI_PAUSED_CODE,
+                "back_by": exc.pause.back_by or None,
+            },
+            status_code=503,
+        )
+
+    async def paused_for(session: str | None) -> bool:
+        """Whether the AI features are paused for this caller. Asks the API who is signed in only
+        while paused with an allowlist; an answer it can't get counts as not allowlisted."""
+        if not pause.paused:
+            return False
+        if not session or not pause.allowlist:
+            return True
+        try:
+            user = await ApiClient(settings.codehired_api_url, session_token=session).current_user()
+        except ApiError as exc:
+            logger.warning("AI features paused; couldn't ask who is signed in: %s", exc)
+            return True
+        return not pause.allows(user.id if user is not None else None)
+
+    async def stop_if_paused(session: str | None) -> None:
+        """First thing in every route that may call the model: the 503 that says the AI features
+        are paused, for everyone outside the allowlist."""
+        if await paused_for(session):
+            raise AiPaused(pause)
 
     async def verified_user_id(client: ApiClient, sign_in_message: str) -> int:
         """The signed-in user's id, asked of the API before a request spends the shared model
@@ -309,6 +356,16 @@ def create_app(
         model is set up. Calls no model."""
         return {"status": "ok", "model_configured": model is not None}
 
+    @app.get("/agent/status")
+    async def agent_status(  # pyright: ignore[reportUnusedFunction]
+        session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> AgentStatus:
+        """Whether the AI features are paused for the caller, and the notice to show then. Calls
+        no model; while on, not even the API."""
+        if not await paused_for(session):
+            return AgentStatus(ai_paused=False)
+        return AgentStatus(ai_paused=True, message=pause.message, back_by=pause.back_by or None)
+
     @app.post("/agent/chat")
     async def chat(  # pyright: ignore[reportUnusedFunction]
         body: ChatRequest,
@@ -318,6 +375,7 @@ def create_app(
         """Run the agent on one message. Signed out (where `AGENT_REQUIRE_SIGN_IN` allows it),
         the job tools still work; the tools that need the user's profile or applications say so
         to the model."""
+        await stop_if_paused(session)
         if model is None:
             raise HTTPException(503, NOT_SET_UP_MESSAGE)
         rate_limit(request)
@@ -438,6 +496,7 @@ def create_app(
         """How well one job fits the signed-in user: a verdict, the fit score and the posting's
         requirements, each quoted from the description. Signed-in users only: it reads their
         profile."""
+        await stop_if_paused(session)
         if not session:
             raise HTTPException(401, SIGN_IN_TO_CHECK_MESSAGE)
         if model is None:
@@ -466,6 +525,7 @@ def create_app(
     ) -> tuple[ApiClient, JobDetail, str, list[ResumeFact]]:
         """The job, the resume's text and the saved answers, or the HTTP error that says why
         not."""
+        await stop_if_paused(session)
         if not session:
             raise HTTPException(401, SIGN_IN_TO_TAILOR_MESSAGE)
         if model is None:
@@ -584,6 +644,7 @@ def create_app(
     ) -> tuple[ApiClient, str, list[ResumeFact], ReviewedResume | None, list[Job]]:
         """The resume's text, the saved answers, the reviewed resume and the target jobs (the
         top recommended ones), or the HTTP error that says why not."""
+        await stop_if_paused(session)
         if not session:
             raise HTTPException(401, SIGN_IN_TO_STRENGTHEN_MESSAGE)
         if model is None:
@@ -671,6 +732,7 @@ def create_app(
         """The uploaded resume read into roles, bullets, education, skills and sections, for the
         user to review and correct (resume_parse.py). Every kept word is the resume's own.
         Nothing is stored: the page saves what the user confirms to the API."""
+        await stop_if_paused(session)
         if not session:
             raise HTTPException(401, SIGN_IN_TO_READ_RESUME_MESSAGE)
         if model is None:

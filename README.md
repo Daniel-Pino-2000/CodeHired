@@ -172,6 +172,20 @@ Its aside "both descriptions included embedded text trying to instruct tool beha
 
 </details>
 
+### Pausing the AI features
+
+While the agent is being worked on or a long eval uses the free model quota, the AI features can be paused for visitors, with a short notice instead of random "budget used" errors (#220). Everything else (search, job pages and their AI summaries, applications, alerts, profile, resume upload, recommendations) keeps working.
+
+| To | Where | Set |
+| --- | --- | --- |
+| Pause the site's AI features | Vercel project, Settings, Environment Variables (Production) | `AI_FEATURES` = `paused`, then redeploy (Deployments, the latest one, Redeploy): Vercel reads a changed variable only in a new deployment |
+| Keep them for yourself and testers | the same place | `AI_FEATURES_ALLOWLIST` = user ids, comma-separated (never email addresses). Your id: sign in, open `/api/auth/me` on the site, and read `user.id` |
+| Add a date to the notice | the same place | `AI_FEATURES_BACK_BY`, such as `December 20`: "It should be back by December 20." |
+| Pause the daily digest's model readings | GitHub repository, Settings, Secrets and variables, Actions, **Variables** tab | `AI_FEATURES` = `paused`; the next workflow run reads it, no redeploy |
+| Resume | both places | delete `AI_FEATURES` (or set anything but `paused`); redeploy on Vercel |
+
+While paused, the agent refuses every request that would call the model (chat, "Am I a good fit?", tailoring, strengthening, reading a resume) with `503` and the code `ai_paused`, before any model call, for everyone outside the allowlist; a direct API call gets the same answer. Each AI entry point (the assistant page, the job page's fit check, "Ask the assistant about this job" and tailoring, "Tailor my application" on applications, strengthening, "Read my resume") shows "The AI assistant is paused while we test a new version. Everything else works as usual." instead of its buttons, and every page stays reachable. Unset, nothing changes. How it works: [docs/agent.md](docs/agent.md#pausing-the-ai-features-220).
+
 ## Getting Started
 
 ### Prerequisites
@@ -442,7 +456,7 @@ The job page's **Summarize with AI** button streams a short summary from `GET /a
 - **The job:** after each scheduled ingestion and the alerts, `pnpm digest --prepare` makes today's row in `digests` (migration `021`) for every subscriber who is due, with the shortlist; `uv run digest-read` (in `apps/agent`) reads the postings nobody has read yet; `pnpm digest --send` emails each digest that has something worth sending. One row per user and UTC day, so a rerun never emails twice; a digest moves the user's cursor only once it is sent, so one that can't go out today is covered by tomorrow's.
 - **Model budget:** `digest-read` reads at most `AGENT_DIGEST_MAX_READS` postings a run (10) and counts its tokens in the agent's daily budget (#127), the same one the live site uses; it starts a reading only while a reading and a chat's worth are left. What it doesn't read waits for tomorrow, listed as not checked yet. A reading is shared: a user who opens that job later gets the fit check with no model call.
 - **Email:** the job alerts' sender, quota (`ALERTS_DAILY_LIMIT`) and unsubscribe design: every email links to `/unsubscribe?digest=…`, and mail clients get one-click unsubscribe (`POST /api/digest/unsubscribe`). Until the alerts' email settings are set, the step logs "Job digests skipped" and stays green.
-- **Setup:** nothing beyond the alerts' secrets for the email. For the agent's reading step, add `AGENT_BASE_URL`, `AGENT_MODEL`, `AGENT_API_KEY` and `AGENT_DAILY_TOKEN_BUDGET` (the same values as the Vercel deployment's agent) as repository secrets; without them the step logs "Digest readings skipped" and the digest lists unread jobs as not checked.
+- **Setup:** nothing beyond the alerts' secrets for the email. For the agent's reading step, add `AGENT_BASE_URL`, `AGENT_MODEL`, `AGENT_API_KEY` and `AGENT_DAILY_TOKEN_BUDGET` (the same values as the Vercel deployment's agent) as repository secrets; without them the step logs "Digest readings skipped" and the digest lists unread jobs as not checked. The repository variable `AI_FEATURES` = `paused` skips the readings too ([Pausing the AI features](#pausing-the-ai-features)).
 
 #### Job alerts with Gmail
 
