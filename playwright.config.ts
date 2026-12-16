@@ -24,8 +24,10 @@ export default defineConfig({
     {
       command: 'pnpm dev:api',
       url: 'http://localhost:3000/health',
-      // Emails (the verification links, #182) go to a folder the tests read, never to a provider
-      env: { DATABASE_URL: E2E_DATABASE_URL, NODE_ENV: 'development', PORT: '3000', MAIL_OUTBOX_DIR: E2E_MAIL_DIR_FROM_API },
+      // Emails (the verification links, #182) go to a folder the tests read, never to a provider.
+      // Every spec shares one IP, so the auth limit of 10 sign-ups per 15 minutes is raised here
+      // (#204); the limit itself is tested in the API tests.
+      env: { DATABASE_URL: E2E_DATABASE_URL, NODE_ENV: 'development', PORT: '3000', MAIL_OUTBOX_DIR: E2E_MAIL_DIR_FROM_API, AUTH_RATE_LIMIT_MAX: '1000' },
       reuseExistingServer: false
     },
     {
