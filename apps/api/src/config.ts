@@ -33,8 +33,9 @@ export const CONFIG = {
   DEPLOY_ENV: process.env.VERCEL_ENV || NODE_ENV,
   SESSION_COOKIE: 'codehired_session',
   SESSION_DAYS: 7,
-  // Login attempts per IP and window; registrations get the same budget
-  AUTH_RATE_LIMIT: { limit: 10, windowMs: 15 * 60 * 1000 },
+  // Login attempts per IP and window; registrations get the same budget. Only development reads
+  // AUTH_RATE_LIMIT_MAX (the e2e API raises it, #204): anywhere else the limit is 10.
+  AUTH_RATE_LIMIT: { limit: (IS_DEVELOPMENT && Number(process.env.AUTH_RATE_LIMIT_MAX)) || 10, windowMs: 15 * 60 * 1000 },
   // AI job summaries (#19) use the agent's model settings (docs/agent.md): any OpenAI-compatible
   // endpoint. With neither a key nor a base URL, GET /ai/summary/:jobId answers 503.
   AI: {

@@ -256,6 +256,23 @@ describe('rate limiting', () => {
   })
 })
 
+describe('rate limiting of sign-ups', () => {
+  test('blocks an IP after too many registrations', async () => {
+    const limited = createApp({ authRateLimit: { limit: 3, windowMs: 60_000 } })
+    for (let i = 0; i < 3; i++) {
+      assert.equal((await request(limited).post('/auth/register').send({ email: newEmail(), password: PASSWORD, name: 'Ana' })).status, 201)
+    }
+    const res = await request(limited).post('/auth/register').send({ email: newEmail(), password: PASSWORD, name: 'Ana' })
+    assert.equal(res.status, 429)
+    assert.match(res.body.error, /Too many attempts/)
+  })
+
+  // The e2e API raises the limit through AUTH_RATE_LIMIT_MAX (#204); a deployment never reads it
+  test('the default is 10 per 15 minutes', () => {
+    assert.deepEqual(CONFIG.AUTH_RATE_LIMIT, { limit: 10, windowMs: 15 * 60 * 1000 })
+  })
+})
+
 describe('request bodies', () => {
   test('answers 400 to malformed JSON without logging it', async () => {
     const before = logged.length
