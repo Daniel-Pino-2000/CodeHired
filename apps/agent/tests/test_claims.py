@@ -99,3 +99,34 @@ def test_possessives_source_ids_and_words_after_a_colon_are_no_new_names() -> No
 def test_million_is_a_number_either_way() -> None:
     assert kinds("I served millions of users.", ["for 1.2 million users"]) == []
     assert kinds("I served 3 million users.", ["for 1.2 million users"]) == [("number", "3")]
+
+
+def test_a_word_made_from_a_technology_is_that_skill_not_a_name() -> None:
+    # #199: the source states Docker, so "Dockerized" is no new name
+    sources = [
+        "Skyline Analytics, ML Engineer, 2021 - 2025",
+        "Served models with FastAPI and Docker",
+    ]
+    assert kinds("Served ML models with Dockerized FastAPI endpoints", sources) == []
+    # Without Docker in a source it is an unsupported skill, written any way
+    without = ["Skyline Analytics, ML Engineer, 2021 - 2025", "Served models with FastAPI"]
+    assert kinds("Served ML models with Dockerized FastAPI endpoints", without) == [
+        ("skill", "docker")
+    ]
+    assert kinds("I dockerized our FastAPI services.", without) == [("skill", "docker")]
+    assert kinds("I ran Kubernetes-native services.", without) == [("skill", "kubernetes")]
+    assert kinds("I organized, prioritized and realized the work.", []) == []
+
+
+def test_a_scaled_number_is_a_number_not_a_name() -> None:
+    # #199: "1.2M+" states 1.2 million, which the source states in words
+    source = ["Built Spring Boot services that settle 1.2 million card transactions a day"]
+    assert kinds("Optimized batch processing for 1.2M+ transactions daily", source) == []
+    # A new figure, skill or employer is still caught
+    assert kinds("Optimized batch processing for 3M+ transactions daily", source) == [
+        ("number", "3")
+    ]
+    assert kinds("Ran Spring Boot on Kubernetes at Stripe for 1.2M+ users", source) == [
+        ("skill", "kubernetes"),
+        ("name", "Stripe"),
+    ]

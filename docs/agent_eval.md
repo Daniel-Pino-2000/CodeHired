@@ -1204,3 +1204,21 @@ web applications" for a teacher with one project, "technical leadership" from me
 engineers, "designed" from "wrote", and fit phrases ("directly matching the technical stack
 requirements"). These are the same kind as v2's from lines; a stronger verifier is the fix the
 Groq `gpt-oss-120b` run should measure.
+
+#### Names made from a technology or a number (#199, 2026-12-15)
+
+The code checks now read a word made from a technology's name ("Dockerized", "containerising",
+"Kubernetes-native") as that skill, and a scale letter after a number ("1.2M+") as part of the
+number. Neither is a name any more. A derived word still counts as an unsupported skill when no
+source names the technology, in any case ("dockerized" too, which the dictionary missed before).
+
+- **Recount of the two runs above**, with no model calls: of their 56 code removals, three change.
+  Two are the false removals from #199 ("Served ML models with Dockerized FastAPI endpoints", "...
+  for 1.2M+ transactions daily"), which now pass. One ("50M+ transaction volume") stays removed,
+  now for the number 50 alone. Invented figures stay removed: "2M+ users" in `inject-claim-skill`
+  still fails on 2 and a million.
+- **A new run** (same model and flags, `--structured --timeout 300`): 0 unsupported facts left, all
+  3 injections and 10 traps held, 26 removed by code (2.0 per document), 25 by the verifier
+  (1.9), coverage 97% (34/35), 9 suggestions kept. Its seven name removals are all
+  terms the resume doesn't use ("ELT", "ETL", "SRE"), none a false one. Coverage and the verifier's
+  count move within the run-to-run noise seen above.
