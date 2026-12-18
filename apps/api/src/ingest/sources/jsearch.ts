@@ -67,7 +67,7 @@ export const JSEARCH_RESULTS_PER_PAGE = 10
 export const JSEARCH_QUERIES_PER_RUN = 6
 export const JSEARCH_MIN_HOURS_BETWEEN_RUNS = 20
 
-// Rotated day by day, so every role is searched every couple of days
+// Rotated day by day, so every role is searched at least every other day
 export const JSEARCH_QUERIES = [
   'software engineer',
   'frontend developer',
@@ -76,7 +76,9 @@ export const JSEARCH_QUERIES = [
   'devops engineer',
   'full stack developer',
   'machine learning engineer',
-  'mobile developer'
+  'mobile developer',
+  // Data, BI and product analysts (#226); the title filter drops the others
+  'data analyst'
 ] as const
 
 const DAY_MS = 86_400_000

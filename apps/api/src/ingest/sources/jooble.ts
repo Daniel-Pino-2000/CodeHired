@@ -49,7 +49,7 @@ export const JOOBLE_RESULTS_PER_PAGE = 50
 export const JOOBLE_PAGES_PER_QUERY = 2
 export const JOOBLE_MIN_HOURS_BETWEEN_RUNS = 20
 
-// 8 queries of up to 2 pages: 16 requests a run at most, within the daily budget
+// 9 queries of up to 2 pages: 18 requests a run at most, within the daily budget (558 in a 31-day month)
 export const JOOBLE_QUERIES = [
   'software engineer',
   'frontend developer',
@@ -58,7 +58,9 @@ export const JOOBLE_QUERIES = [
   'data engineer',
   'devops engineer',
   'machine learning engineer',
-  'mobile developer'
+  'mobile developer',
+  // Business systems, IT and ERP analysts (#226); the title filter drops the others
+  'systems analyst'
 ] as const
 
 export const joobleUrl = (key: string) => `https://jooble.org/api/${encodeURIComponent(key)}`
