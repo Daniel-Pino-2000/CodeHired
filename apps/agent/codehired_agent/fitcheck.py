@@ -19,7 +19,9 @@ Two steps (#151), so a posting costs one model call in its life, not one per use
      stay dictionary-only;
    * experience: the fewest years the posting asks for against the profile's years of experience
      or, when it has none, the most the candidate's wanted levels usually mean (`LEVEL_MAX_YEARS`);
-   * office days: against a candidate who only wants remote work;
+   * office days: a gap for a candidate who only wants remote work. For one who wants hybrid but
+     not onsite (#241), met by a hybrid schedule ("three days a week"), a gap for full-time office
+     work ("5 days a week", "fully on-site") and `unknown` when the requirement doesn't say;
    * location (#171): the one US state a requirement names against the state in the profile's
      location, for a candidate open to working on site. Another state is a gap; the same state, a
      city, or anything unread stays `unknown`;
@@ -101,8 +103,19 @@ LEVEL_MAX_YEARS: dict[Level, int | None] = {
     "staff": None,
     "lead": None,
 }
-# Workplaces where office days are no obstacle
-OFFICE_OK: frozenset[str] = frozenset({"hybrid", "onsite"})
+# Office days (#241): an onsite candidate takes any schedule, a hybrid one only a part-week one.
+# Full time in the office: five days, every day, Monday to Friday, "fully on-site", "100% in office"
+_AT_OFFICE = r"(?:on-?\s?site|in[- ](?:the\s+)?office|in[- ]person|at\s+(?:the|our)\s+office)"
+FULL_TIME_OFFICE = re.compile(
+    rf"\b(?:5|five)\s+days\b|\bevery\s*day\b|\bdaily\b|\bmonday\s*(?:through|to|-|–)\s*friday\b"
+    rf"|\b(?:fully|full[- ]time|100\s?%)\s+{_AT_OFFICE}|{_AT_OFFICE}\s+(?:full[- ]time|100\s?%)",
+    re.IGNORECASE,
+)
+# A part-week schedule: "hybrid", "three days a week", "2-3 days", "4 days in the office"
+_FEW = r"(?:[1-4]|one|two|three|four)"
+HYBRID_SCHEDULE = re.compile(
+    rf"\bhybrid\b|\b{_FEW}(?:\s*(?:-|–|to|or)\s*{_FEW})?\s+days?\b", re.IGNORECASE
+)
 # "Python or Go", "React/Vue": having one of the skills a finding names is enough
 ALTERNATIVES = re.compile(r"\bor\b|/", re.IGNORECASE)
 
@@ -433,9 +446,7 @@ def judge(requirement: Requirement, candidate: Candidate) -> CandidateFit:
     only: `unknown` wherever those can't tell."""
     category = requirement.category
     if category == "office_days":
-        if not candidate.workplaces:
-            return "unknown"
-        return "meets" if OFFICE_OK & set(candidate.workplaces) else "gap"
+        return _judge_office_days(requirement, candidate)
     if category == "experience":
         if requirement.years is not None and candidate.years_of_experience is not None:
             return "meets" if candidate.years_of_experience >= requirement.years else "gap"
@@ -461,6 +472,21 @@ def judge(requirement: Requirement, candidate: Candidate) -> CandidateFit:
         return _judge_location(requirement, candidate)
     # Citizenship, clearance, salary, anything else: the profile can't know
     return "unknown"
+
+
+def _judge_office_days(requirement: Requirement, candidate: Candidate) -> CandidateFit:
+    """Onsite takes any schedule; hybrid meets a part-week one, not full time in the office, and
+    can't tell when the requirement gives none ("on-site in Boston"); remote only is a gap."""
+    if not candidate.workplaces:
+        return "unknown"
+    if "onsite" in candidate.workplaces:
+        return "meets"
+    if "hybrid" not in candidate.workplaces:
+        return "gap"
+    text = f"{requirement.requirement} {requirement.quote}"
+    if FULL_TIME_OFFICE.search(text):
+        return "gap"
+    return "meets" if HYBRID_SCHEDULE.search(text) else "unknown"
 
 
 def names_other_skill(text: str, other_skills: list[str]) -> bool:

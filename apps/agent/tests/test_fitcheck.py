@@ -262,6 +262,33 @@ def test_office_days_are_a_gap_only_for_remote_only_candidates() -> None:
     assert judge(office, make_candidate(workplaces=[])) == "unknown"
 
 
+@pytest.mark.parametrize(
+    ("quote", "hybrid"),
+    [
+        # #241: Klaviyo's posting, saved in the sample demo
+        ("Onsite in Boston, MA 5 days a week", "gap"),
+        ("This is a fully on-site role in our London office.", "gap"),
+        ("You will be in the office every day.", "gap"),
+        ("Work from our Austin office Monday through Friday.", "gap"),
+        ("This role is 100% in-office.", "gap"),
+        ("Working on-site full-time in Denver.", "gap"),
+        ("A hybrid schedule with our Seattle team.", "meets"),
+        ("Expect to be in the office 2-3 days a week.", "meets"),
+        ("Four days a week on site in Chicago.", "meets"),
+        # No schedule: the profile can't tell
+        ("This role is onsite in Boston, MA.", "unknown"),
+        ("Relocation to Austin, TX is required.", "unknown"),
+    ],
+)
+def test_office_days_for_a_hybrid_candidate_depend_on_the_schedule(quote: str, hybrid: str) -> None:
+    office = requirement("office_days", quote)
+    assert judge(office, make_candidate(workplaces=["remote", "hybrid"])) == hybrid
+    assert judge(office, make_candidate(workplaces=["hybrid"])) == hybrid
+    assert judge(office, make_candidate(workplaces=["remote", "onsite"])) == "meets"
+    assert judge(office, make_candidate(workplaces=["hybrid", "onsite"])) == "meets"
+    assert judge(office, make_candidate(workplaces=["remote"])) == "gap"
+
+
 def test_skills_compare_the_named_technologies() -> None:
     candidate = make_candidate(skills=["python", "react"])
     assert judge(requirement("required_skill", "Python and React required"), candidate) == "meets"
