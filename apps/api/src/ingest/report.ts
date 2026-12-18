@@ -21,11 +21,15 @@ export const FREE_STORAGE_BYTES = 5 * 1024 ** 3
 const formatBytes = (bytes: number) => `${(bytes / 1024 ** 2).toFixed(1)} MB`
 const formatSeconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`
 
+// Only for sources made of boards, and only when something happened to one
+const describeBoards = ({ boardsSkipped, boardsRetried }: RunSummary) =>
+  boardsSkipped > 0 || boardsRetried > 0 ? `, boards skipped ${boardsSkipped}, retried ${boardsRetried}` : ''
+
 export function formatSummaryLine (summary: RunSummary) {
   const counts = `fetched ${summary.fetched}, inserted ${summary.inserted}, updated ${summary.updated}, ` +
     `unchanged ${summary.unchanged}, skipped ${summary.failed}, closed ${summary.closed}`
   const outcome = summary.status === 'failed' ? ` FAILED: ${summary.error}` : ''
-  return `${summary.source}: ${counts}${outcome}`
+  return `${summary.source}: ${counts}${describeBoards(summary)}${outcome}`
 }
 
 export function formatNotDueLine ({ source, dueAt }: NotDue) {
@@ -64,6 +68,11 @@ export function formatMarkdownReport ({ summaries, notDue, database, dryRun, dur
     for (const s of summaries) {
       const status = s.status === 'failed' ? `❌ failed: ${cell(s.error ?? 'unknown error')}` : '✅ succeeded'
       lines.push(`| \`${s.source}\` | ${status} | ${s.fetched} | ${s.inserted} | ${s.updated} | ${s.unchanged} | ${s.failed} | ${s.closed} |`)
+    }
+    for (const s of summaries) {
+      if (s.boardsSkipped > 0 || s.boardsRetried > 0) {
+        lines.push('', `\`${s.source}\`: ${s.boardsSkipped} boards skipped (their jobs stay open), ${s.boardsRetried} boards asked for a second time.`)
+      }
     }
   } else {
     lines.push('No source was due, nothing fetched.')

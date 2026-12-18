@@ -14,6 +14,7 @@ the service turns into a clear message. The evaluation runner has its own, patie
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 
 from codehired_agent.providers.base import (
     ChatProvider,
@@ -23,6 +24,10 @@ from codehired_agent.providers.base import (
     ProviderRateLimited,
     ToolSpec,
 )
+
+# The waits of the call in progress, for the call record (monitoring.py): whoever wants the count
+# sets a fresh list, and each wait appends to it
+retry_waits: ContextVar[list[float] | None] = ContextVar("retry_waits", default=None)
 
 DEFAULT_MAX_TOTAL_WAIT_SECONDS = 60.0
 # From the request's first model call; leaves the last call and the answer time before 120 s
@@ -96,3 +101,6 @@ class RetryOnRateLimit:
                     raise
                 await self._sleep(wait)
                 budget.waited += wait
+                waits = retry_waits.get()
+                if waits is not None:
+                    waits.append(wait)

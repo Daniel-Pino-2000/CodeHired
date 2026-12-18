@@ -11,6 +11,9 @@ do `POST /agent/tailor/questions` and `POST /agent/tailor` (tailor.py, #135),
 While `AI_FEATURES=paused`, each of those answers `503 {code: "ai_paused"}` before any model call,
 except for the allowlisted users, and `GET /agent/status` tells the web app so (pause.py, #220).
 
+Every model call, and every request the pause refuses, writes one anonymous row to the database for
+the admin page (monitoring.py, #232).
+
 State that must outlive a request (pending writes, each posting's requirements, the daily counts)
 lives in the agent's database (db.py), so the hosted demo can run as a serverless function
 (hosted.py).
@@ -46,6 +49,7 @@ from codehired_agent.fitcheck import (
 from codehired_agent.loop import MODEL_DAILY_LIMIT_MESSAGE, Guards, run_agent
 from codehired_agent.mcp_server import build_server
 from codehired_agent.models import Application, Job, JobDetail, ResumeFact, ReviewedResume
+from codehired_agent.monitoring import CallRecorder, FeatureTagMiddleware, MonitoredProvider
 from codehired_agent.pause import AI_PAUSED_CODE, AiPause, AiPaused
 from codehired_agent.pending import (
     PendingActionExpired,
@@ -237,8 +241,14 @@ def create_app(
     app.state.pending = pending or PendingActionStore(db)
     store: PendingActionStore = app.state.pending
     configured = provider or provider_from_settings(settings)
-    # The provider's per-minute 429 is waited out (providers/retry.py)
-    model = RetryOnRateLimit(configured) if configured is not None else None
+    recorder = CallRecorder(db)
+    # The provider's per-minute 429 is waited out (providers/retry.py), and each call is recorded
+    # (monitoring.py)
+    model = (
+        MonitoredProvider(RetryOnRateLimit(configured), recorder)
+        if configured is not None
+        else None
+    )
     log = trajectory_log or TrajectoryLog(settings.agent_log_path)
     limiter = RateLimiter(settings.agent_rate_limit_per_minute)
     readings = requirements_store or RequirementsStore(db)
@@ -248,6 +258,8 @@ def create_app(
         chats_per_user=settings.agent_chats_per_user_per_day,
     )
     pause = AiPause.from_settings(settings)
+    # Tags the requests that call the model with their feature, for the call rows
+    app.add_middleware(FeatureTagMiddleware)
 
     @app.exception_handler(DatabaseError)
     async def database_down(  # pyright: ignore[reportUnusedFunction]
@@ -268,6 +280,8 @@ def create_app(
     async def ai_paused(  # pyright: ignore[reportUnusedFunction]
         _request: Request, exc: AiPaused
     ) -> JSONResponse:
+        if model is not None:
+            await recorder.record_paused(model.model)
         return JSONResponse(
             {
                 "detail": exc.pause.message,
@@ -637,6 +651,7 @@ def create_app(
         except (ProviderError, TailorError) as exc:
             raise HTTPException(502, str(exc)) from exc
         await count_tokens("tailoring", result.input_tokens + result.output_tokens)
+        await recorder.note_removals(result.removed)
         return result
 
     async def strengthen_inputs(
@@ -722,6 +737,7 @@ def create_app(
         except (ProviderError, TailorError) as exc:
             raise HTTPException(502, str(exc)) from exc
         await count_tokens("strengthening", result.input_tokens + result.output_tokens)
+        await recorder.note_removals(result.removed)
         return result
 
     @app.post("/agent/resume/parse")

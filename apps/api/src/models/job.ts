@@ -395,6 +395,19 @@ export class JobModel {
     }
   }
 
+  // The open jobs of boards that could not be read this run (rate limited, down): their last
+  // sighting moves to this run, so one failed read is not counted as a missed run. `prefixes` are
+  // `source_id` prefixes ending in ":".
+  static async markUnread (source: string, prefixes: readonly string[], seenAt: string) {
+    if (prefixes.length === 0) return
+    await db.batch(prefixes.map((prefix) => ({
+      // The range from "token:" up to "token;" (the next character), so the unique index on
+      // (source, source_id) is used instead of reading every job of the source
+      sql: 'UPDATE jobs SET last_seen_at = ? WHERE source = ? AND closed_at IS NULL AND source_id >= ? AND source_id < ?',
+      args: [seenAt, source, prefix, prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)]
+    })), 'write')
+  }
+
   // Closes the open jobs of a source that its last `runs` successful runs (`runId` counts as one)
   // did not see, the ones whose application deadline has passed and, unless `maxPostedAt` is null,
   // the ones posted before it. Returns how many.

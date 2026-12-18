@@ -20,7 +20,12 @@ from codehired_agent.usage import ChatsUsedUp, DailyUsage
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "api" / "src" / "db" / "migrations"
 # The migrations that create the agent's tables
-AGENT_MIGRATIONS = ("016_agent.sql", "019_job_requirements.sql", "020_agent_user_data.sql")
+AGENT_MIGRATIONS = (
+    "016_agent.sql",
+    "019_job_requirements.sql",
+    "020_agent_user_data.sql",
+    "026_agent_model_calls.sql",
+)
 
 
 def table_shapes(script: str) -> dict[str, list[tuple[object, ...]]]:

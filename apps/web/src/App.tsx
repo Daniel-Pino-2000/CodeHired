@@ -33,6 +33,7 @@ const RecommendationsPage = lazy(() => import('./pages/Recommendations.tsx'))
 const TodayPage = lazy(() => import('./pages/Today.tsx'))
 const AssistantPage = lazy(() => import('./pages/Assistant.tsx'))
 const SampleDemoPage = lazy(() => import('./pages/SampleDemo.tsx'))
+const AdminAiPage = lazy(() => import('./pages/AdminAi.tsx'))
 const NotFoundPage = lazy(() => import('./pages/NotFound.tsx'))
 
 export default function App () {
@@ -127,6 +128,8 @@ export default function App () {
           <Route path='today' element={<TodayPage />} />
         </Route>
 
+        {/* Admins only (#232): the API answers 404 to anyone else, and the page shows Not found */}
+        <Route path='admin/ai' element={<AdminAiPage />} />
         <Route path='*' element={<NotFoundPage />} />
       </Route>
     </Routes>
