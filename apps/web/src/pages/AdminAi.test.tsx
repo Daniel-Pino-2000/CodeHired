@@ -41,8 +41,10 @@ describe('AdminAiPage', () => {
     stubApi()
     renderPage()
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Model calls' })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: /Tokens per day over 30 days, against a limit of 200,000/ })).toBeInTheDocument()
+    // The heading shows before the data: wait for the chart the data draws
+    expect(await screen.findByRole('img', { name: /Tokens per day over 30 days, against a limit of 200,000/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Model calls' })).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Loading the calls' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: 'Chat' })).toBeInTheDocument()
     const chat = screen.getByRole('row', { name: /^Chat/ })
     expect(within(chat).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['8', '12.5%', '12.5%', '1.5 s', '6.0 s'])
@@ -55,7 +57,7 @@ describe('AdminAiPage', () => {
   test('asks the API for another range', async () => {
     const fetch = stubApi()
     renderPage()
-    await screen.findByRole('heading', { level: 1, name: 'Model calls' })
+    await screen.findByRole('img', { name: /Tokens per day over 30 days/ })
 
     await userEvent.click(screen.getByRole('button', { name: '7 days' }))
 
