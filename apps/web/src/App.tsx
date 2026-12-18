@@ -32,6 +32,7 @@ const StrengthenResumePage = lazy(() => import('./pages/StrengthenResume.tsx'))
 const RecommendationsPage = lazy(() => import('./pages/Recommendations.tsx'))
 const TodayPage = lazy(() => import('./pages/Today.tsx'))
 const AssistantPage = lazy(() => import('./pages/Assistant.tsx'))
+const SampleDemoPage = lazy(() => import('./pages/SampleDemo.tsx'))
 const NotFoundPage = lazy(() => import('./pages/NotFound.tsx'))
 
 export default function App () {
@@ -108,6 +109,8 @@ export default function App () {
         <Route path='unsubscribe' element={<UnsubscribePage />} />
         <Route path='verify-email' element={<VerifyEmailPage />} />
         <Route path='privacy' element={<PrivacyPage />} />
+        {/* The sample demo (#230): saved results, no agent call, so it works anywhere */}
+        <Route path='demo' element={<SampleDemoPage />} />
         {/* Only where the agent service runs: in development and on Vercel (#127). Public: signed out it
             shows a preview (#184) */}
         {AGENT_URL !== null && <Route path='assistant' element={<AssistantPage />} />}
