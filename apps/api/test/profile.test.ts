@@ -30,7 +30,7 @@ const FULL = {
   location: 'Austin, TX',
   bio: 'I build accessible web apps.',
   skills: ['React', 'typescript', 'react', 'node'],
-  otherSkills: [' Figma ', 'figma', 'Salesforce', 'golang'],
+  otherSkills: [' Figma ', 'figma', 'Zendesk', 'golang'],
   yearsOfExperience: 4,
   desiredLevels: ['junior', 'intern', 'junior'],
   desiredWorkplaces: ['remote', 'hybrid'],
@@ -82,7 +82,7 @@ describe('/me/profile', () => {
       headline: 'Frontend developer',
       // A name the dictionary knows moves to the matched skills
       skills: ['react', 'typescript', 'node', 'go'],
-      otherSkills: ['Figma', 'Salesforce'],
+      otherSkills: ['Figma', 'Zendesk'],
       desiredLevels: ['intern', 'junior'],
       updatedAt: undefined
     })
@@ -168,15 +168,15 @@ describe('/me/profile', () => {
 describe('ProfileModel.otherSkillCounts', () => {
   test('counts the profiles listing each other skill, any case, leaving out rare ones', async () => {
     await db.execute('DELETE FROM profiles')
-    for (const otherSkills of [['Figma', 'Unity'], ['figma', 'Salesforce'], ['FIGMA', 'Unity'], ['Salesforce']]) {
+    for (const otherSkills of [['Figma', 'Unity'], ['figma', 'Zendesk'], ['FIGMA', 'Unity'], ['Zendesk']]) {
       assert.equal((await put(await signUp(), { otherSkills })).status, 200)
     }
     await put(await signUp(), { otherSkills: ['Only Mine'] })
 
     assert.deepEqual(await ProfileModel.otherSkillCounts(), [
       { name: 'FIGMA', profiles: 3 },
-      { name: 'Salesforce', profiles: 2 },
-      { name: 'Unity', profiles: 2 }
+      { name: 'Unity', profiles: 2 },
+      { name: 'Zendesk', profiles: 2 }
     ])
     assert.equal((await ProfileModel.otherSkillCounts({ minProfiles: 1 })).length, 4)
     assert.equal((await ProfileModel.otherSkillCounts({ limit: 1 })).length, 1)

@@ -44,13 +44,13 @@ describe('SkillsInput', () => {
   test('adds it from the offer, once whatever the case', async () => {
     render(<Harness otherSkills={['Figma']} />)
 
-    await userEvent.type(input(), 'Salesforce')
-    await userEvent.click(screen.getByRole('button', { name: 'Add “Salesforce” as another skill' }))
+    await userEvent.type(input(), 'Zendesk')
+    await userEvent.click(screen.getByRole('button', { name: 'Add “Zendesk” as another skill' }))
     await userEvent.type(input(), 'figma{Enter}')
 
     const others = screen.getByRole('list', { name: 'Your other skills' })
     expect(others.querySelectorAll('li')).toHaveLength(2)
-    expect(others).toHaveTextContent('Salesforce')
+    expect(others).toHaveTextContent('Zendesk')
   })
 
   test('does not offer a name that starts like a technology', async () => {
