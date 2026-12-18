@@ -5,7 +5,7 @@ Hosted on Vercel, every request may land on a different instance of the function
 lives in CodeHired's own database (Turso), reached over its HTTP API: `DATABASE_URL` and
 `DATABASE_AUTH_TOKEN`, the same variables the API uses. The API's migrations create the tables
 (`apps/api/src/db/migrations/016_agent.sql`, `019_job_requirements.sql` and
-`020_agent_user_data.sql`). Anywhere else
+`020_agent_user_data.sql` and `026_agent_model_calls.sql`). Anywhere else
 (development, tests, evaluations) one process is all there is, and an in-memory SQLite database
 with the same tables (`SCHEMA`) does.
 
@@ -20,8 +20,8 @@ from typing import Any, Protocol
 
 import httpx
 
-# The tables of apps/api/src/db/migrations/016_agent.sql, 019_job_requirements.sql and
-# 020_agent_user_data.sql
+# The tables of apps/api/src/db/migrations/016_agent.sql, 019_job_requirements.sql,
+# 020_agent_user_data.sql and 026_agent_model_calls.sql
 # (tests/test_db.py checks they match)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agent_daily_usage (
@@ -60,6 +60,23 @@ CREATE TABLE IF NOT EXISTS agent_job_requirements (
 );
 CREATE INDEX IF NOT EXISTS agent_job_requirements_extracted_at
   ON agent_job_requirements (extracted_at);
+CREATE TABLE IF NOT EXISTS agent_model_calls (
+  id               INTEGER PRIMARY KEY,
+  at               REAL NOT NULL,
+  feature          TEXT NOT NULL CHECK (length(feature) <= 32),
+  step             TEXT NOT NULL CHECK (length(step) <= 32),
+  prompt_version   TEXT NOT NULL CHECK (length(prompt_version) <= 16),
+  model            TEXT NOT NULL CHECK (length(model) <= 100),
+  input_tokens     INTEGER NOT NULL DEFAULT 0,
+  output_tokens    INTEGER NOT NULL DEFAULT 0,
+  latency_ms       INTEGER NOT NULL DEFAULT 0,
+  outcome          TEXT NOT NULL
+    CHECK (outcome IN ('ok', 'rate-limited', 'daily-limit', 'error', 'paused')),
+  retries          INTEGER NOT NULL DEFAULT 0,
+  claims_removed   INTEGER,
+  verifier_removed INTEGER
+);
+CREATE INDEX IF NOT EXISTS agent_model_calls_at ON agent_model_calls (at);
 """
 
 Value = str | int | float | None

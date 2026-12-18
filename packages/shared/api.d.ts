@@ -438,3 +438,55 @@ export interface ApiErrorBody {
 }
 
 export type ApiErrorCode = 'email_unverified' | 'token_expired' | 'token_invalid' | 'ai_paused'
+
+// GET /admin/ai (#232): the agent's model calls over the last `days` UTC days, from the
+// anonymous call rows. Admins only (ADMIN_USER_IDS); 404 for anyone else.
+export type ModelCallOutcome = 'ok' | 'rate-limited' | 'daily-limit' | 'error' | 'paused'
+
+export interface ModelCallFeatureDay {
+  day: string
+  feature: string
+  calls: number
+  outcomes: Record<ModelCallOutcome, number>
+  inputTokens: number
+  outputTokens: number
+}
+
+export interface ModelCallFeature {
+  feature: string
+  calls: number
+  // Shares of all the feature's calls, 0 to 1; rate limits count per-minute and daily ones
+  errorShare: number
+  rateLimitShare: number
+  // Of the calls that answered, in milliseconds (429 waits included); null without any
+  p50Ms: number | null
+  p95Ms: number | null
+}
+
+export interface ModelCallTokenDay {
+  day: string
+  tokens: number
+  calls: number
+}
+
+// Tailoring and strengthening: lines the checks removed, summed over the day's documents
+export interface ModelCallRemovalDay {
+  day: string
+  feature: string
+  promptVersion: string
+  documents: number
+  claimsRemoved: number
+  verifierRemoved: number
+}
+
+export interface ModelCallStats {
+  since: string
+  days: number
+  totalCalls: number
+  perDay: ModelCallFeatureDay[]
+  features: ModelCallFeature[]
+  tokensPerDay: ModelCallTokenDay[]
+  removals: ModelCallRemovalDay[]
+  // The model provider's tokens a day, for scale
+  modelTokensPerDay: number
+}

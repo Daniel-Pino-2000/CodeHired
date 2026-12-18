@@ -48,6 +48,12 @@ export const CONFIG = {
   AI_SUMMARY_DAILY_LIMIT: Number(process.env.AI_SUMMARY_DAILY_LIMIT || 15),
   // Summary requests per IP and window, cached ones included
   AI_SUMMARY_RATE_LIMIT: { limit: 5, windowMs: 60 * 1000 },
+  // The admin pages (#232): user ids, comma-separated, never email addresses. There is no admin
+  // role; anyone else gets 404 there. Unset means no admins.
+  ADMIN_USER_IDS: parseUserIds(process.env.ADMIN_USER_IDS),
+  // The agent's model provider's tokens a day (Groq's free plan for gpt-oss-120b: 200,000), drawn
+  // on the admin page's tokens chart
+  AI_MODEL_TOKENS_PER_DAY: Number(process.env.AI_MODEL_TOKENS_PER_DAY || 200_000),
   // Job alert emails (#22), sent by `pnpm alerts` through Gmail or Resend. Without a sender and
   // the site's address, the digest is skipped. The API reads the same settings to email
   // verification links (#182).
@@ -102,4 +108,10 @@ export function assertProductionConfig ({ NODE_ENV, JWT_SECRET }: { NODE_ENV: st
   if (JWT_SECRET.length < 32) {
     throw new Error('JWT_SECRET is too short: use at least 32 random characters (see docs/deploy.md)')
   }
+}
+
+// `1, 42` -> {1, 42}; anything that isn't a whole number is left out
+export function parseUserIds (value: string | undefined): ReadonlySet<number> {
+  const ids = (value ?? '').split(/[\s,;]+/).filter((entry) => /^\d+$/.test(entry)).map(Number)
+  return new Set(ids)
 }
