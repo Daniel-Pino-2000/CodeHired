@@ -11,7 +11,7 @@ import { contentHash, refineWorkplace } from './normalize.js'
 import { normalizedJobSchema, type NormalizedJob } from './schema.js'
 import { SOURCES } from './sources/index.js'
 import { tagTechnologies } from './technologies.js'
-import type { Logger, Source } from './types.js'
+import type { BoardTally, Logger, Source } from './types.js'
 
 export type { Logger }
 
@@ -43,6 +43,10 @@ export interface RunSummary extends RunCounts {
   // Already stored with the same content: only `last_seen_at` was touched
   unchanged: number
   error: string | null
+  // Company boards that gave nothing this run, and boards asked for a second time (0 for the
+  // sources that are not made of boards)
+  boardsSkipped: number
+  boardsRetried: number
   // `ingestion_runs.id`; null for a dry run
   runId: number | null
 }
@@ -99,6 +103,7 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
   const counts = { fetched: 0, inserted: 0, updated: 0, unchanged: 0, failed: 0, closed: 0 }
   let pending: Array<{ statement: InStatement, change: Change }> = []
   let error: string | null = null
+  const boards: BoardTally = { skipped: 0, retried: 0, unreadPrefixes: [] }
 
   // Counted only once written, so a failed run reports what actually reached the database
   async function flush () {
@@ -113,7 +118,7 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
     const storedHashes = await JobModel.getContentHashes(source.id)
     const seen = new Set<string>()
 
-    for await (const raw of source.fetchJobs({ logger })) {
+    for await (const raw of source.fetchJobs({ logger, boards })) {
       counts.fetched++
       const job = normalizeJob(source, raw, counts.fetched, logger)
       if (!job) {
@@ -140,6 +145,8 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
       if (pending.length >= batchSize) await flush()
     }
     await flush()
+    // A board that could not be read says nothing about its jobs: they are not "missed"
+    if (!dryRun) await JobModel.markUnread(source.id, boards.unreadPrefixes, seenAt)
   } catch (cause) {
     error = cause instanceof Error ? cause.message : String(cause)
     logger.error(`[${source.id}] run failed: ${error}`)
@@ -172,7 +179,7 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
     })
   }
 
-  return { source: source.id, status, error, runId, ...counts }
+  return { source: source.id, status, error, runId, boardsSkipped: boards.skipped, boardsRetried: boards.retried, ...counts }
 }
 
 // One source after the other: a source that fails does not stop the next ones. Then the
