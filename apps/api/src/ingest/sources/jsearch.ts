@@ -5,6 +5,7 @@
 // products, but not resold as a standalone data feed or API; we answer for following the terms of
 // the site each job comes from. The free plan is a hard 200 requests a month, so every call goes
 // through a budget kept in `api_usage`. See docs/data-sources.md.
+import { createHash } from 'node:crypto'
 import { createCallBudget, type BudgetLimits, type CallBudget } from '../budget.js'
 import { SOURCE_PRIORITY } from '../dedupe.js'
 import { formatUsLocation, isTechRole, isUsCountry, parseUsLocation, type UsPlace } from '../filters.js'
@@ -101,6 +102,16 @@ export function jsearchUrl (query: string) {
   return `https://api.openwebninja.com/jsearch/search-v2?${params}`
 }
 
+// The API's job ids went from ~25 characters to ~500 (base64 of the posting's details), past the
+// 200-character limit of a sourceId (#236). An id that still fits is stored as it is, so the jobs
+// already in the database keep their id and are updated, not duplicated; a longer one becomes a
+// stable "sha256:" digest of itself, so the same posting gets the same id on every run.
+export const MAX_SOURCE_ID_LENGTH = 200
+export function jsearchSourceId (jobId: string) {
+  const id = jobId.trim()
+  return id.length <= MAX_SOURCE_ID_LENGTH ? id : `sha256:${createHash('sha256').update(id).digest('hex')}`
+}
+
 const plain = (text: string | null | undefined) => text ? htmlToText(text) : ''
 
 function jsearchPlace (job: JSearchJob): UsPlace | null {
@@ -158,7 +169,7 @@ export function normalizeJSearchJob (job: JSearchJob): NormalizedJobInput {
     : usdYearlySalary(null, null)
 
   return {
-    sourceId: job.job_id,
+    sourceId: jsearchSourceId(job.job_id),
     sourceUrl: job.job_apply_link,
     // Shown as "via LinkedIn": the listing's own site, not JSearch
     publisher: plain(job.job_publisher) || null,

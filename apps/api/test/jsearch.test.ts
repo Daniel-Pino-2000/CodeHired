@@ -15,6 +15,7 @@ import {
   createJSearchSource,
   jsearchQueriesFor,
   jsearchUrl,
+  jsearchSourceId,
   normalizeJSearchJob,
   type JSearchJob
 } from '../src/ingest/sources/jsearch.js'
@@ -142,6 +143,22 @@ describe('JSearch source', () => {
     const tomorrow = jsearchQueriesFor(new Date('2026-11-20T06:00:00Z'))
     assert.notDeepEqual(tomorrow, today)
     assert.deepEqual(new Set([...today, ...tomorrow]), new Set(JSEARCH_QUERIES))
+  })
+
+  test('a job id of about 500 characters passes validation as a stable digest (#236)', () => {
+    const longId = Buffer.from(`{"job_title":"Senior Software Engineer","employer_name":"Lakeshore Robotics","job_description":"${'x'.repeat(330)}"}`).toString('base64')
+    assert.ok(longId.length > 400)
+    const job = normalizedJobSchema.parse(normalizeJSearchJob(jsearchJob({ job_id: longId })))
+    assert.match(job.sourceId, /^sha256:[0-9a-f]{64}$/)
+    assert.equal(job.sourceId, normalizedJobSchema.parse(normalizeJSearchJob(jsearchJob({ job_id: longId }))).sourceId, 'the same id on every run')
+    assert.notEqual(job.sourceId, jsearchSourceId(`${longId}A`), 'another posting, another id')
+  })
+
+  test('an id that fits is stored unchanged, so jobs already in the database are updated, not duplicated', () => {
+    const stored = 'woj2gE2S_6LqvmLAAAAAAA=='
+    assert.equal(jsearchSourceId(stored), stored)
+    assert.equal(jsearchSourceId('a'.repeat(200)), 'a'.repeat(200))
+    assert.match(jsearchSourceId('a'.repeat(201)), /^sha256:/)
   })
 
   test('maps a job: original publisher, apply link, place, yearly salary and dates', () => {
