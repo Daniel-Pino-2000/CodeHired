@@ -424,6 +424,13 @@ the platform" doesn't. Two things close most of that gap
   that cites nothing is shown as needing nothing when it makes no claim ("I am excited to apply
   for the role"): the 8B verifier used to reject those now and then, and the sentence leaning on
   one would go with it.
+- **A sentence that only names the job** (#205, `names_only_the_job` in `claims.py`) is kept
+  without asking the verifier, which still removed "I am applying for the X role at Y" now and
+  then. Code tells one: it names the job's title or company (or the title's words right before
+  "role"), says the candidate applies ("applying", "apply", "interest"), and every other word is
+  one of a short list ("I am excited to", "for the", "position at"). A sentence that adds
+  anything ("..., where my 10 years of Kafka...", "I am a Senior Engineer applying...") still
+  goes to the verifier, and a sentence leaning on it is still checked, with it as context.
 - **The prompts, v5.** The verifier's says what "stronger than the sources" means (a bigger role,
   more skill, a team's work as one's own, a bigger effect), with examples that aren't the
   evaluation's sentences. The generation prompt no longer offers "built" → "designed" as a fair

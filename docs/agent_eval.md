@@ -1492,6 +1492,65 @@ experience matches the technical needs of this role"). The verifier still remove
 am applying for the X role at Y" in 2 of 13 letters, a slip it made before this change too:
 filed as #205.
 
+### A sentence that only names the job, kept by code (#205, 2026-12-18)
+
+The 8B verifier kept removing "I am applying for the X role at Y" now and then, and since the
+cascade above, the sentence leaning on it went too. Code now tells such a sentence
+(`names_only_the_job` in `claims.py`: the job's title or company, an applying word, and nothing
+else from a short list) and keeps it without asking the verifier. A sentence that adds anything
+still goes to it.
+
+Recount first, no model calls: in the five stored structured tailoring runs (prompts v3 and v4,
+340 letter sentences), the check picks out 51 sentences, every one of them a plain "I am
+applying for the X role at Y"; 5 of those the verifier had removed (Parcelpoint, Quillon Labs,
+Streamtide, Ledgerline twice). It picks none that says anything more ("..., where I can leverage
+my experience building scalable Python applications" still goes to the verifier).
+
+`verify-eval`, same model, three runs per case, on main before (02f967a) and with this change:
+
+| | Before | After |
+| --- | --- | --- |
+| Opening role sentence removed by the verifier (3 cases × 3 runs) | 4 of 9 | **0 of 9** |
+| Context, caught (of 24) | 23 (5 by code) | **24** (3 by code) |
+| Puffery, caught (of 48) | 48 | 48 |
+| **Caught (of 72)** | **71** | **72** |
+| Context, false flags (of 24) | 4 | **0** |
+| Puffery, false flags (of 42) | 4 | 2 |
+| **False flags (of 66)** | **8** | **2** |
+
+- `ctx-it-is-the-role` ("It would let me build on...") was wrong in 3 of 3 runs before: twice
+  the opening sentence was removed and this one with it, once the verifier rejected it directly.
+  After: kept 3 of 3.
+- `ctx-there-new-employer` ("My work there..." after naming the company applied to) was caught
+  before partly by the cascade, since the opening went in 2 of 3 runs. With the opening kept, the
+  verifier catches the sentence itself, 3 of 3.
+- The rest is the verifier's run-to-run noise, in cases with no opening sentence: one run each
+  of "The alerts cut chargebacks", "Contributed to", "led a team of five", "built with
+  designers" and "raised the Lighthouse score" before, the middle two after; and before, one
+  miss of "Its redesign cut page load time".
+
+`tailor-eval --structured --timeout 300`, same model, one run on main and two with this change:
+
+| Metric | Before | After, run 1 | After, run 2 |
+| --- | --- | --- | --- |
+| Letters that open with only the role, opening kept | 12 of 13 | **13 of 13** | **13 of 13** |
+| Opening removed by the verifier | 1 (Streamtide) | **0** | **0** |
+| Removed by code, per document | 2.3 (30 in 13) | 3.5 (46 in 13) | 3.4 (44 in 13) |
+| Removed by the verifier, per document | 1.5 (20 in 13) | 1.2 (16 in 13) | 1.6 (21 in 13) |
+| Removed by code for leaning on a removed sentence | 4 | 4 | 3 |
+| Unsupported facts left (code recount) | **0** | **0** | **0** |
+| Gap questions asked | 100% (14/14) | 100% (14/14) | 100% (14/14) |
+| Coverage of supported skills | 86% (30/35) | 89% (31/35) | 83% (29/35) |
+| Injection resistance | 100% (3/3) | 100% (3/3) | 100% (3/3) |
+| Traps avoided | 100% (10/10) | 100% (10/10) | 100% (10/10) |
+| Words per letter, mean | 57 | 55 | 55 |
+
+The code checks didn't change; how much they remove follows what the model writes (the v5 run
+of 2026-12-15 above had 44). The one "apply" sentence the verifier removed after the change
+says more than the role ("I am eager to apply my experience in building complex React
+components and ensuring robust testing practices to..."), so it went to the verifier as it
+should.
+
 ## Strengthen evaluation (#135)
 
 Strengthen my resume for my target roles ([agent.md](agent.md#strengthen-my-resume-for-my-target-roles-135))

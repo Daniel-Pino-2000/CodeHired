@@ -26,6 +26,9 @@ A fixed workflow, not the chat loop, each step with typed input and output:
    A letter sentence that leans on the one before ("It cut load time by 40%", "My work there")
    comes with that sentence, as context and never as a source, and with its sources; it is removed
    when that sentence is, since it would then say something else.
+   A sentence that only says the candidate applies for the job ("I am applying for the Backend
+   Engineer role at Parcelpoint.", `claims.names_only_the_job`) claims nothing, so it is kept
+   without the verifier: an 8B one removed it now and then (#205).
 
 Everything removed comes back in `removed`, with the reason, so the user sees it. The templates
 around the text (greeting, closing) are code's. Nothing is stored: the web app builds the full
@@ -50,6 +53,7 @@ from codehired_agent.claims import (
     Source,
     answer_sources,
     leans_on_previous,
+    names_only_the_job,
     overstatements,
     relink,
     resume_sources,
@@ -451,6 +455,8 @@ class _Sentence:
     linked: list[Source]
     # When it leans on the sentence before it: that sentence's place in the list
     before: int | None = None
+    # It only says the candidate applies for the job (#205): kept without the verifier
+    names_job: bool = False
 
 
 @dataclass
@@ -707,6 +713,7 @@ async def tailor(
         generated.suggestions,
         generated.cover_letter,
         letter_extra=[job.company, job.title, job.location],
+        job=[job.title, job.company],
         verify_intro=[
             f'The candidate is applying for this role: "{role}". Naming the role or the company,'
             " or saying the candidate wants it, is not a claim about the candidate.",
@@ -760,6 +767,7 @@ async def check_and_verify(
     letter: Sequence[ModelParagraph] = (),
     *,
     letter_extra: Sequence[str] = (),
+    job: Sequence[str] = (),
     verify_intro: Sequence[str] = (),
     usage: Usage,
     token_budget: int,
@@ -767,7 +775,9 @@ async def check_and_verify(
     """Steps 3 and 4 for what the model wrote: the code checks on every letter sentence and
     resume change, then one verifier call on what passed. Tailoring for a job and strengthening
     for target roles (strengthen.py) both run it. `letter_extra`: words a letter may name that are
-    no claim (the company); `verify_intro`: what the verifier is told first."""
+    no claim (the company); `job`: the job's title and company, so a sentence that only says the
+    candidate applies for it is kept without the verifier (#205); `verify_intro`: what the
+    verifier is told first."""
     every = [*view.sources, *answers]
     by_id = {s.id.casefold(): s for s in every}
     order = {source_id: n for n, source_id in enumerate(view.replaceable)}
@@ -801,7 +811,15 @@ async def check_and_verify(
                 )
                 previous = None
                 continue
-            sentences.append(_Sentence(index, sentence, linked, previous if leans else None))
+            sentences.append(
+                _Sentence(
+                    index,
+                    sentence,
+                    linked,
+                    previous if leans else None,
+                    names_job=bool(job) and names_only_the_job(sentence, job, letter_extra),
+                )
+            )
             previous = len(sentences) - 1
 
     changes: list[_Change] = []
@@ -874,7 +892,9 @@ async def check_and_verify(
         else:
             changes.append(_Change("replace", text, why, linked, replaces=lines[0]))
 
-    items = [_letter_item(n, sentences) for n in range(len(sentences))]
+    # A sentence that only names the job claims nothing to check: an 8B verifier still removed
+    # "I am applying for the X role at Y" now and then (#205), and the sentence leaning on it too
+    items = [_letter_item(n, sentences) for n, s in enumerate(sentences) if not s.names_job]
     # A skills list that only drops or reorders names claims nothing new: no check to make
     items += [_Item(f"S{i}", c.claim, c.linked) for i, c in enumerate(changes, 1) if c.claim]
     verdicts: dict[str, ModelItemCheck] = {}
@@ -915,7 +935,9 @@ async def check_and_verify(
                 Removed(part="cover_letter", text=sentence.text, reason=LEANS_ON_REMOVED, by="code")
             )
             continue
-        if not confirmed(f"C{number + 1}", "cover_letter", sentence.text):
+        if not sentence.names_job and not confirmed(
+            f"C{number + 1}", "cover_letter", sentence.text
+        ):
             continue
         words += len(sentence.text.split())
         if words > MAX_LETTER_WORDS:
