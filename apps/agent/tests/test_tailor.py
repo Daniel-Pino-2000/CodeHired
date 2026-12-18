@@ -127,7 +127,9 @@ async def test_the_model_never_sees_contact_details_and_the_verifier_never_sees_
         assert "ana.smith@example.com" not in text and "555" not in text
     assert "<<<RESUME>>>" in generate and "L3: - Built Python REST APIs" in generate
     assert "perfect fit and link" not in verify and "evil.test" not in verify
-    assert "Item C1:" in verify and "- L3:" in verify
+    assert "Item C2:" in verify and "- L3:" in verify
+    # The opening sentence only names the job: no check reads it (#205)
+    assert "Item C1:" not in verify
     assert 'applying for this role: "Senior Python Engineer at Acme"' in verify
 
 
@@ -642,20 +644,25 @@ async def test_a_sentence_goes_with_the_one_it_leans_on() -> None:
                     "by 35%.",
                     ["L2", "L3", "L4"],
                 ),
-                ("I am applying for the Senior Python Engineer role at Acme.", []),
+                (
+                    "I am applying for the Senior Python Engineer role at Acme. I would welcome "
+                    "a conversation.",
+                    [],
+                ),
             ),
             # The sentence the last one leans on is the verifier's to remove
-            verdicts(("C1", False, "3 million"), ("C2", True, ""), ("C3", True, "")),
+            verdicts(("C1", False, "3 million"), ("C2", True, ""), ("C4", True, "")),
         ]
     )
 
     result = await tailor(provider, JOB, RESUME, token_budget=50_000)
 
     verify = provider.requests[1].messages[-1].content
-    assert "There I cut" not in verify and "Item C3: I am applying" in verify
-    # It cites nothing, which a sentence that only names the role needs
+    # The sentence that only names the job is kept without the verifier (#205)
+    assert "There I cut" not in verify and "I am applying" not in verify
+    # It cites nothing, which a sentence with no claim needs
     assert verify.endswith(
-        "Item C3: I am applying for the Senior Python Engineer role at Acme.\nSources:\n"
+        "Item C4: I would welcome a conversation.\nSources:\n"
         "- none (fine for a sentence with no claim about the candidate)\n\n"
         "Answer with the JSON object only, one entry for each item."
     )
@@ -670,8 +677,61 @@ async def test_a_sentence_goes_with_the_one_it_leans_on() -> None:
         ("code", "This cut query time by 35%.", LEANS_ON_REMOVED),
     ]
     assert [p.text for p in result.cover_letter] == [
-        "I am applying for the Senior Python Engineer role at Acme."
+        "I am applying for the Senior Python Engineer role at Acme. I would welcome a conversation."
     ]
+
+
+async def test_a_sentence_that_only_names_the_job_is_kept_without_the_verifier() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                (
+                    "I am excited to apply for the Senior Python Engineer role at Acme. It would "
+                    "let me build on my Python REST APIs at Initech.",
+                    ["L3"],
+                ),
+            ),
+            # Would the verifier reject the opening, it gets no say: it isn't asked
+            verdicts(("C1", False, "applying for the role"), ("C2", True, "")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, token_budget=50_000)
+
+    verify = provider.requests[1].messages[-1].content
+    assert "Item C1:" not in verify
+    # The sentence leaning on it is still checked, with it as context
+    assert (
+        "Item C2: It would let me build on my Python REST APIs at Initech.\n"
+        "Sentence before it (context only, not a source): I am excited to apply for the Senior "
+        "Python Engineer role at Acme.\n"
+    ) in verify
+    assert [p.text for p in result.cover_letter] == [
+        "I am excited to apply for the Senior Python Engineer role at Acme. It would let me build "
+        "on my Python REST APIs at Initech."
+    ]
+    assert result.removed == []
+
+
+async def test_a_sentence_that_names_the_job_and_adds_a_claim_goes_to_the_verifier() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                (
+                    "I am applying for the Senior Python Engineer role at Acme, where my Python "
+                    "REST APIs on AWS would help.",
+                    ["L3"],
+                ),
+            ),
+            verdicts(("C1", False, "where my Python REST APIs on AWS would help")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, token_budget=50_000)
+
+    assert "Item C1: I am applying" in provider.requests[1].messages[-1].content
+    assert result.cover_letter == []
+    assert [r.by for r in result.removed] == ["verifier"]
 
 
 async def test_a_stronger_role_or_a_teams_result_is_removed_by_code() -> None:
