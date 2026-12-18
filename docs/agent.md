@@ -644,6 +644,57 @@ redeploy; the GitHub variable takes effect on the next workflow run. A user find
   request refused with `ai_paused` (a page opened before the switch) turns the notice on too. Job
   summaries (Gemini, from the API) and everything without a model are not affected.
 
+## Monitoring the model calls in production (#232)
+
+The evaluations measure quality before a release; this records what the model does once it is
+live. Every model call writes one row to `agent_model_calls` in CodeHired's own Turso database
+(migration `026_agent_model_calls.sql`): no new service, far inside Turso's free limits.
+
+**Where it hooks in.** One wrapper around the provider (`codehired_agent/monitoring.py`,
+`MonitoredProvider`), outside the 429 retries (`providers/retry.py`), so a row is one call as the
+feature sees it. The feature comes from the request's path (`FeatureTagMiddleware`), and
+`digest-read` tags its own run. No feature's code records anything, except that tailoring and
+strengthening hand their `removed` list over once the document is done.
+
+**What a row holds:**
+
+| Column | What |
+| --- | --- |
+| `at` | When the call started (Unix seconds) |
+| `feature` | `chat`, `fit-check`, `tailor-questions`, `tailor`, `strengthen`, `resume-parse`, `digest-read` |
+| `step` | The structured answer the call asked for (`fit_check`, `tailoring`, `verification`, `strengthening`, `resume`), `tools` for a chat step, `none` for a paused request |
+| `prompt_version` | The feature's prompt version (`prompts/__init__.py`) |
+| `model` | The model's name |
+| `input_tokens`, `output_tokens` | As the provider reported them; 0 for a call that failed |
+| `latency_ms` | Wall time, the per-minute 429 waits included |
+| `outcome` | `ok`, `rate-limited` (per minute), `daily-limit`, `error`, or `paused` (refused by the pause switch before any call) |
+| `retries` | Per-minute 429s waited out before the answer |
+| `claims_removed`, `verifier_removed` | Tailoring and strengthening, on the request's last call: lines the code checks and the verifier model removed from the document |
+
+**What it never holds:** prompt or response text, resume content, or a user id. A row is built
+only from names the code picks, numbers and the model's name; CHECK constraints keep the text
+columns short, and tests prove it (`apps/agent/tests/test_monitoring.py`,
+`apps/api/test/admin.test.ts`). Lines the user kept of a tailored document aren't recorded: the
+web app doesn't report them to the agent (#234, feedback, may add them).
+
+**It never fails a request.** A row write that fails, or takes over 3 seconds, is given up and
+logged by its exception's type only.
+
+**Pruning.** `digest-read`, in the daily Ingest workflow, first deletes rows older than 90 days
+and the oldest past 100,000, also while the AI features are paused.
+
+**The admin page** is `/admin/ai`, from `GET /api/admin/ai?days=7|30|90`: calls per day by
+feature, the error and rate-limit share and p50/p95 latency per feature, tokens per day against the
+model's daily limit (`AI_MODEL_TOKENS_PER_DAY`, default 200,000, Groq's free plan for
+gpt-oss-120b), and the lines removed per tailored or strengthened document by prompt version.
+There is no admin role: `ADMIN_USER_IDS` (Vercel, user ids, comma-separated) lists who may see it,
+and the API answers 404 to anyone else, signed in or not, as the page does. Nothing links to it.
+
+Reading it: a rising `rate-limited` share means the per-minute limit is tight for the traffic; any
+`daily-limit` means the day's quota ran out; a p95 far above p50 usually means 429 waits (check
+`retries`); and more verifier removals per document after a prompt change is the regression the
+evals should have caught.
+
 ## Trajectory log
 
 Every chat request appends one JSON line to `AGENT_LOG_PATH` (default
