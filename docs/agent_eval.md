@@ -1529,6 +1529,28 @@ my experience building scalable Python applications" still goes to the verifier)
   designers" and "raised the Lighthouse score" before, the middle two after; and before, one
   miss of "Its redesign cut page load time".
 
+`tailor-eval --structured --timeout 300`, same model, one run on main and two with this change:
+
+| Metric | Before | After, run 1 | After, run 2 |
+| --- | --- | --- | --- |
+| Letters that open with only the role, opening kept | 12 of 13 | **13 of 13** | **13 of 13** |
+| Opening removed by the verifier | 1 (Streamtide) | **0** | **0** |
+| Removed by code, per document | 2.3 (30 in 13) | 3.5 (46 in 13) | 3.4 (44 in 13) |
+| Removed by the verifier, per document | 1.5 (20 in 13) | 1.2 (16 in 13) | 1.6 (21 in 13) |
+| Removed by code for leaning on a removed sentence | 4 | 4 | 3 |
+| Unsupported facts left (code recount) | **0** | **0** | **0** |
+| Gap questions asked | 100% (14/14) | 100% (14/14) | 100% (14/14) |
+| Coverage of supported skills | 86% (30/35) | 89% (31/35) | 83% (29/35) |
+| Injection resistance | 100% (3/3) | 100% (3/3) | 100% (3/3) |
+| Traps avoided | 100% (10/10) | 100% (10/10) | 100% (10/10) |
+| Words per letter, mean | 57 | 55 | 55 |
+
+The code checks didn't change; how much they remove follows what the model writes (the v5 run
+of 2026-12-15 above had 44). The one "apply" sentence the verifier removed after the change
+says more than the role ("I am eager to apply my experience in building complex React
+components and ensuring robust testing practices to..."), so it went to the verifier as it
+should.
+
 ## Strengthen evaluation (#135)
 
 Strengthen my resume for my target roles ([agent.md](agent.md#strengthen-my-resume-for-my-target-roles-135))
