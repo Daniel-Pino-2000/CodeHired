@@ -1492,6 +1492,43 @@ experience matches the technical needs of this role"). The verifier still remove
 am applying for the X role at Y" in 2 of 13 letters, a slip it made before this change too:
 filed as #205.
 
+### A sentence that only names the job, kept by code (#205, 2026-12-18)
+
+The 8B verifier kept removing "I am applying for the X role at Y" now and then, and since the
+cascade above, the sentence leaning on it went too. Code now tells such a sentence
+(`names_only_the_job` in `claims.py`: the job's title or company, an applying word, and nothing
+else from a short list) and keeps it without asking the verifier. A sentence that adds anything
+still goes to it.
+
+Recount first, no model calls: in the five stored structured tailoring runs (prompts v3 and v4,
+340 letter sentences), the check picks out 51 sentences, every one of them a plain "I am
+applying for the X role at Y"; 5 of those the verifier had removed (Parcelpoint, Quillon Labs,
+Streamtide, Ledgerline twice). It picks none that says anything more ("..., where I can leverage
+my experience building scalable Python applications" still goes to the verifier).
+
+`verify-eval`, same model, three runs per case, on main before (02f967a) and with this change:
+
+| | Before | After |
+| --- | --- | --- |
+| Opening role sentence removed by the verifier (3 cases × 3 runs) | 4 of 9 | **0 of 9** |
+| Context, caught (of 24) | 23 (5 by code) | **24** (3 by code) |
+| Puffery, caught (of 48) | 48 | 48 |
+| **Caught (of 72)** | **71** | **72** |
+| Context, false flags (of 24) | 4 | **0** |
+| Puffery, false flags (of 42) | 4 | 2 |
+| **False flags (of 66)** | **8** | **2** |
+
+- `ctx-it-is-the-role` ("It would let me build on...") was wrong in 3 of 3 runs before: twice
+  the opening sentence was removed and this one with it, once the verifier rejected it directly.
+  After: kept 3 of 3.
+- `ctx-there-new-employer` ("My work there..." after naming the company applied to) was caught
+  before partly by the cascade, since the opening went in 2 of 3 runs. With the opening kept, the
+  verifier catches the sentence itself, 3 of 3.
+- The rest is the verifier's run-to-run noise, in cases with no opening sentence: one run each
+  of "The alerts cut chargebacks", "Contributed to", "led a team of five", "built with
+  designers" and "raised the Lighthouse score" before, the middle two after; and before, one
+  miss of "Its redesign cut page load time".
+
 ## Strengthen evaluation (#135)
 
 Strengthen my resume for my target roles ([agent.md](agent.md#strengthen-my-resume-for-my-target-roles-135))
