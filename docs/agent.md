@@ -197,7 +197,7 @@ How code compares a requirement with the profile (`judge`):
 | --- | --- | --- | --- |
 | Skill (required or a plus) | the profile has every technology the finding names (tagged with the job tagger's dictionary), or one of them when it says "or" or "/" | it lacks one | the finding names no technology ("clear writing") |
 | Experience | the profile's years of experience are at least the years asked; with no years saved, the years asked are at most what the most senior wanted level usually means (intern and junior 2, mid 5, senior 8; staff and lead any) | fewer years, or more than the level's ceiling | a degree, or neither years nor a level saved |
-| Office days, relocation | the user would take hybrid or on-site work | they want remote only | no workplace saved |
+| Office days, relocation | the user would take on-site work, or hybrid work and the requirement is a part-week schedule ("hybrid", "three days a week") | they want remote only, or hybrid but not on-site and the requirement is full time in the office ("5 days a week", "fully on-site", "every day") (#241) | no workplace saved, or a hybrid-but-not-on-site user and a requirement with no schedule ("on-site in Boston", relocation) |
 | Location | | the requirement names one US state (a full name, or a code after a comma: "Grapevine, TX") and the profile's location names another, for a user open to hybrid or on-site work | the same state (cities are never compared), no state or several in either, a requirement about where remote workers live, or a user who wants remote only (office days cover that) |
 | Citizenship, clearance, salary, other | | | always: the profile can't know ("Requirements to check" in the UI) |
 
