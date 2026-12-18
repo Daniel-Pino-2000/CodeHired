@@ -8,7 +8,7 @@
 // rule in both places and add a case there, or CI fails.
 import { z } from 'zod'
 import { US_STATES } from '../ingest/filters.js'
-import { tagTechnologies } from '../ingest/technologies.js'
+import { tagTechnologies, technologySpans } from '../ingest/technologies.js'
 import type { FitVerdict, Level } from '../types.js'
 import type { FitCandidate } from './fit.js'
 
@@ -39,7 +39,24 @@ const FULL_TIME_OFFICE = new RegExp(
 const FEW = '(?:[1-4]|one|two|three|four)'
 const HYBRID_SCHEDULE = new RegExp(String.raw`\bhybrid\b|\b${FEW}(?:\s*(?:-|–|to|or)\s*${FEW})?\s+days?\b`, 'i')
 // "Python or Go", "React/Vue": having one of the skills a finding names is enough
-const ALTERNATIVES = /\bor\b|\//i
+const OR_WORD = /\bor\b/i
+
+// Whether the text offers a choice: "or", or a slash between two named technologies ("React/Vue").
+// A slash inside a term is no choice: CI/CD, TCP/IP, PL/SQL, A/B, I/O (#242)
+function hasAlternatives (text: string): boolean {
+  if (OR_WORD.test(text)) return true
+  const spans = technologySpans(text)
+  const ends = new Set(spans.map(([, end]) => end))
+  const starts = new Set(spans.map(([start]) => start))
+  for (const slash of text.matchAll(/\//g)) {
+    let before = slash.index
+    while (before > 0 && text[before - 1] === ' ') before--
+    let after = slash.index + 1
+    while (after < text.length && text[after] === ' ') after++
+    if (ends.has(before) && starts.has(after)) return true
+  }
+  return false
+}
 
 // A US state in free text (#171): a full name in any case ("Texas", "new york"), or a code in
 // capitals after a comma ("Grapevine, TX"), never alone, since "IN", "OR" and "ME" are words. A
@@ -112,7 +129,7 @@ export function judge (requirement: Requirement, candidate: FitCandidate): Candi
     // "Strong communication", "distributed systems": the profile can't tell
     if (named.size === 0) return namesOtherSkill(text, candidate.otherSkills ?? []) ? 'meets' : 'unknown'
     const have = [...named].filter((slug) => candidate.skills.includes(slug))
-    if (have.length === named.size || (have.length > 0 && ALTERNATIVES.test(text))) return 'meets'
+    if (have.length === named.size || (have.length > 0 && hasAlternatives(text))) return 'meets'
     return 'gap'
   }
   if (category === 'location') return judgeLocation(requirement, candidate)

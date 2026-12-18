@@ -51,3 +51,13 @@ export function tagTechnologies (text: string): string[] {
   }
   return found.sort((a, b) => a.index - b.index).map(({ slug }) => slug)
 }
+
+// Where every mention of a technology starts and ends (every mention, not only the first)
+export function technologySpans (text: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = []
+  for (const { regex } of PATTERNS) {
+    regex.lastIndex = 0
+    for (const match of text.matchAll(regex)) spans.push([match.index, match.index + match[0].length])
+  }
+  return spans
+}
