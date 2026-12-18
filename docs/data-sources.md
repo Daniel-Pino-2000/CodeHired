@@ -87,6 +87,7 @@ JSearch:
 
 - **Never the job sites themselves.** CodeHired only calls `api.openwebninja.com`. It never sends a request to LinkedIn, Indeed, ZipRecruiter or any other site a listing comes from; candidates follow `job_apply_link` themselves.
 - **Snippets and partial listings.** Google for Jobs descriptions are plain text and sometimes cut short (`snippetOnly`), so the job page links to the original posting. A run only sees the last day's postings for a few queries, so JSearch jobs are closed for their age, never for missing from a run (`seesOnlyRecentJobs`). When Google states when the offer expires (`job_offer_expiration_datetime_utc`), it is stored as `closes_at`.
+- **Job ids.** Since December 2026 `job_id` is base64 of `<id>:<search token>:<checksum>`, about 500 characters, and the token changes with every search. We store the 24-character `<id>` as `source_id` (`jsearchJobId`), the same id `job_id` used to be, so a posting keeps its row across searches and runs (#236).
 - **The key stays secret.** It travels in the `x-api-key` header, never in a URL or a log.
 - **Duplicates.** The same opening often comes from a company board too; JSearch ranks below company boards, USAJobs and Adzuna, so the other copy is listed (see Deduplication in the README).
 

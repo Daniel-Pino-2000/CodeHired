@@ -9,10 +9,12 @@ import { normalizedJobSchema } from '../src/ingest/schema.js'
 import { missingEnv, splitConfiguredSources } from '../src/ingest/sources/index.js'
 import {
   JSEARCH_BUDGET,
+  JSEARCH_ID_MAX_LENGTH,
   JSEARCH_MONTHLY_PLAN_LIMIT,
   JSEARCH_QUERIES,
   JSEARCH_QUERIES_PER_RUN,
   createJSearchSource,
+  jsearchJobId,
   jsearchQueriesFor,
   jsearchUrl,
   normalizeJSearchJob,
@@ -209,6 +211,37 @@ describe('JSearch source', () => {
       assert.equal(sent.headers['x-api-key'], 'test-jsearch-key')
       assert.doesNotMatch(sent.url, /test-jsearch-key/)
     }
+  })
+
+  // #236: since December 2026 `job_id` is base64 of "<id>:<search token>:<checksum>", ~500 characters
+  const longJobId = (id: string, token: string) =>
+    Buffer.from(`${id}:EswBCowBQUREYldl${token.repeat(40)}:aac110e3`).toString('base64')
+
+  test('stores the posting\'s own id from a long job_id, the same one a short job_id gave', () => {
+    const jobId = longJobId('35y9BPM8U0i0sDzRAAAAAA==', 'WlgSdU04aFgtYk')
+    assert.ok(jobId.length > 400)
+    const job = normalizedJobSchema.parse(normalizeJSearchJob(jsearchJob({ job_id: jobId })))
+    assert.equal(job.sourceId, '35y9BPM8U0i0sDzRAAAAAA==')
+    assert.equal(jsearchJobId('woj2gE2S_6LqvmLAAAAAAA=='), 'woj2gE2S_6LqvmLAAAAAAA==')
+  })
+
+  test('keeps any other id, hashed when it is too long to store', () => {
+    assert.equal(jsearchJobId('backend'), 'backend')
+    const long = 'x'.repeat(500)
+    assert.match(jsearchJobId(long), /^sha256:[0-9a-f]{64}$/)
+    assert.equal(jsearchJobId(long), jsearchJobId(long))
+    assert.ok(jsearchJobId(long).length <= JSEARCH_ID_MAX_LENGTH)
+  })
+
+  test('keeps a posting once when two searches give it different tokens', async () => {
+    const { fetch } = fakeFetch({
+      'software engineer': [jsearchJob({ job_id: longJobId('35y9BPM8U0i0sDzRAAAAAA==', 'first') })],
+      'backend developer': [jsearchJob({ job_id: longJobId('35y9BPM8U0i0sDzRAAAAAA==', 'second') })]
+    })
+    const now = () => new Date('2026-11-19T06:17:00Z')
+    const source = createJSearchSource({ http: testHttp(fetch), env: KEYS, budget: unlimited, now })
+    const jobs = await collect(source)
+    assert.deepEqual(jobs.map((job) => job.sourceId), ['35y9BPM8U0i0sDzRAAAAAA=='])
   })
 
   test('fails the run on an error response, without the key in the message', async () => {
