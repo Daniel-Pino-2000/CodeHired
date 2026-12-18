@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Daniel-Pino-2000/CodeHired/actions/workflows/ci.yml/badge.svg)](https://github.com/Daniel-Pino-2000/CodeHired/actions/workflows/ci.yml)
 
-**Live: https://codehired.vercel.app** · **No sign-up: [see the AI agent on a sample resume](https://codehired.vercel.app/demo)**
+**Live: https://codehired.vercel.app** · **No sign-up: [see the AI agent on a sample resume](https://codehired.vercel.app/demo)** · **[How the AI agent was built and measured](docs/case-study.md)**
 
 [![The sample demo: a fit check with quoted requirements, gap questions, then a cover letter and a tailored resume, each line citing its source](docs/img/sample-demo.gif)](https://codehired.vercel.app/demo)
 

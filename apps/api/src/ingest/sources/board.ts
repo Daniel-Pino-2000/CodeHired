@@ -2,7 +2,7 @@
 // every company on it in companies.json. A board that fails (renamed token, outage, bad JSON) is
 // logged and skipped, so one company never fails the whole run.
 import type { Company } from '../companies.js'
-import { createHttpClient, type HttpClient } from '../http.js'
+import { createHttpClient, isTransientError, type HttpClient } from '../http.js'
 import type { NormalizedJobInput } from '../schema.js'
 import type { Attribution, Source } from '../types.js'
 
@@ -21,6 +21,9 @@ export interface BoardSourceOptions {
   companies?: readonly Company[]
   // Injected by tests, which must never hit the network
   http?: HttpClient
+  // How long to wait before asking again for the boards that answered 429 or a server error, for
+  // the sources that retry them (`retryTransient`); tests pass 0
+  retryCooldownMs?: number
 }
 
 interface BoardSourceDefinition<Posting> {
@@ -30,6 +33,9 @@ interface BoardSourceDefinition<Posting> {
   priority: number
   companies: readonly Company[]
   http?: HttpClient
+  // Once the other boards are read, ask again, one at a time, for the boards that failed in a way
+  // that a later attempt may fix, after this many ms
+  retryTransient?: { cooldownMs: number }
   // Every posting on one company's board
   fetchBoard (http: HttpClient, company: Company): Promise<Posting[]>
   // Whether CodeHired lists it: a tech role in the US or remote from the US
@@ -50,6 +56,8 @@ export interface BoardSource<Posting> extends Source<BoardPosting<Posting>> {
   inspectBoard (company: Company): Promise<BoardInspection>
 }
 
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 export function createBoardSource<Posting> ({
@@ -59,6 +67,7 @@ export function createBoardSource<Posting> ({
   priority,
   companies,
   http = createHttpClient(),
+  retryTransient,
   fetchBoard,
   keep,
   fetchDetails,
@@ -80,24 +89,63 @@ export function createBoardSource<Posting> ({
     priority,
     listsOnlyOpenJobs: true,
     minHoursBetweenRuns: BOARD_MIN_HOURS_BETWEEN_RUNS,
-    async * fetchJobs ({ logger }) {
+    async * fetchJobs ({ logger, boards: tally }) {
+      const readBoard = (company: Company) => fetchBoard(http, company)
+        .then(async (postings) => ({ company, total: postings.length, ...await withDetails(company, postings.filter(keep)) }))
+        .catch((error: unknown) => ({ company, error }))
+
+      const skip = (company: Company, error: unknown, note = '') => {
+        logger.warn(`[${id}] skipped ${company.name} (${company.token}): ${errorMessage(error)}${note}`)
+        if (!tally) return
+        tally.skipped++
+        // A board that was down or rate limited was not read, which says nothing about its jobs
+        if (isTransientError(error) || note) tally.unreadPrefixes.push(`${company.token}:`)
+      }
+
+      function * read (board: Exclude<Awaited<ReturnType<typeof readBoard>>, { error: unknown }>) {
+        const failed = board.failed > 0 ? ` (${board.failed} more without details, skipped)` : ''
+        logger.info(`[${id}] ${board.company.name}: kept ${board.postings.length} of ${board.total} postings${failed}`)
+        for (const posting of board.postings) {
+          yield { company: board.company, posting }
+        }
+      }
+
       // Every board is requested up front and the HTTP client keeps only a few in flight. Only the
       // kept postings stay in memory while earlier boards are being written.
-      const boards = companies.map((company) => fetchBoard(http, company)
-        .then(async (postings) => ({ company, total: postings.length, ...await withDetails(company, postings.filter(keep)) }))
-        .catch((error: unknown) => ({ company, error })))
+      const requests = companies.map(readBoard)
+      const again: Array<{ company: Company, error: unknown }> = []
 
-      for (const pending of boards) {
+      for (const pending of requests) {
         const board = await pending
-        const { company } = board
-        if ('error' in board) {
-          logger.warn(`[${id}] skipped ${company.name} (${company.token}): ${errorMessage(board.error)}`)
+        if (!('error' in board)) {
+          yield * read(board)
+        } else if (retryTransient && isTransientError(board.error)) {
+          again.push(board)
+        } else {
+          skip(board.company, board.error)
+        }
+      }
+
+      if (again.length === 0) return
+      logger.info(`[${id}] asking again for ${again.length} boards in ${Math.round(retryTransient!.cooldownMs / 1000)}s`)
+      if (retryTransient!.cooldownMs > 0) await wait(retryTransient!.cooldownMs)
+
+      // One at a time. Two boards in a row that still fail mean the host is still blocking us:
+      // the rest is left for the next run, not asked for again.
+      let failedInARow = 0
+      for (const { company, error: first } of again) {
+        if (failedInARow >= 2) {
+          skip(company, first, ' (not asked again: the host is still failing)')
           continue
         }
-        const failed = board.failed > 0 ? ` (${board.failed} more without details, skipped)` : ''
-        logger.info(`[${id}] ${company.name}: kept ${board.postings.length} of ${board.total} postings${failed}`)
-        for (const posting of board.postings) {
-          yield { company, posting }
+        if (tally) tally.retried++
+        const board = await readBoard(company)
+        if ('error' in board) {
+          failedInARow++
+          skip(company, board.error)
+        } else {
+          failedInARow = 0
+          yield * read(board)
         }
       }
     },

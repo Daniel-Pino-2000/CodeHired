@@ -19,10 +19,23 @@ export interface SourceCredit {
   url: string
 }
 
+// What a source made of many boards tells the runner about them, filled in while it fetches
+export interface BoardTally {
+  // Boards that gave nothing this run
+  skipped: number
+  // Boards asked for a second time after they answered 429 or a server error
+  retried: number
+  // `source_id` prefixes ("token:") of the skipped boards that may well still be open: they were
+  // not read, so their jobs must not count as missed for this run
+  unreadPrefixes: string[]
+}
+
 // What the runner hands to `fetchJobs`
 export interface FetchContext {
   // Where to report problems that do not end the run, like one company's board being down
   logger: Logger
+  // Where board sources count their skipped and retried boards (absent when called by a test)
+  boards?: BoardTally
 }
 
 // One external job source: an ATS board, a jobs API, a remote board... Adapters only fetch and
