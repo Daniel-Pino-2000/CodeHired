@@ -2,7 +2,11 @@
 
 [![CI](https://github.com/Daniel-Pino-2000/CodeHired/actions/workflows/ci.yml/badge.svg)](https://github.com/Daniel-Pino-2000/CodeHired/actions/workflows/ci.yml)
 
-**Live: https://codehired.vercel.app**
+**Live: https://codehired.vercel.app** · **No sign-up: [see the AI agent on a sample resume](https://codehired.vercel.app/demo)**
+
+[![The sample demo: a fit check with quoted requirements, gap questions, then a cover letter and a tailored resume, each line citing its source](docs/img/sample-demo.gif)](https://codehired.vercel.app/demo)
+
+<sub>The [sample demo](https://codehired.vercel.app/demo) shows a fictional resume and a real posting, with results saved from one real run of `openai/gpt-oss-120b` on Groq, so it calls no model and works while the AI features are paused. Record the GIF again with `pnpm demo:video`; save new results with `uv run --project apps/agent sample-demo` (4 model calls).</sub>
 
 **A free job board for US developers: ~9,300 tech jobs from 12 sources, refreshed every 6 hours, on $0 of infrastructure.**
 Every job links to the original posting to apply. No scraping, only official or public APIs.
@@ -235,6 +239,8 @@ This starts both apps:
 | `pnpm dev:agent` | Run the job-search agent (FastAPI on <http://localhost:8000>, needs [uv](https://docs.astral.sh/uv/)) |
 | `pnpm test:agent` | Agent checks: pytest (no model calls) |
 | `uv run --project apps/agent codehired-mcp` | Serve the job tools over MCP (stdio) for Claude Desktop or Claude Code ([Job tools over MCP](#job-tools-over-mcp)) |
+| `pnpm demo:video` | Record the sample demo as `docs/img/sample-demo.gif` (`--url`, default `http://localhost:5173`; needs `pnpm test:e2e:install`, no ffmpeg) |
+| `uv run --project apps/agent sample-demo` | Save the sample demo's results (`apps/web/src/sample/sample-demo.json`) from one real run: 4 model calls, inputs in `apps/agent/evals/sample_demo.json` |
 | `pnpm --filter @codehired/web og-image` | Redraw the link preview image (`apps/web/public/og-image.png`) from `apps/web/scripts/og-image.html` (needs `pnpm test:e2e:install`) |
 | `pnpm build` | Production build of both apps |
 | `pnpm lint` / `pnpm typecheck` | Static checks |

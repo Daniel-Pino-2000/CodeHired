@@ -27,12 +27,15 @@
     "verification-emails": "pnpm --filter @codehired/api verification-emails",
     "test:e2e": "playwright test",
     "test:e2e:install": "playwright install --with-deps chromium",
-    "typecheck:e2e": "tsc -p e2e/tsconfig.json"
+    "typecheck:e2e": "tsc -p e2e/tsconfig.json",
+    "demo:video": "node scripts/demo-video.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.2",
     "@types/node": "^24.19.2",
+    "gifenc": "^1.0.3",
+    "pngjs": "^7.0.0",
     "typescript": "~6.0.3"
   }
 }

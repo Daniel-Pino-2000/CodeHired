@@ -5,6 +5,7 @@ import type { TailorState } from '../hooks/useFromState.ts'
 import { useTailoring } from '../hooks/useTailoring.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
+import type { ResumeDraft } from '../utils/resumeDraft.ts'
 import { letterParagraphs, sourceMap } from '../utils/tailorExport.ts'
 import { Downloads, GapQuestionsForm, RemovedByChecks, Sources, TailoredResume } from './TailoredResume.tsx'
 import styles from './TailorApplication.module.css'
@@ -19,7 +20,16 @@ interface LetterPart {
   sources: string[]
 }
 
-function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) {
+interface TailoringResultProps {
+  result: Tailoring
+  // Back to the questions; without it (the sample demo, #230) there's no link
+  onEdit?: () => void
+  // The tailored resume, when the page has it already (the sample demo); otherwise it's loaded
+  draft?: ResumeDraft
+}
+
+// The cover letter, the tailored resume and what the checks removed
+export function TailoringResult ({ result, onEdit, draft }: TailoringResultProps) {
   const sources = sourceMap(result)
   const [copied, setCopied] = useState(false)
   const [paragraphs, setParagraphs] = useState<LetterPart[]>(() =>
@@ -97,14 +107,15 @@ function Result ({ result, onEdit }: { result: Tailoring, onEdit: () => void }) 
         )}
       </section>
 
-      <TailoredResume result={result} title='Your tailored resume' fileName='resume-tailored' changed={RESUME_CHANGED} />
+      <TailoredResume result={result} title='Your tailored resume' fileName='resume-tailored' changed={RESUME_CHANGED} draft={draft} />
 
       <RemovedByChecks result={result} />
 
       <p className={styles.hint}>
         Written by AI from your resume and your answers only; every part shows the lines it came from, and two checks
         removed anything they couldn't trace. Your own edits aren't checked. Nothing is saved or sent: copy or download
-        what you want to keep, and read it before you use it. <button type='button' className={styles.link} onClick={onEdit}>Change my answers</button>
+        what you want to keep, and read it before you use it.
+        {onEdit && <>{' '}<button type='button' className={styles.link} onClick={onEdit}>Change my answers</button></>}
       </p>
     </div>
   )
@@ -172,7 +183,7 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
       {!user && (
         <p className={styles.hint}>
           <Link to={loginPath(location)}>Sign in</Link> to get a cover letter and a tailored resume for this job,
-          written only from your own resume.
+          written only from your own resume. <Link to='/demo'>See a sample</Link>.
         </p>
       )}
       {user && step === 'idle' && !error && (
@@ -196,7 +207,7 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
           />
         )}
 
-        {step === 'done' && result && <Result result={result} onEdit={edit} />}
+        {step === 'done' && result && <TailoringResult result={result} onEdit={edit} />}
       </div>
 
       {error && <p role='alert' className={styles.error}>{error}</p>}
