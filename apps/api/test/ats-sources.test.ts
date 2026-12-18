@@ -401,3 +401,92 @@ describe('a board that fails', () => {
     assert.deepEqual(rows.map((row) => [row.company, row.source_id]), [['Ramp', 'ramp:34413f8d-26bf-4bbc-8ade-eb309a0e2245']])
   })
 })
+
+describe('a Greenhouse board that answers 429 (#237)', () => {
+  before(async () => { await runMigrations() })
+
+  const ghUrl = (token: string) => `https://boards-api.greenhouse.io/v1/boards/${token}/jobs?content=true&pay_transparency=true`
+  const DAY_MS = 24 * 60 * 60 * 1000
+  const day = (n: number) => new Date(Date.UTC(2026, 11, 1) + n * DAY_MS)
+  const tooMany = () => new Response('Too Many Requests', { status: 429 })
+
+  // One attempt per board: the retry after a pause is what these tests are about
+  const source = (companies: Company[], fetch: typeof globalThis.fetch) =>
+    createGreenhouseSource({ companies, retryCooldownMs: 0, http: createHttpClient({ fetch, sleep: async () => {}, retries: 0 }) })
+
+  const openJobs = async () => Number((await db.execute("SELECT COUNT(*) AS n FROM jobs WHERE source = 'greenhouse' AND closed_at IS NULL")).rows[0].n)
+  const reset = async () => {
+    await db.execute("DELETE FROM jobs WHERE source = 'greenhouse'")
+    await db.execute("DELETE FROM ingestion_runs WHERE source = 'greenhouse'")
+  }
+
+  test('is asked for again once the others are read, and its jobs are kept', async () => {
+    await reset()
+    const discord = company('greenhouse', 'discord', 'Discord')
+    const other = company('greenhouse', 'other', 'Other')
+    const board = jsonResponse(await readFixture('greenhouse-board.json'))
+    let discordCalls = 0
+    const { fetch, calls } = fakeFetch({
+      [ghUrl('discord')]: () => ++discordCalls === 1 ? tooMany() : board(),
+      [ghUrl('other')]: jsonResponse('{"jobs":[]}')
+    })
+    const { logger, infos, warnings } = recordingLogger()
+
+    const summary = await ingestSource(source([discord, other], fetch), { logger, now: day(0) })
+
+    assert.deepEqual(calls.map((call) => call.url), [ghUrl('discord'), ghUrl('other'), ghUrl('discord')])
+    assert.deepEqual([summary.inserted, summary.boardsSkipped, summary.boardsRetried], [2, 0, 1])
+    assert.deepEqual(warnings, [])
+    assert.ok(infos.includes('[greenhouse] asking again for 1 boards in 0s'))
+    assert.equal(await openJobs(), 2)
+  })
+
+  test('is skipped without closing its jobs, however many runs it keeps failing', async () => {
+    await reset()
+    const discord = company('greenhouse', 'discord', 'Discord')
+    const board = jsonResponse(await readFixture('greenhouse-board.json'))
+    const healthy = fakeFetch({ [ghUrl('discord')]: board })
+    await ingestSource(source([discord], healthy.fetch), { logger: recordingLogger().logger, now: day(0) })
+    assert.equal(await openJobs(), 2)
+
+    // Closing waits for 3 runs that did not see a job: 4 blocked runs must not do it
+    for (let run = 1; run <= 4; run++) {
+      const { fetch } = fakeFetch({ [ghUrl('discord')]: tooMany })
+      const { logger, warnings } = recordingLogger()
+      const summary = await ingestSource(source([discord], fetch), { logger, now: day(run) })
+      assert.deepEqual([summary.status, summary.closed, summary.boardsSkipped, summary.boardsRetried], ['succeeded', 0, 1, 1])
+      assert.equal(warnings.length, 1)
+      assert.match(warnings[0], /skipped Discord \(discord\): GET .* responded 429/)
+    }
+    assert.equal(await openJobs(), 2)
+  })
+
+  test('does not keep the jobs of a board that is gone (404) from closing', async () => {
+    await reset()
+    const discord = company('greenhouse', 'discord', 'Discord')
+    const healthy = fakeFetch({ [ghUrl('discord')]: jsonResponse(await readFixture('greenhouse-board.json')) })
+    await ingestSource(source([discord], healthy.fetch), { logger: recordingLogger().logger, now: day(0) })
+
+    let closed = 0
+    for (let run = 1; run <= 3; run++) {
+      const { fetch } = fakeFetch({})
+      const summary = await ingestSource(source([discord], fetch), { logger: recordingLogger().logger, now: day(run) })
+      assert.equal(summary.boardsRetried, 0)
+      closed += summary.closed
+    }
+    assert.equal(closed, 2)
+    assert.equal(await openJobs(), 0)
+  })
+
+  test('stops asking once two boards in a row are still blocked', async () => {
+    await reset()
+    const boards = ['a', 'b', 'c', 'd'].map((token) => company('greenhouse', token, token.toUpperCase()))
+    const { fetch, calls } = fakeFetch(Object.fromEntries(boards.map((entry) => [ghUrl(entry.token), tooMany])))
+
+    const summary = await ingestSource(source(boards, fetch), { logger: recordingLogger().logger, now: day(0) })
+
+    // 4 first attempts, then 2 second attempts; the last two boards are left for the next run
+    assert.equal(calls.length, 6)
+    assert.deepEqual([summary.boardsSkipped, summary.boardsRetried], [4, 2])
+  })
+})

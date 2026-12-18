@@ -13,6 +13,14 @@ export class HttpError extends Error {
   }
 }
 
+// A failure that a later run may not hit: rate limited, a server error or a network failure. A 404
+// or a 403 will answer the same tomorrow.
+export function isTransientError (error: unknown) {
+  if (error instanceof HttpError) return RETRYABLE_STATUSES.has(error.status)
+  // Network error or timeout, wrapped by the client after its last attempt
+  return error instanceof Error && error.cause !== undefined
+}
+
 export interface HttpClientOptions {
   // Per attempt, including reading the body
   timeoutMs?: number
