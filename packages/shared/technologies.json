@@ -55,6 +55,9 @@
   "snowflake": { "label": "Snowflake", "match": ["Snowflake"], "caseSensitive": true },
   "bigquery": { "label": "BigQuery", "match": ["BigQuery"] },
   "power-bi": { "label": "Power BI", "match": ["Power ?BI"] },
+  "tableau": { "label": "Tableau", "match": ["Tableau"], "caseSensitive": true },
+  "looker": { "label": "Looker", "match": ["Looker(?: Studio)?", "LookML"], "caseSensitive": true },
+  "excel": { "label": "Excel", "match": ["(?:Microsoft|MS) Excel", "Excel(?!\\s+(?:at|in|with(?!\\s+(?:VBA|pivot|macros?|formulas?))|on|as|under|when|by|from|within|through|to|during|while|if)\\b)", "[Ee]xcel(?=\\s+(?:spreadsheets?|formulas?|macros?|VBA|pivot))"], "caseSensitive": true },
   "pytorch": { "label": "PyTorch", "match": ["PyTorch"] },
   "tensorflow": { "label": "TensorFlow", "match": ["TensorFlow"] },
   "llm": { "label": "LLMs", "match": ["LLMs?", "large language models?"] },
@@ -70,5 +73,10 @@
   "grafana": { "label": "Grafana", "match": ["Grafana"] },
   "playwright": { "label": "Playwright", "match": ["Playwright"] },
   "cypress": { "label": "Cypress", "match": ["Cypress"], "caseSensitive": true },
-  "jest": { "label": "Jest", "match": ["Jest"], "caseSensitive": true }
+  "jest": { "label": "Jest", "match": ["Jest"], "caseSensitive": true },
+  "jira": { "label": "Jira", "match": ["Jira"] },
+  "salesforce": { "label": "Salesforce", "match": ["Salesforce(?:\\.com)?", "SFDC"], "caseSensitive": true },
+  "servicenow": { "label": "ServiceNow", "match": ["Service[- ]?N(?:ow|OW)"], "caseSensitive": true },
+  "sap": { "label": "SAP", "match": ["SAP", "S/4 ?HANA"], "caseSensitive": true },
+  "workday": { "label": "Workday", "match": ["Workday"], "caseSensitive": true }
 }

@@ -863,8 +863,8 @@
       },
       {
         "category": "required_skill",
-        "requirement": "Salesforce administration",
-        "quote": "You must administer our Salesforce org.",
+        "requirement": "Zendesk administration",
+        "quote": "You must administer our Zendesk account.",
         "required": true
       },
       {

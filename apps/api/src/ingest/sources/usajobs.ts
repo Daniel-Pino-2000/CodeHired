@@ -86,8 +86,9 @@ interface UsaJobsPage {
 // which the API requires as `User-Agent`. The email lives only in the environment, never in code.
 export const USAJOBS_ENV = ['USAJOBS_API_KEY', 'USAJOBS_USER_AGENT'] as const
 
-// 2210 is Information Technology Management, 1550 Computer Science
-export const USAJOBS_CATEGORIES = ['2210', '1550'] as const
+// 2210 is Information Technology Management (systems analysis and security included), 1550 Computer
+// Science, 1560 Data Science (#226)
+export const USAJOBS_CATEGORIES = ['2210', '1550', '1560'] as const
 // The documented maximums: 500 rows a page, 10,000 rows a query
 export const USAJOBS_RESULTS_PER_PAGE = 500
 export const USAJOBS_MAX_PAGES = 20

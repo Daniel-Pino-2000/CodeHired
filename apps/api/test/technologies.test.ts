@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import dictionary from '@codehired/shared/technologies.json' with { type: 'json' }
 import { SEED_JOBS } from '../src/db/seed-data.js'
-import { refineWorkplace } from '../src/ingest/normalize.js'
+import { contentHash, refineWorkplace } from '../src/ingest/normalize.js'
 import { enrichJob } from '../src/ingest/runner.js'
 import { normalizedJobSchema } from '../src/ingest/schema.js'
 import { normalizeFixtureJob } from '../src/ingest/sources/fixture.js'
@@ -31,6 +31,70 @@ describe('tagTechnologies', () => {
     assert.deepEqual(tagTechnologies('Experience with Golang'), ['go'])
     assert.deepEqual(tagTechnologies('Our Spring 2027 internship'), [])
     assert.deepEqual(tagTechnologies('Java with Spring Boot'), ['java', 'spring'])
+  })
+})
+
+describe('analyst tools (#228)', () => {
+  test('finds the tools analyst postings ask for', () => {
+    assert.deepEqual(
+      tagTechnologies('Build dashboards in Tableau and Looker Studio, model data with SQL, and track work in Jira.'),
+      ['tableau', 'looker', 'sql', 'jira']
+    )
+    assert.deepEqual(
+      tagTechnologies('Business systems analyst for our Salesforce, ServiceNow, SAP S/4HANA and Workday HCM rollout.'),
+      ['salesforce', 'servicenow', 'sap', 'workday']
+    )
+    assert.deepEqual(tagTechnologies('LookML models, JIRA tickets, SFDC, Service Now'), ['looker', 'jira', 'salesforce', 'servicenow'])
+  })
+
+  test('Excel is the spreadsheet, not the verb or "excellent"', () => {
+    for (const text of [
+      'You will excel at problem solving',
+      'Excel at analysis and Excel in a fast-paced team',
+      'Excel with ambiguity',
+      'An excellent communicator with excellence in mind',
+      'Candidates who excel when the stakes are high'
+    ]) assert.deepEqual(tagTechnologies(text), [], text)
+    for (const text of [
+      'Advanced Excel, SQL and Power BI',
+      'Proficient in Microsoft Excel',
+      'MS Excel and PowerPoint',
+      'Excel/VBA macros',
+      'Advanced Excel with VBA',
+      'Strong skills in excel spreadsheets and formulas',
+      'Pivot tables in Excel.'
+    ]) assert.ok(tagTechnologies(text).includes('excel'), text)
+  })
+
+  test('names that are also words only count with their capitalization', () => {
+    assert.deepEqual(tagTechnologies('Collect the sap, work a long workday, a tableau of faces, a good-looker, jira'), ['jira'])
+    assert.deepEqual(tagTechnologies('Looker is a tool; SAP is another; Workday too'), ['looker', 'sap', 'workday'])
+    assert.deepEqual(tagTechnologies('SAPPHIRE and SAPLING'), [])
+  })
+
+  test('typed skills find them in any case, as the profile does', () => {
+    assert.equal(findTechnology('tableau'), 'tableau')
+    assert.equal(findTechnology('excel'), 'excel')
+    assert.equal(findTechnology('Microsoft Excel'), 'excel')
+    assert.equal(findTechnology('Service Now'), 'servicenow')
+    assert.equal(findTechnology('sap'), 'sap')
+    assert.equal(findTechnology('JIRA'), 'jira')
+    assert.equal(findTechnology('Looker Studio'), 'looker')
+    assert.equal(findTechnology('salesforce.com'), 'salesforce')
+  })
+
+  test('an analyst posting is tagged with its tools, and a stored job changes hash so the next run re-tags it', () => {
+    const job = normalizedJobSchema.parse(normalizeFixtureJob({
+      id: 'a1',
+      title: 'Business Systems Analyst',
+      company: 'Analyst Co',
+      url: 'https://jobs.example.com/a1',
+      location: { city: 'Austin', state: 'TX', country: 'US' },
+      tags: [],
+      description_html: '<p>Configure ServiceNow and Salesforce, report in Tableau and Excel, and manage the backlog in Jira. You will excel at partnering with the business.</p>'
+    }))
+    assert.deepEqual(enrichJob(job).technologies, ['servicenow', 'salesforce', 'tableau', 'excel', 'jira'])
+    assert.notEqual(contentHash(enrichJob(job)), contentHash(job))
   })
 })
 

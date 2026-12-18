@@ -144,6 +144,11 @@ export default function HomePage () {
               </li>
             ))}
           </ul>
+
+          <p className={styles.sample}>
+            <Link to='/demo'>See the AI agent on a sample resume →</Link>
+            <span> A fit check, gap questions, a cover letter and a tailored resume, no sign-up.</span>
+          </p>
         </div>
       </section>
 

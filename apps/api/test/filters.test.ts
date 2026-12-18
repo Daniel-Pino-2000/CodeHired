@@ -139,6 +139,83 @@ describe('isTechRole', () => {
     assert.equal(isTechRole({ title: 'Partner Engineer', departments: ['Sales'] }), false)
     assert.equal(isTechRole({ title: 'Partner Engineer', departments: ['Engineering', null] }), true)
   })
+
+  // #226: analysts whose subject is systems, data, BI, QA, security or a business platform
+  test('keeps the tech analysts', () => {
+    for (const title of [
+      'Business Systems Analyst', 'Business Systems Analyst (BSA)', 'Sr. Business Systems Analyst - ERP', 'Systems Analyst II',
+      'IT Business Analyst', 'Technical Business Analyst', 'Senior IT Systems Analyst', 'Clinical Applications Analyst',
+      'Data Analyst', 'Senior Data Analyst', 'Associate Data Analyst (Remote)', 'Analytics Analyst', 'Product Analyst',
+      'Senior Product Data Analyst', 'Business Intelligence Analyst', 'Sr. Business Intelligence (BI) Analyst', 'BI Analyst III',
+      'QA Analyst', 'Test Analyst', 'Software Test Analyst', 'Quality Assurance Analyst',
+      'Security Analyst', 'Cybersecurity Analyst', 'SOC Analyst, Tier 2', 'Information Security Analyst',
+      'Security Operations Center (SOC) Analyst', 'Cyber Threat Intelligence Analyst', 'Identity & Access Management Analyst',
+      'Salesforce Analyst', 'ServiceNow Business Analyst', 'SAP Analyst', 'Workday HCM Analyst', 'ERP Systems Analyst',
+      'CRM Analyst', 'HRIS Analyst', 'NetSuite Business Systems Analyst', 'Data Governance Analyst', 'Network Analyst',
+      'Lead Data Quality Analyst', 'People Analytics Analyst', 'Technology Analyst',
+      // The subject outweighs a finance, sales or customer word around it
+      'Business Systems Analyst, Finance Systems', 'Finance Systems Analyst', 'Salesforce Analyst, Sales Operations',
+      'Customer Data Analyst', 'Marketing Data Analyst', 'Data Analyst, Customer Support', 'Fraud Data Analyst',
+      // A bare analyst named by its team
+      'Senior Analyst, Business Systems', 'Analyst, Data & Analytics', 'Business Analyst - Salesforce',
+      'Business Analyst, Data Platform', 'Analyst II, Business Intelligence',
+      // Live boards, December 2026
+      'Inventory Control Systems Analyst', 'User Acceptance Testing Analyst', 'Staff Workday HRIS Technical Analyst',
+      'Security Analyst (Threat Detection)', 'Senior Oracle ERP Functional Analyst, Supply Chain', 'Trading Systems Analyst',
+      'Manufacturing Execution System Analyst', 'Staff Business System Analyst, FP&A', 'Senior Financial Systems Analyst',
+      'Sr. Security Analyst, Third Party Risk Management', 'Lead Incident Responder/SOC Analyst (US, FedRAMP and Commercial)'
+    ]) {
+      assert.equal(isTechRole({ title }), true, title)
+    }
+  })
+
+  test('drops analysts that are not tech, whatever the team around them', () => {
+    for (const title of [
+      'Analyst', 'Senior Analyst II', 'Financial Analyst', 'Senior Financial Analyst - Technology', 'IT Financial Analyst',
+      'Credit Analyst', 'Credit Risk Analyst', 'Investment Analyst', 'Equity Research Analyst', 'Sales Analyst',
+      'Sales Operations Analyst', 'Marketing Analyst', 'Product Marketing Analyst', 'Pricing Analyst', 'Budget Analyst',
+      'Operations Analyst', 'Supply Chain Analyst', 'HR Analyst', 'Compliance Analyst', 'BSA/AML Analyst', 'BSA Analyst',
+      'AML Investigations Analyst', 'KYC Analyst', 'Sanctions Data Analyst', 'Fraud Analyst', 'Risk Analyst',
+      'Claims Analyst', 'Underwriting Analyst', 'Policy Analyst', 'Research Analyst', 'Quantitative Analyst',
+      'Treasury Analyst', 'Tax Analyst', 'Revenue Analyst', 'FP&A Analyst', 'Cyber Risk Analyst', 'IT Audit Analyst',
+      'National Security Analyst', 'Data Center Operations Analyst', 'Technical Support Analyst', 'IT Support Analyst',
+      'Application Support Analyst', 'Help Desk Analyst', 'IT Service Desk Analyst', 'Analyst Relations Manager',
+      // "Business Analyst" says nothing about the subject until a team or a department does
+      'Business Analyst', 'Senior Business Analyst', 'Business Process Analyst', 'Business Analyst - Finance',
+      'Analyst, Financial Planning & Analysis', 'Analyst, FP&A - Technology', 'Analyst, IT Finance',
+      // Live boards, December 2026: a tech-sounding word that is not the subject
+      'Financial Reporting & Technical Accounting Sr Analyst', 'Technology Controls Analyst', 'SOX IT Analyst',
+      'Controls Testing IT Senior Analyst', 'Insider Threat Analyst', 'Gaming Threat Intelligence Analyst',
+      'Industrial Security Analyst (MDSO)', 'Sr. Platform Integrity Analyst (Starlink)',
+      '2027 Early Career Test & Evaluation Operations Analyst', 'Coordinator, Global Security Access Control Analyst',
+      'Lead Analyst - Forecasting, Strategic Finance & Analytics', 'Senior Analyst, Credit Bureau Data Furnishing',
+      'Technical Operations Analyst, User Safety & Risk Operations'
+    ]) {
+      assert.equal(isTechRole({ title }), false, title)
+    }
+  })
+
+  test('judges a bare business analyst by its departments', () => {
+    assert.equal(isTechRole({ title: 'Business Analyst', departments: ['Information Technology'] }), true)
+    assert.equal(isTechRole({ title: 'Senior Business Analyst', departments: ['IT', null] }), true)
+    assert.equal(isTechRole({ title: 'Business Analyst', departments: ['Engineering'] }), true)
+    assert.equal(isTechRole({ title: 'Business Analyst', departments: ['Finance'] }), false)
+    assert.equal(isTechRole({ title: 'Business Analyst', departments: ['Operations', 'Make it happen'] }), false)
+    assert.equal(isTechRole({ title: 'Business Analyst - Finance', departments: ['Technology'] }), false)
+    assert.equal(isTechRole({ title: 'Financial Analyst', departments: ['Engineering'] }), false)
+  })
+
+  test('keeps a systems or data analyst in a sales or finance department, but not a QA analyst in support', () => {
+    assert.equal(isTechRole({ title: 'Business Systems Analyst', departments: ['Finance', 'G&A'] }), true)
+    assert.equal(isTechRole({ title: 'Salesforce Analyst', departments: ['Sales'] }), true)
+    assert.equal(isTechRole({ title: 'Customer Data Analyst', departments: ['Customer Success'] }), true)
+    assert.equal(isTechRole({ title: 'QA Analyst', departments: ['Customer Support'] }), false)
+    assert.equal(isTechRole({ title: 'QA Analyst', departments: ['Engineering'] }), true)
+    assert.equal(isTechRole({ title: 'Software QA Analyst', departments: ['Support'] }), true)
+    // The sales and finance roles themselves stay out
+    assert.equal(isTechRole({ title: 'Sales Analyst', departments: ['Sales'] }), false)
+    assert.equal(isTechRole({ title: 'Financial Analyst', departments: ['Finance'] }), false)
+  })
 })
 
 describe('usdYearlySalary', () => {

@@ -109,7 +109,7 @@ describe('USAJobs source', () => {
   test('asks for IT and computer science jobs, newest first, 500 a page', () => {
     const url = new URL(usaJobsUrl(2))
     assert.equal(url.origin + url.pathname, 'https://data.usajobs.gov/api/search')
-    assert.equal(url.searchParams.get('JobCategoryCode'), '2210;1550')
+    assert.equal(url.searchParams.get('JobCategoryCode'), '2210;1550;1560')
     assert.equal(url.searchParams.get('ResultsPerPage'), '500')
     assert.equal(url.searchParams.get('Page'), '2')
     assert.equal(url.searchParams.get('SortField'), 'opendate')

@@ -42,7 +42,9 @@ function Section ({ title, children }: { title: string, children: ReactNode }) {
   )
 }
 
-function Result ({ result }: { result: FitCheckResult }) {
+// A fit check's result: the verdict, the score and the quoted requirements. Also shown by the
+// sample demo (#230), from a saved result, with its own `hint`.
+export function FitCheckResultView ({ result, hint }: { result: FitCheckResult, hint?: ReactNode }) {
   const toCheck = result.findings.filter((f) => f.candidate === 'unknown')
   const gaps = result.findings.filter((f) => f.candidate === 'gap')
   const helps = result.findings.filter((f) => f.candidate === 'meets')
@@ -109,8 +111,12 @@ function Result ({ result }: { result: FitCheckResult }) {
       )}
 
       <p className={styles.hint}>
-        Checked by AI against the skills, level and workplace in your <Link to='/profile'>profile</Link>.
-        Every requirement is quoted from the description; still, read the posting before you apply.
+        {hint ?? (
+          <>
+            Checked by AI against the skills, level and workplace in your <Link to='/profile'>profile</Link>.
+            Every requirement is quoted from the description; still, read the posting before you apply.
+          </>
+        )}
       </p>
     </div>
   )
@@ -144,6 +150,7 @@ export function FitCheck ({ jobId }: { jobId: string }) {
         <p className={styles.hint}>
           <Link to={loginPath(location)}>Sign in</Link> to compare this posting with your profile: deal-breakers such as
           citizenship, clearance or office days, quoted from the description, and the skills you're missing.
+          {' '}<Link to='/demo'>See a sample check</Link>.
         </p>
       )}
       {user && status === 'idle' && (
@@ -155,7 +162,7 @@ export function FitCheck ({ jobId }: { jobId: string }) {
 
       {/* Always rendered, so screen readers announce the result once it is in */}
       <div aria-live='polite' aria-busy={loading}>
-        {result && <Result result={result} />}
+        {result && <FitCheckResultView result={result} />}
       </div>
 
       {error && <p role='alert' className={styles.error}>{error}</p>}
