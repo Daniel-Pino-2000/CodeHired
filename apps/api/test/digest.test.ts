@@ -11,7 +11,7 @@ import { prepareDigests, sendDigests } from '../src/digest/job.js'
 import { createCallBudget } from '../src/ingest/budget.js'
 import type { DigestJob, DigestResponse, Level, Workplace } from '../src/types.js'
 import type { FitCandidate } from '../src/utils/fit.js'
-import { decide, findingsFor, type Requirement } from '../src/utils/requirements.js'
+import { decide, findingsFor, judge, type Requirement } from '../src/utils/requirements.js'
 
 interface FitCheckVector {
   name: string
@@ -30,6 +30,21 @@ const VECTORS = JSON.parse(
 describe('the requirements check', () => {
   test('has shared cases to check', () => {
     assert.ok(VECTORS.length >= 10)
+  })
+
+  test('a slash is a choice only between named technologies (#242)', () => {
+    const skill = (text: string): Requirement => ({ category: 'required_skill', requirement: text, quote: text, required: true, years: null })
+    const having = (...skills: string[]): FitCandidate => ({ skills, levels: [], workplaces: [] })
+    assert.equal(judge(skill('AWS, Terraform, and modern observability and CI/CD tooling'), having('aws')), 'gap')
+    assert.equal(judge(skill('AWS, Terraform, and modern observability and CI/CD tooling'), having('aws', 'terraform')), 'meets')
+    assert.equal(judge(skill('Python and PL/SQL'), having('python')), 'gap')
+    assert.equal(judge(skill('Python and A/B testing with SQL'), having('python')), 'gap')
+    assert.equal(judge(skill('React/Vue'), having('react')), 'meets')
+    assert.equal(judge(skill('React / Vue'), having('vue')), 'meets')
+    assert.equal(judge(skill('AWS/GCP'), having('python')), 'gap')
+    assert.equal(judge(skill('React and CI/CD'), having('react')), 'meets')
+    assert.equal(judge(skill('React, Terraform, CI/CD'), having('react')), 'gap')
+    assert.equal(judge(skill('Python or Go'), having('python')), 'meets')
   })
 
   for (const { name, candidate, score, workplaceMismatch, requirements, expected } of VECTORS) {

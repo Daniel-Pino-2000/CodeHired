@@ -46,6 +46,11 @@ def tag_technologies(text: str) -> list[str]:
     return [slug for _, slug in sorted(found)]
 
 
+def technology_spans(text: str) -> list[tuple[int, int]]:
+    """Where every mention of a technology starts and ends (every mention, not only the first)."""
+    return [m.span() for _, pattern in _patterns() for m in pattern.finditer(text)]
+
+
 def without_technologies(text: str) -> str:
     """The text with every technology name it mentions taken out: "AWS Lambda" leaves "Lambda",
     "Postgres" leaves nothing."""

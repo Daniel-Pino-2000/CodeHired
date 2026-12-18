@@ -58,7 +58,7 @@ from codehired_agent.providers.base import (
 from codehired_agent.tools.fit import Candidate, Match, either, score
 from codehired_agent.tools.job import MAX_DESCRIPTION_CHARS, format_job, untrusted_text
 from codehired_agent.tools.search import US_STATES
-from codehired_agent.tools.technologies import tag_technologies
+from codehired_agent.tools.technologies import tag_technologies, technology_spans
 
 Verdict = Literal["strong", "possible", "stretch", "not_a_fit"]
 # Worst first: a lower index is a worse fit
@@ -117,7 +117,28 @@ HYBRID_SCHEDULE = re.compile(
     rf"\bhybrid\b|\b{_FEW}(?:\s*(?:-|–|to|or)\s*{_FEW})?\s+days?\b", re.IGNORECASE
 )
 # "Python or Go", "React/Vue": having one of the skills a finding names is enough
-ALTERNATIVES = re.compile(r"\bor\b|/", re.IGNORECASE)
+OR_WORD = re.compile(r"\bor\b", re.IGNORECASE)
+
+
+def has_alternatives(text: str) -> bool:
+    """Whether the text offers a choice: "or", or a slash between two named technologies
+    ("React/Vue"). A slash inside a term is no choice: CI/CD, TCP/IP, PL/SQL, A/B, I/O (#242)."""
+    if OR_WORD.search(text):
+        return True
+    spans = technology_spans(text)
+    ends = {end for _, end in spans}
+    starts = {start for start, _ in spans}
+    for slash in re.finditer(r"/", text):
+        before = slash.start()
+        while before > 0 and text[before - 1] == " ":
+            before -= 1
+        after = slash.end()
+        while after < len(text) and text[after] == " ":
+            after += 1
+        if before in ends and after in starts:
+            return True
+    return False
+
 
 # A US state in free text (#171): a full name in any case ("Texas", "new york"), or a code in
 # capitals after a comma ("Grapevine, TX"), never alone, since "IN", "OR" and "ME" are words. A
@@ -465,7 +486,7 @@ def judge(requirement: Requirement, candidate: Candidate) -> CandidateFit:
             # "Strong communication", "distributed systems": the profile can't tell
             return "meets" if names_other_skill(text, candidate.other_skills) else "unknown"
         have = named & set(candidate.skills)
-        if have == named or (have and ALTERNATIVES.search(text)):
+        if have == named or (have and has_alternatives(text)):
             return "meets"
         return "gap"
     if category == "location":

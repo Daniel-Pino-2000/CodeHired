@@ -302,6 +302,34 @@ def test_skills_compare_the_named_technologies() -> None:
     )
 
 
+def test_a_slash_is_a_choice_only_between_named_technologies() -> None:
+    # #242: "CI/CD" is one term, so AWS alone doesn't meet "AWS, Terraform and CI/CD tooling"
+    aws = make_candidate(skills=["aws"])
+    ci_cd = "AWS, Terraform, and modern observability and CI/CD tooling"
+    assert judge(requirement("required_skill", ci_cd), aws) == "gap"
+    assert judge(
+        requirement("required_skill", ci_cd), make_candidate(skills=["aws", "terraform"])
+    ) == ("meets")
+    # "PL/SQL", "TCP/IP", "A/B", "I/O": no choice either
+    oracle = make_candidate(skills=["python"])
+    assert judge(requirement("required_skill", "Python and PL/SQL"), oracle) == "gap"
+    assert judge(requirement("required_skill", "Python and A/B testing with SQL"), oracle) == "gap"
+    # Two named technologies on either side of the slash: one is enough
+    react = make_candidate(skills=["react"])
+    assert judge(requirement("required_skill", "React/Vue"), react) == "meets"
+    assert judge(requirement("required_skill", "React / Vue"), react) == "meets"
+    assert judge(requirement("required_skill", "AWS/GCP"), aws) == "meets"
+    assert (
+        judge(requirement("required_skill", "AWS/GCP"), make_candidate(skills=["python"])) == "gap"
+    )
+    assert judge(
+        requirement("required_skill", "Python/Django"), make_candidate(skills=["django"])
+    ) == ("meets")
+    # A slash after a technology, before something that isn't one
+    assert judge(requirement("required_skill", "React and CI/CD"), react) == "meets"
+    assert judge(requirement("required_skill", "React, Terraform, CI/CD"), react) == "gap"
+
+
 def test_what_the_profile_cannot_know_is_unknown() -> None:
     candidate = make_candidate()
     for category in ("work_authorization", "clearance", "location", "salary", "other"):
