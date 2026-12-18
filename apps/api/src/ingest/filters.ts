@@ -256,10 +256,95 @@ function titleIsSoftware (title: string, departments: ReadonlyArray<string | nul
 
 const NON_TECH_DEPARTMENT = /\b(sales|marketing|customer|support|recruiting|talent|people|legal|finance|g&a)\b/i
 
+// Analysts (#226). "Analyst" alone is not tech: most analysts on job boards are financial, credit,
+// sales or compliance analysts. An analyst is kept when the words that say what it analyzes are
+// tech: "Business Systems Analyst", "Customer Data Analyst", "SOC Analyst", "Salesforce Analyst".
+const ANALYST = /\banalysts?\b/i
+
+// What a tech analyst works on. "Data center" is a building, "Industrial Security" is a facility
+// clearance, and "Product" counts only right before "(Data) Analyst": "Product Analyst". Too vague
+// alone, so left out: "Technical" ("Technical Accounting"), "Platform" ("Platform Integrity"),
+// "Threat" ("Insider Threat", "Gaming Threat Intelligence").
+const TECH_ANALYST_WORDS = new RegExp(String.raw`\b(` + [
+  'data(?! cent(er|re)s?\\b)', 'analytics', 'business intelligence', 'bi', 'systems?', 'information technology',
+  'technology', 'technical business', 'software', 'applications?', 'qa', 'quality assurance', 'test(ing)?',
+  '(?<!(national|homeland|social|physical|food|industrial|personnel) )security', 'cyber\\s?security', 'cyber', 'soc',
+  'infosec', 'threat (detection|hunting)', 'vulnerability', 'siem', 'incident response', 'identity (and|&) access', 'iam',
+  'network', 'databases?', 'cloud', 'infrastructure', 'integrations?', 'salesforce', 'servicenow', 'sap', 'workday',
+  'erp', 'crm', 'hris', 'netsuite', 'oracle', 'epic', 'sql', 'etl', 'ai', 'machine learning', 'ml', 'devops',
+  'product(?= (data )?analysts?\\b)'
+].join('|') + String.raw`)\b`, 'i')
+
+// The analysts that stay out: financial, credit, sales, compliance, fraud, risk, help desk...
+const NON_TECH_ANALYST_WORDS = String.raw`financial|finance|fp&a|accounting|treasury|tax|revenue|credit|investment|equity|research|pricing|budget|sales|marketing|fraud|risk|claims|underwriting|policy|compliance|audit|sox|controls|support|help ?desk|service desk`
+const NON_TECH_ANALYST_SUBJECT = new RegExp(String.raw`\b(${NON_TECH_ANALYST_WORDS})\b`, 'i')
+// The word right before "Analyst" says what the analyst is: "IT Financial Analyst" is a financial
+// analyst, "Finance Systems Analyst" a systems analyst. Likewise the last word of a team:
+// "Analyst, IT Finance" works in finance.
+const NON_TECH_ANALYST_HEAD = new RegExp(String.raw`\b(${NON_TECH_ANALYST_WORDS})\s*$`, 'i')
+
+// Never tech, whatever else the title says: Bank Secrecy Act and anti-money-laundering compliance
+// ("BSA/AML Analyst"), coordinators, hardware test and evaluation, and the people who brief industry analysts
+const NON_TECH_ANALYST = /\b(aml|anti[- ]money|bank secrecy|kyc|sanctions|coordinator|assistant|test (&|and) evaluation|analyst relations)\b/i
+// "BSA" is the Bank Secrecy Act unless the title spells out Business Systems Analyst
+const BSA = /\bbsa\b/i
+
+// Seniority, levels and "Business", which say nothing about the subject: "Senior Analyst II",
+// "Business Analyst". A bare analyst is judged by the team named after it, or by its departments.
+const ANALYST_FILLER = /\b(senior|sr|junior|jr|lead|principal|staff|associate|entry[- ]level|intern(ship)?|business|[ivx]+|\d+)\b|[.&/-]/gi
+
+// Departments that make a bare analyst a tech analyst: "Business Analyst" in "Information Technology"
+const TECH_DEPARTMENT = /\b(engineering|information technology|technology|data|analytics|business intelligence)\b/i
+
+// Subjects that hold even next to a finance or sales word: "Finance Systems", "Fraud Data", "Sales CRM"
+const SYSTEMS_HEAD = /\b(systems?|data|business intelligence|bi|applications?|integrations?|erp|crm|hris|salesforce|servicenow|sap|workday|netsuite|oracle)$/i
+
+// A qualifier or a team that makes an analyst tech: "Finance Systems", "IT Business", but not
+// "IT Finance", "Controls Testing IT" or "Strategic Finance & Analytics"
+function isTechPhrase (phrase: string) {
+  if (!TECH_ANALYST_WORDS.test(phrase) && !IT_ROLE.test(phrase)) return false
+  const core = phrase.replace(ANALYST_FILLER, ' ').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim()
+  if (NON_TECH_ANALYST_HEAD.test(core)) return false
+  return !NON_TECH_ANALYST_SUBJECT.test(core) || SYSTEMS_HEAD.test(core)
+}
+
+// QA and test analysts in a support department audit calls, not software
+const WEAK_ANALYST_SUBJECT = /^(qa|quality assurance|test(ing)?)$/i
+
+function isTechAnalyst (title: string, departments: ReadonlyArray<string | null | undefined>) {
+  if (!ANALYST.test(title) || NON_TECH_ANALYST.test(title)) return false
+  if (BSA.test(title) && !/\bbusiness systems analyst/i.test(title)) return false
+
+  // The part of the title that names the analyst, and the teams after it
+  const parts = title.split(TEAM_OR_PROGRAM).map((part) => part.trim())
+  const index = parts.findIndex((part) => ANALYST.test(part))
+  const qualifier = parts[index].split(ANALYST)[0].trim()
+  const teams = parts.slice(index + 1).filter(Boolean)
+  const departmentNames = departments.filter((department): department is string => !!department)
+
+  // "Customer Data Analyst", "Salesforce Analyst", "Product Analyst", but not "Marketing Analyst"
+  const subject = qualifier.replace(ANALYST_FILLER, ' ').replace(/\s+/g, ' ').trim()
+  if (subject) {
+    if (!isTechPhrase(/\bproduct$/i.test(qualifier) ? `${qualifier} analyst` : qualifier)) return false
+    // "Salesforce Analyst" in Sales Operations is a systems analyst; a QA analyst in Support is not
+    return !WEAK_ANALYST_SUBJECT.test(subject) || !departmentNames.some((department) => NON_TECH_DEPARTMENT.test(department))
+  }
+
+  // "Senior Analyst, Business Systems", "Business Analyst - Salesforce", "Business Analyst" in IT,
+  // but not "Business Analyst - Finance" or "Analyst, FP&A - Technology"
+  if (teams.some((team) => NON_TECH_ANALYST_SUBJECT.test(team) && !isTechPhrase(team))) return false
+  return teams.some(isTechPhrase) || departmentNames.some((department) => TECH_DEPARTMENT.test(department) || IT_ROLE.test(department))
+}
+
 // A software or data role, judged from the title and, when given, the departments
 export function isTechRole ({ title, departments = [] }: { title: string, departments?: ReadonlyArray<string | null | undefined> }) {
   // "Software Engineer, Ads Solutions" is a software engineer, wherever the team sits
   if (/\bsoftware (engineer|developer)/i.test(title) && !/\bsales\b/i.test(title)) return true
+  if (isEngineeringRole(title, departments)) return true
+  return isTechAnalyst(title, departments)
+}
+
+function isEngineeringRole (title: string, departments: ReadonlyArray<string | null | undefined>) {
   if (!TECH_TITLE.test(title) || NON_TECH_TITLE.test(title) || !titleIsSoftware(title, departments)) return false
   // "Engineer" in Sales is a sales engineer, whatever the title says; "Software Engineer" is not
   const inNonTechDepartment = departments.some((department) => department && NON_TECH_DEPARTMENT.test(department))
