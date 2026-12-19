@@ -47,6 +47,8 @@ from codehired_agent.evals.runner import (
     append_line,
     build_provider,
     public_endpoint,
+    read_jsonl,
+    resume_mismatch,
 )
 from codehired_agent.models import Job, Level, ResumeFact, ReviewedResume
 from codehired_agent.prompts import STRENGTHEN_PROMPT_VERSION, TAILOR_PROMPT_VERSION
@@ -64,6 +66,8 @@ from codehired_agent.tools.technologies import tag_technologies
 
 DEFAULT_CASES = AGENT_ROOT / "evals" / "strengthening.json"
 DEFAULT_OUT = AGENT_ROOT / "build" / "strengthen-eval"
+# A case's error when the model couldn't be reached: `--resume` runs it again
+PROVIDER_ERROR = "provider error: "
 
 
 class _CaseModel(BaseModel):
@@ -463,14 +467,32 @@ async def evaluate(args: argparse.Namespace, settings: Settings, provider: ChatP
         token_budget=settings.agent_tailor_token_budget,
         structured=args.structured,
     )
-    stem = output_stem(args.out, provider.model, datetime.now().date().isoformat(), args.structured)
-    jsonl = stem.parent / (stem.name + ".jsonl")
-    append_line(jsonl, header.model_dump_json())
-
     runs: dict[str, CaseRun] = {}
+    if args.resume:
+        jsonl: Path = args.resume
+        first, rest = read_jsonl(jsonl)
+        stored = RunHeader.model_validate_json(first)
+        mismatch = resume_mismatch(
+            stored,
+            header,
+            ("model", "prompt_version", "verifier_prompt_version", "cases_digest", "structured"),
+        )
+        if mismatch:
+            raise SystemExit(f"Can't resume {jsonl}: the {mismatch} changed since it started")
+        header = stored
+        runs = {r.key: r for r in (CaseRun.model_validate_json(line) for line in rest)}
+        # An outage or a limit says nothing about the mode: run those again
+        runs = {k: r for k, r in runs.items() if not (r.error or "").startswith(PROVIDER_ERROR)}
+    else:
+        today = datetime.now().date().isoformat()
+        stem = output_stem(args.out, provider.model, today, args.structured)
+        jsonl = stem.parent / (stem.name + ".jsonl")
+        append_line(jsonl, header.model_dump_json())
+
+    todo = [c for c in cases if c.key not in runs]
     stopped = False
-    for number, case in enumerate(cases, 1):
-        print(f"\r[{number}/{len(cases)}] {case.key}   ", end="", file=sys.stderr, flush=True)
+    for number, case in enumerate(todo, 1):
+        print(f"\r[{number}/{len(todo)}] {case.key}   ", end="", file=sys.stderr, flush=True)
         try:
             run = await run_case(provider, case, settings, args.structured)
         except Exception as exc:  # ProviderError: a limit or an outage says nothing about the mode
@@ -478,18 +500,21 @@ async def evaluate(args: argparse.Namespace, settings: Settings, provider: ChatP
                 print(f"\nStopped at {case.key}: {exc}", file=sys.stderr)
                 stopped = True
                 break
-            run = CaseRun(key=case.key, error=f"provider error: {exc}")
+            run = CaseRun(key=case.key, error=f"{PROVIDER_ERROR}{exc}")
         runs[case.key] = run
         append_line(jsonl, run.model_dump_json())
     print("\r" + " " * 50 + "\r", end="", file=sys.stderr, flush=True)
 
     done = [c for c in cases if c.key in runs]
     grades = [grade(c, runs[c.key]) for c in done]
-    report = stem.parent / (stem.name + ".md")
+    report = jsonl.with_suffix(".md")
     report.write_bytes(render_report(header, done, runs, grades).encode("utf-8"))
     print(render_summary(header, metrics(grades, runs)))
     print(f"\nReport: {report}\nResults: {jsonl}")
-    return EXIT_STOPPED if stopped else 0
+    if stopped:
+        print(f"Once the limit resets: uv run strengthen-eval --resume {jsonl}")
+        return EXIT_STOPPED
+    return 0
 
 
 def regrade(args: argparse.Namespace) -> int:
@@ -533,6 +558,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="Read each resume into a structured resume first, and strengthen from that",
     )
+    parser.add_argument("--resume", type=Path, help="A run's .jsonl file to finish")
     parser.add_argument(
         "--regrade", type=Path, help="Grade a run's .jsonl file again, with no model calls"
     )
