@@ -187,6 +187,9 @@ async def test_does_nothing_without_a_model_or_a_hosted_database(
     assert f"set {missing}" in capsys.readouterr().out
 
 
+# While paused, only the call rows' pruning runs: tests/test_monitoring.py
+
+
 async def test_the_api_down_counts_as_failed(api: respx.MockRouter) -> None:
     db = await make_db((["job-1"], "pending", TODAY))
     api.get("/jobs/job-1").mock(side_effect=httpx.ConnectError("down"))

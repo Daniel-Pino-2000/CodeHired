@@ -1,0 +1,10 @@
+{
+  "comment": "The sample demo's inputs (#230, `uv run sample-demo`). `case`: a fictional resume from tailoring.json. `jobId`: a real CodeHired posting (Klaviyo, Software Engineer II - Flows Experience, read 2026-12-18). `profile`: what the fictional candidate's profile asks for. `answers`: sample answers, written for the fictional candidate, to some gap questions; the others are skipped.",
+  "case": "backend-kafka-gap",
+  "jobId": "05aa11c0-b3ef-4436-8473-8655dffcc559",
+  "profile": { "levels": ["mid"], "workplaces": ["remote", "hybrid"] },
+  "answers": [
+    { "topic": "redis", "answer": "At Brightline Logistics our Celery workers used Redis as their broker, and I added Redis caching to the shipment tracking API." },
+    { "topic": "react", "answer": "I built the internal admin pages for the shipment tracking API in React, a small app used by our support team." }
+  ]
+}

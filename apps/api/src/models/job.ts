@@ -240,6 +240,18 @@ export class JobModel {
     }
   }
 
+  // The ids of the best keyword matches for the filters' text, best first, at most `limit`: the
+  // keyword half of search by meaning (#233), in the same order as `getAll` with `relevance`
+  static async searchIds ({ sort: _sort, limit: _limit, offset: _offset, ...filters }: JobFilters, limit: number, now: Date = new Date()): Promise<string[]> {
+    const { where, args, match } = jobFilterClauses(filters, now)
+    if (match === null) return []
+    const { rows } = await db.execute({
+      sql: `SELECT jobs.id FROM ${jobsFrom(match)} WHERE ${where.join(' AND ')} ORDER BY ${orderBy('relevance', true)} LIMIT @limit`,
+      args: { ...args, limit }
+    })
+    return rows.map((row) => String(row.id))
+  }
+
   // Closed jobs and copies can still be opened from an old link; seed jobs only where they are listed
   static async getById (id: string): Promise<JobDetail | undefined> {
     const seed = CONFIG.IS_LOCAL_DATABASE ? '' : "AND source <> 'seed'"
@@ -393,6 +405,19 @@ export class JobModel {
       sql: 'UPDATE jobs SET last_seen_at = ?, fingerprint = ?, closed_at = NULL WHERE source = ? AND source_id = ?',
       args: [seenAt, fingerprint, source, sourceId]
     }
+  }
+
+  // The open jobs of boards that could not be read this run (rate limited, down): their last
+  // sighting moves to this run, so one failed read is not counted as a missed run. `prefixes` are
+  // `source_id` prefixes ending in ":".
+  static async markUnread (source: string, prefixes: readonly string[], seenAt: string) {
+    if (prefixes.length === 0) return
+    await db.batch(prefixes.map((prefix) => ({
+      // The range from "token:" up to "token;" (the next character), so the unique index on
+      // (source, source_id) is used instead of reading every job of the source
+      sql: 'UPDATE jobs SET last_seen_at = ? WHERE source = ? AND closed_at IS NULL AND source_id >= ? AND source_id < ?',
+      args: [seenAt, source, prefix, prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)]
+    })), 'write')
   }
 
   // Closes the open jobs of a source that its last `runs` successful runs (`runId` counts as one)

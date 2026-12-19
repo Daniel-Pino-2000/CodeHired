@@ -8,8 +8,8 @@
 // rule in both places and add a case there, or CI fails.
 import { z } from 'zod'
 import { US_STATES } from '../ingest/filters.js'
-import { tagTechnologies } from '../ingest/technologies.js'
-import type { FitVerdict, Level, Workplace } from '../types.js'
+import { tagTechnologies, technologySpans } from '../ingest/technologies.js'
+import type { FitVerdict, Level } from '../types.js'
 import type { FitCandidate } from './fit.js'
 
 export const VERDICT_LABELS: Record<FitVerdict, string> = {
@@ -27,10 +27,36 @@ export const DEAL_BREAKERS: ReadonlySet<string> = new Set(['work_authorization',
 
 // The most years of experience each level usually means; staff and lead have no ceiling
 const LEVEL_MAX_YEARS: Record<Level, number | null> = { intern: 2, junior: 2, mid: 5, senior: 8, staff: null, lead: null }
-// Workplaces where office days are no obstacle
-const OFFICE_OK: ReadonlySet<Workplace> = new Set(['hybrid', 'onsite'])
+// Office days (#241): an onsite candidate takes any schedule, a hybrid one only a part-week one.
+// Full time in the office: five days, every day, Monday to Friday, "fully on-site", "100% in office"
+const AT_OFFICE = String.raw`(?:on-?\s?site|in[- ](?:the\s+)?office|in[- ]person|at\s+(?:the|our)\s+office)`
+const FULL_TIME_OFFICE = new RegExp(
+  String.raw`\b(?:5|five)\s+days\b|\bevery\s*day\b|\bdaily\b|\bmonday\s*(?:through|to|-|–)\s*friday\b` +
+    String.raw`|\b(?:fully|full[- ]time|100\s?%)\s+${AT_OFFICE}|${AT_OFFICE}\s+(?:full[- ]time|100\s?%)`,
+  'i'
+)
+// A part-week schedule: "hybrid", "three days a week", "2-3 days", "4 days in the office"
+const FEW = '(?:[1-4]|one|two|three|four)'
+const HYBRID_SCHEDULE = new RegExp(String.raw`\bhybrid\b|\b${FEW}(?:\s*(?:-|–|to|or)\s*${FEW})?\s+days?\b`, 'i')
 // "Python or Go", "React/Vue": having one of the skills a finding names is enough
-const ALTERNATIVES = /\bor\b|\//i
+const OR_WORD = /\bor\b/i
+
+// Whether the text offers a choice: "or", or a slash between two named technologies ("React/Vue").
+// A slash inside a term is no choice: CI/CD, TCP/IP, PL/SQL, A/B, I/O (#242)
+function hasAlternatives (text: string): boolean {
+  if (OR_WORD.test(text)) return true
+  const spans = technologySpans(text)
+  const ends = new Set(spans.map(([, end]) => end))
+  const starts = new Set(spans.map(([start]) => start))
+  for (const slash of text.matchAll(/\//g)) {
+    let before = slash.index
+    while (before > 0 && text[before - 1] === ' ') before--
+    let after = slash.index + 1
+    while (after < text.length && text[after] === ' ') after++
+    if (ends.has(before) && starts.has(after)) return true
+  }
+  return false
+}
 
 // A US state in free text (#171): a full name in any case ("Texas", "new york"), or a code in
 // capitals after a comma ("Grapevine, TX"), never alone, since "IN", "OR" and "ME" are words. A
@@ -85,10 +111,7 @@ export interface Finding extends Requirement {
 // and location: 'unknown' wherever those can't tell
 export function judge (requirement: Requirement, candidate: FitCandidate): CandidateFit {
   const { category } = requirement
-  if (category === 'office_days') {
-    if (candidate.workplaces.length === 0) return 'unknown'
-    return candidate.workplaces.some((workplace) => OFFICE_OK.has(workplace)) ? 'meets' : 'gap'
-  }
+  if (category === 'office_days') return judgeOfficeDays(requirement, candidate)
   if (category === 'experience') {
     // A degree, or nothing to compare with
     if (requirement.years != null && candidate.yearsOfExperience != null) {
@@ -106,12 +129,23 @@ export function judge (requirement: Requirement, candidate: FitCandidate): Candi
     // "Strong communication", "distributed systems": the profile can't tell
     if (named.size === 0) return namesOtherSkill(text, candidate.otherSkills ?? []) ? 'meets' : 'unknown'
     const have = [...named].filter((slug) => candidate.skills.includes(slug))
-    if (have.length === named.size || (have.length > 0 && ALTERNATIVES.test(text))) return 'meets'
+    if (have.length === named.size || (have.length > 0 && hasAlternatives(text))) return 'meets'
     return 'gap'
   }
   if (category === 'location') return judgeLocation(requirement, candidate)
   // Citizenship, clearance, salary, anything else: the profile can't know
   return 'unknown'
+}
+
+// Onsite takes any schedule; hybrid meets a part-week one, not full time in the office, and can't
+// tell when the requirement gives no schedule ("on-site in Boston"); remote only is a gap
+function judgeOfficeDays (requirement: Requirement, candidate: FitCandidate): CandidateFit {
+  if (candidate.workplaces.length === 0) return 'unknown'
+  if (candidate.workplaces.includes('onsite')) return 'meets'
+  if (!candidate.workplaces.includes('hybrid')) return 'gap'
+  const text = `${requirement.requirement} ${requirement.quote}`
+  if (FULL_TIME_OFFICE.test(text)) return 'gap'
+  return HYBRID_SCHEDULE.test(text) ? 'meets' : 'unknown'
 }
 
 // Whether `text` names one of the user's other skills, as a whole word in any case: "Figma" in "3+

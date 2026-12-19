@@ -1,5 +1,6 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Suspense, use } from 'react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ReviewedResume, User } from '@codehired/shared/api'
@@ -13,6 +14,9 @@ vi.mock('../utils/documents.ts', () => ({
   buildDocument: vi.fn(async () => new Blob(['file'])),
   saveFile: vi.fn()
 }))
+
+// A promise that never settles: a component that `use`s it stays suspended
+const NEVER = new Promise<never>(() => {})
 
 const USER: User = { id: 1, name: 'Ada', email: 'ada@example.com', role: 'candidate', createdAt: '2026-12-01T00:00:00.000Z', emailVerified: true, verifyBy: null, verificationRequired: false }
 
@@ -276,17 +280,17 @@ describe('TailorApplication', () => {
     expect(buildDocument).toHaveBeenCalledWith('docx', {
       title: 'Resume',
       paragraphs: [
-        'Ada Lovelace',
+        { text: 'Ada Lovelace', kind: 'name' },
         'ada@example.com',
         '',
-        'Experience',
-        'Backend Engineer | Initech | 2020 – 2024',
+        { text: 'Experience', kind: 'section' },
+        { text: 'Backend Engineer | Initech | 2020 – 2024', kind: 'entry' },
         '• Built Python REST APIs on AWS',
         '• Ran the deploys',
         '• Ran Kafka consumers at Initech',
         '• Mentored two interns',
         '',
-        'Skills',
+        { text: 'Skills', kind: 'section' },
         'Python, Kafka, AWS'
       ]
     })
@@ -350,8 +354,39 @@ describe('TailorApplication', () => {
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('heading', { name: 'Tailor my application' })).toHaveFocus()
     expect(scrollIntoView).toHaveBeenCalledTimes(1)
-    // The entry forgets the request (a reload doesn't start it again) and keeps where it came from
-    expect(state).toEqual({ from: '/applications' })
+    // The entry forgets the request (a reload doesn't start it again) and keeps where it came from.
+    // The router replaces the history entry at once but shows the new location in a transition
+    // (#210), so the page catches up a moment later.
+    await waitFor(() => expect(state).toEqual({ from: '/applications' }))
+  })
+
+  test("opened from a tracked application, a failed start isn't tried again while the router catches up", async () => {
+    // Fails after a moment, as a real request does, so the page shows it asking first
+    const fetch = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      return json({ detail: 'Upload your resume on your profile first.' }, 422)
+    })
+    vi.stubGlobal('fetch', fetch)
+    Element.prototype.scrollIntoView = vi.fn()
+    // Holds the router's transition to the cleared entry, as a busy page can (#210): the page keeps
+    // showing the entry that asks to start
+    function Hold () {
+      if ((useLocation().state as { tailor?: boolean } | null)?.tailor !== true) use(NEVER)
+      return null
+    }
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/jobs/job-1', state: { from: '/applications', tailor: true } }]}>
+        <Suspense fallback={null}>
+          <TailorApplication jobId='job-1' />
+          <Hold />
+        </Suspense>
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Upload your resume on your profile first.')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
   test('opened without the request, waits for the button', () => {

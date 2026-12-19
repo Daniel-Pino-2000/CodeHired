@@ -1,0 +1,78 @@
+import type { ModelCallStats } from '@codehired/shared/api'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { rangeDays } from '../utils/days.ts'
+import AdminAiPage from './AdminAi.tsx'
+
+const STATS: ModelCallStats = {
+  since: '2026-11-19',
+  days: 30,
+  totalCalls: 12,
+  perDay: [
+    { day: '2026-12-17', feature: 'chat', calls: 8, outcomes: { ok: 6, 'rate-limited': 1, 'daily-limit': 0, error: 1, paused: 0 }, inputTokens: 9000, outputTokens: 600 },
+    { day: '2026-12-18', feature: 'tailor', calls: 4, outcomes: { ok: 4, 'rate-limited': 0, 'daily-limit': 0, error: 0, paused: 0 }, inputTokens: 6000, outputTokens: 900 }
+  ],
+  features: [
+    { feature: 'tailor', calls: 4, errorShare: 0, rateLimitShare: 0, p50Ms: 4200, p95Ms: 9100 },
+    { feature: 'chat', calls: 8, errorShare: 0.125, rateLimitShare: 0.125, p50Ms: 1500, p95Ms: 6000 }
+  ],
+  tokensPerDay: [{ day: '2026-12-17', tokens: 9600, calls: 8 }, { day: '2026-12-18', tokens: 6900, calls: 4 }],
+  removals: [{ day: '2026-12-18', feature: 'tailor', promptVersion: '5', documents: 2, claimsRemoved: 1, verifierRemoved: 3 }],
+  modelTokensPerDay: 200_000
+}
+
+function stubApi (status = 200) {
+  const fetch = vi.fn(async (url: string) => {
+    if (url.startsWith('/api/admin/ai') && status === 200) return Response.json(STATS)
+    return Response.json({ error: 'Route GET /ai not found' }, { status: 404 })
+  })
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+const renderPage = () => render(<MemoryRouter initialEntries={['/admin/ai']}><AdminAiPage /></MemoryRouter>)
+
+describe('AdminAiPage', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  test('shows the calls, shares, latencies, token chart and removals', async () => {
+    stubApi()
+    renderPage()
+
+    // The heading shows before the data: wait for the chart the data draws
+    expect(await screen.findByRole('img', { name: /Tokens per day over 30 days, against a limit of 200,000/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Model calls' })).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Loading the calls' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Chat' })).toBeInTheDocument()
+    const chat = screen.getByRole('row', { name: /^Chat/ })
+    expect(within(chat).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['8', '12.5%', '12.5%', '1.5 s', '6.0 s'])
+    const removal = screen.getByRole('row', { name: /2026-12-18/ })
+    expect(within(removal).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['Tailoring', 'v5', '2', '0.5', '1.5'])
+    // 1 error and 1 rate limit of 12 calls
+    expect(screen.getAllByText('8.3%')).toHaveLength(2)
+  })
+
+  test('asks the API for another range', async () => {
+    const fetch = stubApi()
+    renderPage()
+    await screen.findByRole('img', { name: /Tokens per day over 30 days/ })
+
+    await userEvent.click(screen.getByRole('button', { name: '7 days' }))
+
+    expect(fetch).toHaveBeenCalledWith('/api/admin/ai?days=7', expect.objectContaining({ credentials: 'include' }))
+  })
+
+  test('is Not found for anyone the API turns away', async () => {
+    stubApi(404)
+    renderPage()
+
+    expect(await screen.findByRole('heading', { name: 'Nothing to see here' })).toBeInTheDocument()
+    expect(screen.queryByText('Model calls')).not.toBeInTheDocument()
+  })
+
+  test('lists every day of the range', () => {
+    expect(rangeDays('2026-12-30', 3)).toEqual(['2026-12-30', '2026-12-31', '2027-01-01'])
+  })
+})

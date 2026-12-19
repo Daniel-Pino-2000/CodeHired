@@ -12,6 +12,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
+    "resolveJsonModule": true,
     "types": ["node"]
   },
   "include": ["./**/*.ts", "../playwright.config.ts"]

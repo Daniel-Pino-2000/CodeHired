@@ -64,6 +64,12 @@ class Settings(BaseSettings):
     agent_digest_max_reads: int = 10
     # POST /agent/chat answers 401 without a signed-in session (the hosted demo)
     agent_require_sign_in: bool = False
+    # The pause switch (pause.py, #220): `paused` refuses every request that would call the model,
+    # except for the user ids in the allowlist (comma-separated); anything else means on. The
+    # optional "back by" text ("December 20") is added to the notice.
+    ai_features: str = ""
+    ai_features_allowlist: str = ""
+    ai_features_back_by: str = ""
 
 
 def get_settings() -> Settings:

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -42,7 +42,9 @@ describe('DeleteAccount', () => {
 
     expect(await screen.findByText('Home page')).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledWith('/api/me', expect.objectContaining({ method: 'DELETE', body: JSON.stringify({ password: 'correct horse battery' }) }))
-    expect(useAuthStore.getState().user).toBeNull()
+    // The user is cleared when the page unmounts, which can land just after "Home page" shows
+    await waitFor(() => expect(useAuthStore.getState().user).toBeNull())
+    expect(screen.queryByText('Login page')).not.toBeInTheDocument()
   })
 
   test('says so for a wrong password and keeps the user signed in', async () => {

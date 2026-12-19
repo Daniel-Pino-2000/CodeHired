@@ -10,6 +10,11 @@ export type EmploymentType = 'full-time' | 'part-time' | 'contract' | 'internshi
 export type PostedWithin = '24h' | '3d' | '7d' | '30d'
 // GET /jobs `sort`. `relevance` ranks text search results; without `text` it is `newest`
 export type JobSort = 'newest' | 'salary_desc' | 'relevance'
+// GET /jobs `mode` (#233): words that must appear (keyword, FTS5), or meaning (semantic: the
+// jobs whose embeddings are nearest the text's)
+export type SearchMode = 'keyword' | 'semantic'
+// GET /me/matches `ranking` (#233): by similarity to the resume alone, or that combined with the fit score
+export type ResumeRanking = 'combined' | 'embedding'
 export type UserRole = 'candidate' | 'employer'
 // Where an application stands, from "thinking about it" to how it ended
 export type ApplicationStatus = 'saved' | 'applied' | 'interviewing' | 'offer' | 'rejected' | 'withdrawn'
@@ -205,6 +210,27 @@ export interface RecommendedJob extends Job {
 // `needsSkills` is true (and the list empty) while the profile has no skills to rank by.
 export interface RecommendationsResponse extends Paginated<RecommendedJob> {
   needsSkills: boolean
+}
+
+// GET /me/matches (#233): listed jobs ranked by how close their text is to the uploaded resume's
+// (sentence embeddings), alone or combined with the fit score. `similarity` is the cosine
+// similarity of the two vectors, -1 to 1.
+export interface MatchedJob extends RecommendedJob {
+  similarity: number
+}
+
+// `resume`: 'missing' while there is no uploaded resume with text (the list is empty),
+// 'unavailable' when the embedding model isn't running on this server
+export interface MatchesResponse extends Paginated<MatchedJob> {
+  resume: 'ready' | 'missing' | 'unavailable'
+  ranking: ResumeRanking
+}
+
+// GET /jobs?mode=semantic: each job also has its similarity to the query
+// Search by meaning (#233). `similarity` is the cosine to the text, or null for a keyword match
+// that has no vector yet (ingested since the last `pnpm embed`)
+export interface SemanticSearchResponse extends Paginated<Job & { similarity: number | null }> {
+  mode: 'semantic'
 }
 
 // The fit check's verdict (#132): the fit score's band, capped by quoted requirements the profile fails
@@ -432,8 +458,61 @@ export interface ApiErrorBody {
   error: string
   details?: Record<string, string[]>
   // For errors the web app answers differently: `email_unverified` (verify first), and
-  // `token_expired` or `token_invalid` from POST /auth/verify-email
+  // `token_expired` or `token_invalid` from POST /auth/verify-email; `ai_paused` from the agent
+  // while the AI features are paused (#220)
   code?: ApiErrorCode
 }
 
-export type ApiErrorCode = 'email_unverified' | 'token_expired' | 'token_invalid'
+export type ApiErrorCode = 'email_unverified' | 'token_expired' | 'token_invalid' | 'ai_paused'
+
+// GET /admin/ai (#232): the agent's model calls over the last `days` UTC days, from the
+// anonymous call rows. Admins only (ADMIN_USER_IDS); 404 for anyone else.
+export type ModelCallOutcome = 'ok' | 'rate-limited' | 'daily-limit' | 'error' | 'paused'
+
+export interface ModelCallFeatureDay {
+  day: string
+  feature: string
+  calls: number
+  outcomes: Record<ModelCallOutcome, number>
+  inputTokens: number
+  outputTokens: number
+}
+
+export interface ModelCallFeature {
+  feature: string
+  calls: number
+  // Shares of all the feature's calls, 0 to 1; rate limits count per-minute and daily ones
+  errorShare: number
+  rateLimitShare: number
+  // Of the calls that answered, in milliseconds (429 waits included); null without any
+  p50Ms: number | null
+  p95Ms: number | null
+}
+
+export interface ModelCallTokenDay {
+  day: string
+  tokens: number
+  calls: number
+}
+
+// Tailoring and strengthening: lines the checks removed, summed over the day's documents
+export interface ModelCallRemovalDay {
+  day: string
+  feature: string
+  promptVersion: string
+  documents: number
+  claimsRemoved: number
+  verifierRemoved: number
+}
+
+export interface ModelCallStats {
+  since: string
+  days: number
+  totalCalls: number
+  perDay: ModelCallFeatureDay[]
+  features: ModelCallFeature[]
+  tokensPerDay: ModelCallTokenDay[]
+  removals: ModelCallRemovalDay[]
+  // The model provider's tokens a day, for scale
+  modelTokensPerDay: number
+}

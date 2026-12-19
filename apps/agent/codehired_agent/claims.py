@@ -494,6 +494,50 @@ def leans_on_previous(sentence: str) -> bool:
     return _LEANS.search(sentence) is not None
 
 
+# --- A sentence that only names the job applied for (#205) ------------------------------------
+
+# Every word such a sentence may hold besides the job's own names: "I am applying for the X role
+# at Y", "I am excited to apply for...", "I would like to express my interest in...". None states
+# anything about the candidate. Any other word ("where", "experience", "fit") is left to the
+# verifier, and so is a sentence that names the job without applying ("I am the X at Y")
+_APPLYING_WORDS = frozenset(
+    """
+    i i'm am writing would like love to apply applying application submit express my interest
+    interested in for the a an this your role position opening job vacancy at with of on and
+    excited eager pleased happy glad delighted thrilled keen
+    """.split()  # noqa: SIM905
+)
+_APPLYING = re.compile(r"\b(?:apply|applying|application|interest|interested)\b", re.I)
+
+
+def names_only_the_job(sentence: str, job: Sequence[str], extra: Sequence[str] = ()) -> bool:
+    """True when `sentence` only says the candidate applies for the job: it names the job's title
+    or company (`job`), and every other word is one that applies for it ("I am applying for the
+    Backend Engineer role at Parcelpoint."). `extra`: more of the job's names, such as its
+    location. Such a sentence claims nothing a source could support, so no check needs to read
+    it. One that adds a word of its own ("..., where my 10 years of Kafka...") does not count."""
+    text = " ".join(sentence.split())
+    if not _APPLYING.search(text):
+        return False
+    named = False
+    for name in sorted({n.strip() for n in [*job, *extra] if len(n.strip()) > 3}, key=len)[::-1]:
+        text, count = re.subn(re.escape(name), " ", text, flags=re.I)
+        named = named or (count > 0 and name in {n.strip() for n in job})
+    # A shorter title, right before "role": "the Backend Engineer role" for "Backend Engineer,
+    # Payments". Anywhere else its words are the candidate's ("I am a Senior Engineer applying")
+    job_words = {w for n in job for w in re.findall(r"[\w+#.]+", n) if len(w) > 1}
+    if job_words:
+        word = "|".join(re.escape(w) for w in sorted(job_words, key=len, reverse=True))
+        short = rf"\b(?:{word})(?:\s+(?:{word}))*\s+(?=(?:role|position|opening|job|vacancy)\b)"
+        text, count = re.subn(short, " ", text, flags=re.I)
+        named = named or count > 0
+    if not named or re.search(r"\d", text):
+        return False
+    # Punctuation and quotes around a name say nothing; a symbol inside a word stays part of it
+    words = re.findall(r"[\w'+#&/@-]+", text.replace("’", "'"))
+    return all(word.casefold() in _APPLYING_WORDS for word in words)
+
+
 def problems_of_kind(problem: Problem, text: str) -> bool:
     """True when `text` does not state `problem`'s fact."""
     if problem.kind == "number":

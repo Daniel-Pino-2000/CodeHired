@@ -5,6 +5,7 @@
 // products, but not resold as a standalone data feed or API; we answer for following the terms of
 // the site each job comes from. The free plan is a hard 200 requests a month, so every call goes
 // through a budget kept in `api_usage`. See docs/data-sources.md.
+import { createHash } from 'node:crypto'
 import { createCallBudget, type BudgetLimits, type CallBudget } from '../budget.js'
 import { SOURCE_PRIORITY } from '../dedupe.js'
 import { formatUsLocation, isTechRole, isUsCountry, parseUsLocation, type UsPlace } from '../filters.js'
@@ -67,7 +68,7 @@ export const JSEARCH_RESULTS_PER_PAGE = 10
 export const JSEARCH_QUERIES_PER_RUN = 6
 export const JSEARCH_MIN_HOURS_BETWEEN_RUNS = 20
 
-// Rotated day by day, so every role is searched every couple of days
+// Rotated day by day, so every role is searched at least every other day
 export const JSEARCH_QUERIES = [
   'software engineer',
   'frontend developer',
@@ -76,7 +77,9 @@ export const JSEARCH_QUERIES = [
   'devops engineer',
   'full stack developer',
   'machine learning engineer',
-  'mobile developer'
+  'mobile developer',
+  // Data, BI and product analysts (#226); the title filter drops the others
+  'data analyst'
 ] as const
 
 const DAY_MS = 86_400_000
@@ -146,6 +149,21 @@ function isoDate (text: string | null | undefined, seconds: number | null | unde
   return date && !Number.isNaN(date.getTime()) ? date.toISOString() : null
 }
 
+// The posting's own id, which stays the same from one search to the next. Since December 2026
+// `job_id` is base64 of "<id>:<search token>:<checksum>", about 500 characters, where the token
+// changes with every search (#236). The id is the 24-character one `job_id` used to be, so jobs
+// stored before keep their rows. Anything else is kept as it is, or hashed when it is too long.
+export const JSEARCH_ID_MAX_LENGTH = 200
+const LEGACY_ID = /^[A-Za-z0-9_-]{22}==$/
+
+export function jsearchJobId (jobId: string) {
+  const id = jobId.trim()
+  if (LEGACY_ID.test(id)) return id
+  const [first] = Buffer.from(id, 'base64').toString('utf8').split(':')
+  if (LEGACY_ID.test(first)) return first
+  return id.length <= JSEARCH_ID_MAX_LENGTH ? id : `sha256:${createHash('sha256').update(id).digest('hex')}`
+}
+
 export function normalizeJSearchJob (job: JSearchJob): NormalizedJobInput {
   const title = plain(job.job_title)
   const place = jsearchPlace(job)
@@ -156,7 +174,7 @@ export function normalizeJSearchJob (job: JSearchJob): NormalizedJobInput {
     : usdYearlySalary(null, null)
 
   return {
-    sourceId: job.job_id,
+    sourceId: jsearchJobId(job.job_id),
     sourceUrl: job.job_apply_link,
     // Shown as "via LinkedIn": the listing's own site, not JSearch
     publisher: plain(job.job_publisher) || null,
@@ -234,8 +252,10 @@ export function createJSearchSource ({
         for (const job of jobs as JSearchJob[]) {
           total++
           // The same posting often answers several queries
-          if (!job?.job_id || seen.has(job.job_id) || !keepJSearchJob(job)) continue
-          seen.add(job.job_id)
+          if (!job?.job_id) continue
+          const id = jsearchJobId(job.job_id)
+          if (seen.has(id) || !keepJSearchJob(job)) continue
+          seen.add(id)
           kept++
           yield job
         }

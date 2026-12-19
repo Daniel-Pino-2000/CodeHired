@@ -175,6 +175,8 @@ describe('runAlertDigest', () => {
     await addJob('new-react', { title: 'New React <job>', firstSeen: new Date(now.getTime() - HOUR) })
     await addJob('new-vue', { title: 'New Vue job', firstSeen: new Date(now.getTime() - HOUR), technologies: ['vue'] })
     const search = await addSearch({ technology: 'react' }, yesterday)
+    // The random token can spell a job's words ("Vue", "React"); pin one that does, so the checks below must not read the link as job text (#208)
+    await db.execute({ sql: 'UPDATE saved_searches SET unsubscribe_token = ? WHERE id = ?', args: ['VueOld-React-Vue', search.id] })
 
     const { mailer, sent } = fakeMailer()
     const summary = await runAlertDigest({ mailer, siteUrl: SITE, budget: unlimited(), now })
@@ -185,7 +187,8 @@ describe('runAlertDigest', () => {
     assert.equal(email.to, search.email)
     assert.equal(email.subject, '1 new job for react')
     assert.match(email.html, /New React &lt;job&gt;/)
-    assert.doesNotMatch(email.html, /Old React|Vue/)
+    // The titles, which have a space: a token (letters, digits, - and _) never does
+    assert.doesNotMatch(email.html, /Old React job|New Vue job/)
     assert.match(email.text, /https:\/\/codehired\.example\/jobs\/new-react/)
     const token = await tokenOf(search.id)
     assert.match(email.html, new RegExp(`${SITE}/unsubscribe\\?token=${token}`))

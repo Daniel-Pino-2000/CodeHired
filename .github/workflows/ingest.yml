@@ -108,6 +108,25 @@ jobs:
           fi
           pnpm ingest "${args[@]}"
 
+      # Embeddings (#233): a vector for every listed job that has none, or whose text changed, from
+      # the small sentence model CodeHired runs itself (no API, no key). The model's files come
+      # from the revision pinned in apps/api/src/embeddings/models.ts, checked by SHA-256, and are
+      # cached between runs. Runs after a failed source too, like the steps below; vectors of jobs
+      # no longer listed are deleted. A dry run writes nothing.
+      - name: Cache the embedding model
+        if: ${{ !cancelled() && inputs.dry_run != true }}
+        uses: actions/cache@v5
+        with:
+          path: apps/api/models
+          key: embedding-model-${{ hashFiles('apps/api/src/embeddings/models.ts') }}
+      - name: Embed new and changed jobs
+        if: ${{ !cancelled() && inputs.dry_run != true }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+          NODE_ENV: production
+        run: pnpm models:fetch && pnpm embed
+
       # Job alerts (#22): one email per saved search that is due, listing the jobs first seen since
       # its last email. Runs after a failed source too (the others were still ingested). Sent
       # through Gmail when the GMAIL_* secrets are set (#144), else Resend; skipped until one of
@@ -144,7 +163,8 @@ jobs:
 
       # 2: the agent reads the shortlisted postings nobody has read yet, once per job, within the
       # day's model budget it shares with the live site (#127). Skipped without the agent's model
-      # secrets: the digest then lists those jobs as not checked yet
+      # secrets: the digest then lists those jobs as not checked yet. Also skipped while the
+      # repository variable AI_FEATURES is `paused` (#220), so the model's budget is left alone
       - uses: astral-sh/setup-uv@v6
         if: ${{ !cancelled() && inputs.dry_run != true }}
       - name: Read the shortlisted postings
@@ -157,6 +177,7 @@ jobs:
           AGENT_MODEL: ${{ secrets.AGENT_MODEL }}
           AGENT_API_KEY: ${{ secrets.AGENT_API_KEY }}
           AGENT_DAILY_TOKEN_BUDGET: ${{ secrets.AGENT_DAILY_TOKEN_BUDGET }}
+          AI_FEATURES: ${{ vars.AI_FEATURES }}
           SITE_URL: ${{ secrets.SITE_URL }}
         # The agent reads each job through the API, at the site's /api
         run: CODEHIRED_API_URL="${SITE_URL%/}/api" uv run --frozen digest-read

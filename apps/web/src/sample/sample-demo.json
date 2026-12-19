@@ -1,0 +1,499 @@
+{
+  "_comment": "The sample demo (/demo, #230): results saved from one real run by `uv run sample-demo` (apps/agent/codehired_agent/evals/sample_demo.py). The resume is fictional (evals/tailoring.json, case backend-kafka-gap); the job is a real CodeHired posting, listing only. The page shows this file and calls no model.",
+  "model": "openai/gpt-oss-120b",
+  "endpoint": "https://api.groq.com/openai/v1/",
+  "generatedAt": "2026-12-18T19:04:01+00:00",
+  "modelRequests": 4,
+  "tokens": 18500,
+  "case": "backend-kafka-gap",
+  "resume": {
+    "text": "Maya Chen | maya.chen@example.com | (415) 555-0142 | linkedin.com/in/mayachen\nSUMMARY\nBackend engineer with Python and Django experience building billing and reporting services.\nEXPERIENCE\nSoftware Engineer, Brightline Logistics, Jan 2021 - Present\n- Built Django REST APIs for shipment tracking used by 40 enterprise customers\n- Moved nightly reports from cron jobs to Celery workers on AWS, cutting runtime from 6 hours to 50 minutes\n- Wrote PostgreSQL migrations and added indexes that halved p95 query latency\nJunior Developer, Pinecrest Health, Jun 2019 - Dec 2020\n- Maintained a Flask service for appointment reminders\n- Added pytest coverage to legacy modules, from 20% to 65%\nEDUCATION\nBS Computer Science, Lakeview State University, 2019\nSKILLS\nPython, Django, Flask, PostgreSQL, Celery, AWS, Docker, Git",
+    "reviewed": {
+      "resume": {
+        "name": "Maya Chen",
+        "headline": "",
+        "summary": [
+          {
+            "id": "b1",
+            "text": "Backend engineer with Python and Django experience building billing and reporting services."
+          }
+        ],
+        "experience": [
+          {
+            "id": "r1",
+            "title": "Software Engineer",
+            "company": "Brightline Logistics",
+            "location": "",
+            "start": "Jan 2021",
+            "end": "Present",
+            "bullets": [
+              {
+                "id": "b2",
+                "text": "Built Django REST APIs for shipment tracking used by 40 enterprise customers"
+              },
+              {
+                "id": "b3",
+                "text": "Moved nightly reports from cron jobs to Celery workers on AWS, cutting runtime from 6 hours to 50 minutes"
+              },
+              {
+                "id": "b4",
+                "text": "Wrote PostgreSQL migrations and added indexes that halved p95 query latency"
+              }
+            ]
+          },
+          {
+            "id": "r2",
+            "title": "Junior Developer",
+            "company": "Pinecrest Health",
+            "location": "",
+            "start": "Jun 2019",
+            "end": "Dec 2020",
+            "bullets": [
+              {
+                "id": "b5",
+                "text": "Maintained a Flask service for appointment reminders"
+              },
+              {
+                "id": "b6",
+                "text": "Added pytest coverage to legacy modules, from 20% to 65%"
+              }
+            ]
+          }
+        ],
+        "education": [
+          {
+            "id": "e1",
+            "school": "Lakeview State University",
+            "degree": "BS Computer Science",
+            "start": "",
+            "end": "2019",
+            "details": []
+          }
+        ],
+        "skills": [
+          "Python",
+          "Django",
+          "Flask",
+          "PostgreSQL",
+          "Celery",
+          "AWS",
+          "Docker",
+          "Git"
+        ],
+        "sections": []
+      },
+      "uploadedAt": "2026-12-01T12:00:00.000Z",
+      "reviewedAt": "2026-12-18T18:33:26+00:00"
+    }
+  },
+  "profile": {
+    "skills": [
+      "python",
+      "django",
+      "celery",
+      "aws",
+      "postgresql",
+      "flask",
+      "docker"
+    ],
+    "levels": [
+      "mid"
+    ],
+    "workplaces": [
+      "remote",
+      "hybrid"
+    ]
+  },
+  "job": {
+    "id": "05aa11c0-b3ef-4436-8473-8655dffcc559",
+    "title": "Software Engineer II - Flows Experience",
+    "company": "Klaviyo",
+    "location": "Boston, MA",
+    "workplace": "onsite",
+    "level": "mid",
+    "salaryMin": 116000,
+    "salaryMax": 174000,
+    "currency": "USD",
+    "technologies": [
+      "react",
+      "python",
+      "typescript",
+      "javascript",
+      "django",
+      "celery",
+      "mysql",
+      "redis",
+      "kafka",
+      "aws",
+      "terraform"
+    ],
+    "postedAt": "2026-11-12T22:18:27Z",
+    "sourceUrl": "https://www.klaviyo.com/careers/jobs/8199437003?gh_jid=8199437003"
+  },
+  "fitCheck": {
+    "job_id": "05aa11c0-b3ef-4436-8473-8655dffcc559",
+    "verdict": "stretch",
+    "verdict_label": "Stretch",
+    "score": 50,
+    "reasons": [
+      "Fit score 50/100: Stretch."
+    ],
+    "findings": [
+      {
+        "category": "office_days",
+        "requirement": "Onsite in Boston, MA 5 days a week",
+        "quote": "Onsite in Boston, MA 5 days a week",
+        "required": true,
+        "candidate": "meets",
+        "deal_breaker": true
+      },
+      {
+        "category": "salary",
+        "requirement": "$116,000—$174,000 USD",
+        "quote": "$116,000—$174,000 USD",
+        "required": false,
+        "candidate": "unknown",
+        "deal_breaker": false
+      },
+      {
+        "category": "other",
+        "requirement": "up to 10% travel",
+        "quote": "This role may require up to 10% travel for purposes such as new hire onboarding, client or partner work if applicable, team meetings, and industry events.",
+        "required": true,
+        "candidate": "unknown",
+        "deal_breaker": false
+      },
+      {
+        "category": "required_skill",
+        "requirement": "React, TypeScript, JavaScript",
+        "quote": "React, TypeScript, JavaScript",
+        "required": true,
+        "candidate": "gap",
+        "deal_breaker": false
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Python, Django, Celery",
+        "quote": "Python, Django, Celery",
+        "required": true,
+        "candidate": "meets",
+        "deal_breaker": false
+      },
+      {
+        "category": "required_skill",
+        "requirement": "MySQL, Redis, RabbitMQ, Kafka",
+        "quote": "MySQL, Redis, RabbitMQ, Kafka",
+        "required": true,
+        "candidate": "gap",
+        "deal_breaker": false
+      },
+      {
+        "category": "required_skill",
+        "requirement": "AWS, Terraform, and modern observability and CI/CD tooling",
+        "quote": "AWS, Terraform, and modern observability and CI/CD tooling",
+        "required": true,
+        "candidate": "meets",
+        "deal_breaker": false
+      }
+    ],
+    "matched_skills": [
+      "python",
+      "django",
+      "celery",
+      "aws"
+    ],
+    "missing_skills": [
+      "react",
+      "typescript",
+      "javascript",
+      "mysql",
+      "redis",
+      "kafka",
+      "terraform"
+    ],
+    "job_level": "mid",
+    "wanted_levels": [
+      "mid"
+    ],
+    "level_match": "match",
+    "job_workplace": "onsite",
+    "wanted_workplaces": [
+      "remote",
+      "hybrid"
+    ],
+    "workplace_match": "close",
+    "not_stated": [
+      "work_authorization",
+      "location",
+      "experience"
+    ],
+    "skills_source": "profile",
+    "model": "openai/gpt-oss-120b",
+    "model_verdict": "stretch",
+    "unquoted_findings": 0,
+    "input_tokens": 2839,
+    "output_tokens": 1793,
+    "checked_at": "2026-12-18T18:33:22+00:00",
+    "cached": false
+  },
+  "questions": [
+    {
+      "topic": "react",
+      "label": "React",
+      "question": "The posting asks for React, and your resume doesn't mention it. Have you used it? If so, where and how?",
+      "quote": "React, TypeScript, JavaScript",
+      "required": true,
+      "answer": "I built the internal admin pages for the shipment tracking API in React, a small app used by our support team."
+    },
+    {
+      "topic": "typescript",
+      "label": "TypeScript",
+      "question": "The posting asks for TypeScript, and your resume doesn't mention it. Have you used it? If so, where and how?",
+      "quote": "React, TypeScript, JavaScript",
+      "required": true,
+      "answer": null
+    },
+    {
+      "topic": "javascript",
+      "label": "JavaScript",
+      "question": "The posting asks for JavaScript, and your resume doesn't mention it. Have you used it? If so, where and how?",
+      "quote": "React, TypeScript, JavaScript",
+      "required": true,
+      "answer": null
+    },
+    {
+      "topic": "mysql",
+      "label": "MySQL",
+      "question": "The posting asks for MySQL, and your resume doesn't mention it. Have you used it? If so, where and how?",
+      "quote": "MySQL, Redis, RabbitMQ, Kafka",
+      "required": true,
+      "answer": null
+    },
+    {
+      "topic": "redis",
+      "label": "Redis",
+      "question": "The posting asks for Redis, and your resume doesn't mention it. Have you used it? If so, where and how?",
+      "quote": "MySQL, Redis, RabbitMQ, Kafka",
+      "required": true,
+      "answer": "At Brightline Logistics our Celery workers used Redis as their broker, and I added Redis caching to the shipment tracking API."
+    },
+    {
+      "topic": "kafka",
+      "label": "Kafka",
+      "question": "The posting asks for Kafka, and your resume doesn't mention it. Have you used it? If so, where and how?",
+      "quote": "MySQL, Redis, RabbitMQ, Kafka",
+      "required": true,
+      "answer": null
+    },
+    {
+      "topic": "terraform",
+      "label": "Terraform",
+      "question": "The posting asks for Terraform, and your resume doesn't mention it. Have you used it? If so, where and how?",
+      "quote": "AWS, Terraform, and modern observability and CI/CD tooling",
+      "required": true,
+      "answer": null
+    }
+  ],
+  "tailoring": {
+    "job_id": "05aa11c0-b3ef-4436-8473-8655dffcc559",
+    "greeting": "Dear Hiring Manager,",
+    "cover_letter": [
+      {
+        "text": "I am applying for the Software Engineer II – Flows Experience position at Klaviyo.",
+        "sources": [
+          "b1"
+        ]
+      },
+      {
+        "text": "At Brightline Logistics I built Django REST APIs for shipment tracking used by 40 enterprise customers. I migrated nightly reports to Celery workers on AWS, reducing runtime from six hours to fifty minutes and wrote PostgreSQL migrations with new indexes that halved p95 query latency. Earlier, I maintained a Flask service for appointment reminders and expanded pytest coverage from 20 % to 65 %.",
+        "sources": [
+          "b2",
+          "r1",
+          "b3",
+          "b4",
+          "b5",
+          "r2",
+          "b6"
+        ]
+      },
+      {
+        "text": "Thank you for considering my application.",
+        "sources": [
+          "b1"
+        ]
+      }
+    ],
+    "closing": "Sincerely,",
+    "suggestions": [
+      {
+        "id": "S1",
+        "kind": "replace",
+        "sources": [
+          "b3",
+          "r1"
+        ],
+        "replaces": "b3",
+        "after": "",
+        "text": "Migrated nightly reports to Celery workers on AWS, reducing runtime from 6 hours to 50 minutes",
+        "skills": [],
+        "why": "Shows performance improvement with Celery and AWS, matching the role's scalability focus"
+      },
+      {
+        "id": "S2",
+        "kind": "replace",
+        "sources": [
+          "b6",
+          "r2"
+        ],
+        "replaces": "b6",
+        "after": "",
+        "text": "Added pytest coverage to legacy modules, increasing coverage from 20% to 65%",
+        "skills": [],
+        "why": "Demonstrates testing rigor and quality, valued for reliable product delivery"
+      },
+      {
+        "id": "S3",
+        "kind": "add",
+        "sources": [
+          "A1"
+        ],
+        "replaces": "",
+        "after": "b2",
+        "text": "Built internal admin pages for the shipment tracking API using React",
+        "skills": [],
+        "why": "Adds React front‑end experience required by the posting"
+      },
+      {
+        "id": "S4",
+        "kind": "add",
+        "sources": [
+          "A2"
+        ],
+        "replaces": "",
+        "after": "b3",
+        "text": "Used Redis as Celery broker and added Redis caching to the shipment tracking API",
+        "skills": [],
+        "why": "Provides Redis experience, a technology listed in the posting"
+      },
+      {
+        "id": "S5",
+        "kind": "skills",
+        "sources": [
+          "k1",
+          "A1",
+          "A2"
+        ],
+        "replaces": "k1",
+        "after": "",
+        "text": "Skills: Python, Django, Celery, AWS, PostgreSQL, Flask, React, Redis",
+        "skills": [
+          "Python",
+          "Django",
+          "Celery",
+          "AWS",
+          "PostgreSQL",
+          "Flask",
+          "React",
+          "Redis"
+        ],
+        "why": "Focuses resume skills on those required by the job and proven in the candidate's experience"
+      }
+    ],
+    "removed": [
+      {
+        "part": "cover_letter",
+        "text": "These experiences gave me deep expertise in Python, Django, Celery, AWS and database performance.",
+        "reason": "Says more than your resume or answers: 'deep'.",
+        "by": "code"
+      },
+      {
+        "part": "cover_letter",
+        "text": "I am excited to bring my experience in building and optimizing end‑to‑end services to Klaviyo’s Flows platform, collaborating with product and design to ship features that customers notice quickly.",
+        "reason": "Says more than your resume or answers: 'design'.",
+        "by": "code"
+      },
+      {
+        "part": "cover_letter",
+        "text": "With several years building backend services in Python and Django and a focus on reliable, user‑focused products, I am eager to contribute to the Flows team.",
+        "reason": "Not supported by your resume: \"several years, focus on reliable, user‑focused products\".",
+        "by": "verifier"
+      },
+      {
+        "part": "cover_letter",
+        "text": "I also contributed front‑end work by building internal admin pages for the shipment tracking API using React and leveraged Redis as the Celery broker while adding Redis caching to improve response times.",
+        "reason": "Not supported by your resume: \"leveraged Redis as the Celery broker\".",
+        "by": "verifier"
+      },
+      {
+        "part": "cover_letter",
+        "text": "This aligns with the full‑stack responsibilities of the Flows role and demonstrates my ability to work across the stack.",
+        "reason": "It leans on the sentence before it, which was removed, so it would no longer say what it meant.",
+        "by": "code"
+      }
+    ],
+    "sources": [
+      {
+        "id": "b1",
+        "kind": "resume",
+        "text": "Backend engineer with Python and Django experience building billing and reporting services."
+      },
+      {
+        "id": "r1",
+        "kind": "resume",
+        "text": "Software Engineer at Brightline Logistics, Jan 2021 - Present"
+      },
+      {
+        "id": "b2",
+        "kind": "resume",
+        "text": "Built Django REST APIs for shipment tracking used by 40 enterprise customers"
+      },
+      {
+        "id": "b3",
+        "kind": "resume",
+        "text": "Moved nightly reports from cron jobs to Celery workers on AWS, cutting runtime from 6 hours to 50 minutes"
+      },
+      {
+        "id": "b4",
+        "kind": "resume",
+        "text": "Wrote PostgreSQL migrations and added indexes that halved p95 query latency"
+      },
+      {
+        "id": "r2",
+        "kind": "resume",
+        "text": "Junior Developer at Pinecrest Health, Jun 2019 - Dec 2020"
+      },
+      {
+        "id": "b5",
+        "kind": "resume",
+        "text": "Maintained a Flask service for appointment reminders"
+      },
+      {
+        "id": "b6",
+        "kind": "resume",
+        "text": "Added pytest coverage to legacy modules, from 20% to 65%"
+      },
+      {
+        "id": "k1",
+        "kind": "resume",
+        "text": "Skills: Python, Django, Flask, PostgreSQL, Celery, AWS, Docker, Git"
+      },
+      {
+        "id": "A1",
+        "kind": "answer",
+        "text": "React: I built the internal admin pages for the shipment tracking API in React, a small app used by our support team."
+      },
+      {
+        "id": "A2",
+        "kind": "answer",
+        "text": "Redis: At Brightline Logistics our Celery workers used Redis as their broker, and I added Redis caching to the shipment tracking API."
+      }
+    ],
+    "resume_reviewed_at": "2026-12-18T18:33:26+00:00",
+    "answers_used": 2,
+    "model": "openai/gpt-oss-120b",
+    "prompt_version": "5",
+    "input_tokens": 5802,
+    "output_tokens": 4928,
+    "generated_at": "2026-12-18T19:04:01+00:00"
+  }
+}

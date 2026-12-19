@@ -74,6 +74,23 @@ def test_the_limits_can_be_changed_by_environment() -> None:
     assert (settings.agent_daily_token_budget, settings.agent_chats_per_user_per_day) == (50_000, 2)
 
 
+def test_the_pause_switch_is_read_from_the_environment() -> None:
+    # Unset: on (#220)
+    assert hosted_settings({}).ai_features == ""
+    settings = hosted_settings(
+        {
+            "AI_FEATURES": "paused",
+            "AI_FEATURES_ALLOWLIST": "7",
+            "AI_FEATURES_BACK_BY": "December 20",
+        }
+    )
+    assert (settings.ai_features, settings.ai_features_allowlist, settings.ai_features_back_by) == (
+        "paused",
+        "7",
+        "December 20",
+    )
+
+
 async def test_the_function_serves_api_paths_and_says_it_is_not_set_up() -> None:
     app = create_hosted_app({"VERCEL_ENV": "preview", "VERCEL_URL": "preview.vercel.app"})
     async with httpx.AsyncClient(

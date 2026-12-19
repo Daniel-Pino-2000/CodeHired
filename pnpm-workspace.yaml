@@ -5,3 +5,6 @@ packages:
 # Native/binary packages that need their install scripts to run
 allowBuilds:
   esbuild: true
+  # Its install script only downloads the CUDA (GPU) binaries; the CPU ones the embeddings use
+  # (#233) ship in the package
+  onnxruntime-node: false

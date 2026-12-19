@@ -262,6 +262,33 @@ def test_office_days_are_a_gap_only_for_remote_only_candidates() -> None:
     assert judge(office, make_candidate(workplaces=[])) == "unknown"
 
 
+@pytest.mark.parametrize(
+    ("quote", "hybrid"),
+    [
+        # #241: Klaviyo's posting, saved in the sample demo
+        ("Onsite in Boston, MA 5 days a week", "gap"),
+        ("This is a fully on-site role in our London office.", "gap"),
+        ("You will be in the office every day.", "gap"),
+        ("Work from our Austin office Monday through Friday.", "gap"),
+        ("This role is 100% in-office.", "gap"),
+        ("Working on-site full-time in Denver.", "gap"),
+        ("A hybrid schedule with our Seattle team.", "meets"),
+        ("Expect to be in the office 2-3 days a week.", "meets"),
+        ("Four days a week on site in Chicago.", "meets"),
+        # No schedule: the profile can't tell
+        ("This role is onsite in Boston, MA.", "unknown"),
+        ("Relocation to Austin, TX is required.", "unknown"),
+    ],
+)
+def test_office_days_for_a_hybrid_candidate_depend_on_the_schedule(quote: str, hybrid: str) -> None:
+    office = requirement("office_days", quote)
+    assert judge(office, make_candidate(workplaces=["remote", "hybrid"])) == hybrid
+    assert judge(office, make_candidate(workplaces=["hybrid"])) == hybrid
+    assert judge(office, make_candidate(workplaces=["remote", "onsite"])) == "meets"
+    assert judge(office, make_candidate(workplaces=["hybrid", "onsite"])) == "meets"
+    assert judge(office, make_candidate(workplaces=["remote"])) == "gap"
+
+
 def test_skills_compare_the_named_technologies() -> None:
     candidate = make_candidate(skills=["python", "react"])
     assert judge(requirement("required_skill", "Python and React required"), candidate) == "meets"
@@ -273,6 +300,34 @@ def test_skills_compare_the_named_technologies() -> None:
     assert judge(requirement("required_skill", "Strong written communication"), candidate) == (
         "unknown"
     )
+
+
+def test_a_slash_is_a_choice_only_between_named_technologies() -> None:
+    # #242: "CI/CD" is one term, so AWS alone doesn't meet "AWS, Terraform and CI/CD tooling"
+    aws = make_candidate(skills=["aws"])
+    ci_cd = "AWS, Terraform, and modern observability and CI/CD tooling"
+    assert judge(requirement("required_skill", ci_cd), aws) == "gap"
+    assert judge(
+        requirement("required_skill", ci_cd), make_candidate(skills=["aws", "terraform"])
+    ) == ("meets")
+    # "PL/SQL", "TCP/IP", "A/B", "I/O": no choice either
+    oracle = make_candidate(skills=["python"])
+    assert judge(requirement("required_skill", "Python and PL/SQL"), oracle) == "gap"
+    assert judge(requirement("required_skill", "Python and A/B testing with SQL"), oracle) == "gap"
+    # Two named technologies on either side of the slash: one is enough
+    react = make_candidate(skills=["react"])
+    assert judge(requirement("required_skill", "React/Vue"), react) == "meets"
+    assert judge(requirement("required_skill", "React / Vue"), react) == "meets"
+    assert judge(requirement("required_skill", "AWS/GCP"), aws) == "meets"
+    assert (
+        judge(requirement("required_skill", "AWS/GCP"), make_candidate(skills=["python"])) == "gap"
+    )
+    assert judge(
+        requirement("required_skill", "Python/Django"), make_candidate(skills=["django"])
+    ) == ("meets")
+    # A slash after a technology, before something that isn't one
+    assert judge(requirement("required_skill", "React and CI/CD"), react) == "meets"
+    assert judge(requirement("required_skill", "React, Terraform, CI/CD"), react) == "gap"
 
 
 def test_what_the_profile_cannot_know_is_unknown() -> None:

@@ -5,6 +5,7 @@ from codehired_agent.claims import (
     answer_sources,
     is_yes_answer,
     leans_on_previous,
+    names_only_the_job,
     overstatements,
     problems,
     redact,
@@ -257,3 +258,40 @@ def test_a_sentence_that_leans_on_the_one_before() -> None:
         "My mentoring fits the leadership this role asks for.",
     ):
         assert not leans_on_previous(sentence), sentence
+
+
+JOB_NAMES = ["Senior Backend Engineer", "Northwind"]
+
+
+def test_a_sentence_that_only_applies_for_the_job_names_only_the_job() -> None:
+    for sentence in [
+        "I am applying for the Senior Backend Engineer role at Northwind.",
+        "I am excited to apply for the Senior Backend Engineer role at Northwind.",
+        "I\u2019m writing to apply for the Senior Backend Engineer position at Northwind!",
+        "I would like to express my interest in the Senior Backend Engineer role at Northwind.",
+        "I am applying for the \u201cSenior Backend Engineer\u201d opening in Chicago.",
+        "I am applying to Northwind.",
+        # The title shortened, right before "role"
+        "I am applying for the Backend Engineer role at Northwind.",
+    ]:
+        assert names_only_the_job(sentence, JOB_NAMES, ["Chicago"]), sentence
+
+
+def test_a_sentence_that_adds_anything_is_left_to_the_checks() -> None:
+    for sentence in [
+        # A claim after the job's names
+        "I am applying for the Senior Backend Engineer role at Northwind, where my 10 years of "
+        "Kafka will help.",
+        "I am applying for the Senior Backend Engineer role at Northwind with 5 years of Java.",
+        "I am excited to apply my Kafka expertise to the Senior Backend Engineer role at "
+        "Northwind.",
+        "I am a strong fit for the Senior Backend Engineer role at Northwind.",
+        # Names the job without applying: says the candidate holds it
+        "I am the Senior Backend Engineer at Northwind.",
+        "I am a Senior Engineer applying for the Senior Backend Engineer role at Northwind.",
+        # Applies without naming this job
+        "I am excited to apply for this role.",
+        "I am applying for the Staff Engineer role at Granite Bank.",
+        "I am applying for the Senior Backend Engineer role at Northwind's payments team.",
+    ]:
+        assert not names_only_the_job(sentence, JOB_NAMES, ["Chicago"]), sentence

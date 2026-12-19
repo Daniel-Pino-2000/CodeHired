@@ -2,7 +2,7 @@
 // https://developers.greenhouse.io/job-board.html
 import { companiesOn, type Company } from '../companies.js'
 import { formatUsLocation, isNonUsPlace, isTechRole, parseUsLocation, type UsPlace } from '../filters.js'
-import type { HttpClient } from '../http.js'
+import { createHttpClient, type HttpClient } from '../http.js'
 import {
   decodeEntities,
   htmlToText,
@@ -108,7 +108,18 @@ export function normalizeGreenhouseJob ({ company, posting: job }: BoardPosting<
   }
 }
 
-export function createGreenhouseSource ({ companies = companiesOn('greenhouse'), http }: BoardSourceOptions = {}) {
+// Greenhouse answered 429 to 48 of our 101 boards in one run (#237), each of them with the full
+// descriptions. So two boards at a time, spaced out; a 429 is retried after the `Retry-After` it
+// names, or 5, 10 and 20 seconds later; and a board that still fails is asked for once more,
+// after a pause, when the others are read.
+export const GREENHOUSE_MIN_INTERVAL_MS = 200
+export const GREENHOUSE_RETRY_COOLDOWN_MS = 60_000
+
+export function createGreenhouseSource ({
+  companies = companiesOn('greenhouse'),
+  http = createHttpClient({ concurrency: 2, minIntervalMs: GREENHOUSE_MIN_INTERVAL_MS, retries: 3, baseDelayMs: 5_000, maxDelayMs: 60_000 }),
+  retryCooldownMs = GREENHOUSE_RETRY_COOLDOWN_MS
+}: BoardSourceOptions = {}) {
   return createBoardSource<GreenhouseJob>({
     id: 'greenhouse',
     name: 'Company boards on Greenhouse',
@@ -116,6 +127,7 @@ export function createGreenhouseSource ({ companies = companiesOn('greenhouse'),
     priority: SOURCE_PRIORITY.companyAts,
     companies,
     http,
+    retryTransient: { cooldownMs: retryCooldownMs },
     fetchBoard,
     keep,
     normalize: normalizeGreenhouseJob

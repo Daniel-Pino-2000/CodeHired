@@ -26,6 +26,8 @@ const summary = (overrides: Partial<RunSummary>): RunSummary => ({
   status: 'succeeded',
   error: null,
   runId: 1,
+  boardsSkipped: 0,
+  boardsRetried: 0,
   fetched: 120,
   inserted: 10,
   updated: 3,

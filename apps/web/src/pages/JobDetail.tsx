@@ -15,6 +15,7 @@ import {
   workplaceLabel
 } from '../utils/format.ts'
 import { AGENT_URL } from '../config.ts'
+import { AiPausedNotice } from '../components/AiPausedNotice.tsx'
 import { AISummary } from '../components/AISummary.tsx'
 import { ApplicationPrompt } from '../components/ApplicationPrompt.tsx'
 import { CompanyAvatar } from '../components/CompanyAvatar.tsx'
@@ -26,6 +27,7 @@ import { BackToJobs } from '../components/BackToJobs.tsx'
 import NotFoundPage from './NotFound.tsx'
 import styles from './JobDetail.module.css'
 import { PageMeta } from '../components/PageMeta.tsx'
+import { useAiPaused } from '../store/aiStatusStore.ts'
 import { jobDescription } from '../utils/meta.ts'
 
 interface ExternalLinkProps {
@@ -83,6 +85,7 @@ function JobDetail ({ job }: { job: JobDetailData }) {
   const { source } = job
   const publisher = source && sourceLabel(source)
   const applying = useReturnAfterApply()
+  const aiPaused = useAiPaused()
 
   return (
     <>
@@ -118,15 +121,17 @@ function JobDetail ({ job }: { job: JobDetailData }) {
 
       <ApplicationPrompt job={job} asking={applying.asking} onDismiss={applying.dismiss} />
 
-      {/* Only where the agent service runs: in development and on Vercel (#127) */}
-      {AGENT_URL !== null && <FitCheck jobId={job.id} />}
+      {/* Only where the agent service runs: in development and on Vercel (#127). While the AI
+          features are paused, one notice in place of all three (#220) */}
+      {AGENT_URL !== null && aiPaused && <AiPausedNotice />}
+      {AGENT_URL !== null && !aiPaused && <FitCheck jobId={job.id} />}
       {/* Only fills in a draft: each message counts against the daily limit, so the user sends it (#184) */}
-      {AGENT_URL !== null && (
+      {AGENT_URL !== null && !aiPaused && (
         <p className={styles.askAssistant}>
           <Link to={`/assistant?${new URLSearchParams({ job: String(job.id) })}`}>Ask the assistant about this job →</Link>
         </p>
       )}
-      {AGENT_URL !== null && <TailorApplication jobId={job.id} />}
+      {AGENT_URL !== null && !aiPaused && <TailorApplication jobId={job.id} />}
 
       <AISummary jobId={job.id} />
 

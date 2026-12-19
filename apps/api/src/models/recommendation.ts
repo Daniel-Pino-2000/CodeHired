@@ -17,7 +17,7 @@ export interface RankScope {
   anyOf?: readonly RankFilters[]
 }
 
-interface Scored {
+export interface Scored {
   id: string
   createdAt: string
   fit: JobFit
@@ -84,6 +84,18 @@ export class RecommendationModel {
       limit,
       offset
     }
+  }
+
+  // Every listed job that matches the filters and uses one of the profile's skills, best fit first
+  // (the order of "Recommended for you")
+  static async ranked (candidate: FitCandidate, filters: RankFilters, now: Date = new Date()): Promise<Scored[]> {
+    if (candidate.skills.length === 0) return []
+    return (await RecommendationModel.scored(candidate, filters, now, {})).sort(byFit)
+  }
+
+  // The full rows of these jobs, by id
+  static async rows (ids: string[]) {
+    return RecommendationModel.jobsById(ids)
   }
 
   // Every job that matches the filters and uses one of the profile's skills, with its fit

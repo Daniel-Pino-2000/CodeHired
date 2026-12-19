@@ -223,3 +223,14 @@
     border-top: var(--border-strong);
   }
 }
+
+/* The link to the sample demo (#230), under the chips */
+.sample {
+  margin-top: 22px;
+  color: var(--color-text-muted);
+  font-size: 15px;
+}
+
+.sample a {
+  font-weight: 700;
+}

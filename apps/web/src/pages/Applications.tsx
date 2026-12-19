@@ -5,7 +5,9 @@ import type { Application, ApplicationStatus } from '@codehired/shared/api'
 import { AGENT_URL } from '../config.ts'
 import { errorStatus } from '../services/api.ts'
 import { useFromState, type TailorState } from '../hooks/useFromState.ts'
+import { AiPausedNotice } from '../components/AiPausedNotice.tsx'
 import { ApplicationForm } from '../components/ApplicationForm.tsx'
+import { useAiPaused } from '../store/aiStatusStore.ts'
 import { useApplicationsStore } from '../store/applicationsStore.ts'
 import { APPLICATION_STATUSES, groupByStatus, isFollowUpDue, localToday, toCsv } from '../utils/applications.ts'
 import type { ApplicationBody } from '../utils/applications.ts'
@@ -31,6 +33,7 @@ export default function ApplicationsPage () {
   const load = useApplicationsStore((state) => state.load)
   const add = useApplicationsStore((state) => state.add)
   const [adding, setAdding] = useState(false)
+  const aiPaused = useAiPaused()
 
   const today = localToday()
   const groups = groupByStatus(applications, today)
@@ -100,6 +103,9 @@ export default function ApplicationsPage () {
         </div>
       )}
 
+      {/* While the AI features are paused, why the cards have no "Tailor my application" (#220) */}
+      {status === 'ready' && AGENT_URL !== null && aiPaused && applications.some((application) => application.jobId) && <AiPausedNotice />}
+
       {status === 'ready' && groups.map((group) => (
         <section key={group.status} className={styles.group} aria-labelledby={`status-${group.status}`}>
           <h2 id={`status-${group.status}`} className={styles.groupTitle}>
@@ -123,6 +129,7 @@ function ApplicationCard ({ application, today }: { application: Application, to
   const remove = useApplicationsStore((state) => state.remove)
   const statusId = useId()
   const from = useFromState()
+  const aiPaused = useAiPaused()
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -220,7 +227,7 @@ function ApplicationCard ({ application, today }: { application: Application, to
         </select>
         {/* A CodeHired job only: the agent tailors from the posting, which a manual entry doesn't have.
             Where the agent runs, like the panel on the job page. */}
-        {application.jobId && AGENT_URL !== null && (
+        {application.jobId && AGENT_URL !== null && !aiPaused && (
           <Link
             to={`/jobs/${encodeURIComponent(application.jobId)}`}
             state={{ ...from, tailor: true } satisfies TailorState}

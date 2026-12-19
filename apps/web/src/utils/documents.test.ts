@@ -1,11 +1,26 @@
 // @vitest-environment node
 // pdf-lib and docx check their buffers against Node's own Uint8Array, which jsdom replaces
 import { strFromU8, unzipSync } from 'fflate'
-import { PDFDocument } from 'pdf-lib'
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, type PDFRef } from 'pdf-lib'
 import { describe, expect, test } from 'vitest'
-import { MIME_TYPES, toDocx, toEncodable, toPdf, wrapLine } from './documents.ts'
+import { MIME_TYPES, type PlainDocument, toDocx, toEncodable, toPdf, wrapLine } from './documents.ts'
 
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer())
+
+const RESUME: PlainDocument = {
+  title: 'Resume',
+  paragraphs: [
+    { text: 'Ada Lovelace', kind: 'name' },
+    'ada@example.com',
+    '',
+    { text: 'Experience', kind: 'section' },
+    { text: 'Backend Engineer | Initech | 2020 – 2024', kind: 'entry' },
+    '• Built Python APIs on AWS',
+    '',
+    { text: 'Skills', kind: 'section' },
+    'Python, AWS'
+  ]
+}
 
 describe('wrapLine', () => {
   const measure = (text: string) => text.length
@@ -40,6 +55,38 @@ describe('toDocx', () => {
     expect(paragraphs.at(1)).toContain('I build APIs &amp; tools.')
     expect(paragraphs.at(2)).toMatch(/Sincerely,.*<w:br\/>.*Ada/)
     expect(strFromU8(files['docProps/core.xml'] ?? new Uint8Array())).toContain('Cover letter')
+    // A letter has no headings
+    expect(xml).not.toContain('<w:pStyle')
+  })
+
+  test('marks the name, the section titles and the role lines with Word heading styles, in one column', async () => {
+    const files = unzipSync(await bytesOf(await toDocx(RESUME)))
+    const xml = strFromU8(files['word/document.xml'] ?? new Uint8Array())
+    const styled = (xml.match(/<w:p>.*?<\/w:p>|<w:p .*?<\/w:p>/g) ?? []).map((paragraph) => ({
+      style: /<w:pStyle w:val="(\w+)"/.exec(paragraph)?.[1] ?? null,
+      text: Array.from(paragraph.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g), (m) => m[1]).join('')
+    }))
+    expect(styled).toEqual([
+      { style: 'Heading1', text: 'Ada Lovelace' },
+      { style: null, text: 'ada@example.com' },
+      { style: null, text: '' },
+      { style: 'Heading2', text: 'Experience' },
+      { style: 'Heading3', text: 'Backend Engineer | Initech | 2020 – 2024' },
+      { style: null, text: '• Built Python APIs on AWS' },
+      { style: null, text: '' },
+      { style: 'Heading2', text: 'Skills' },
+      { style: null, text: 'Python, AWS' }
+    ])
+    // ATS parsers read tables, text boxes and columns badly
+    expect(xml).not.toMatch(/<w:tbl>|<w:txbxContent|<w:cols |<w:drawing|<mc:AlternateContent/)
+
+    // The styles are Word's own, with an outline level for the navigation pane
+    const styles = strFromU8(files['word/styles.xml'] ?? new Uint8Array())
+    for (const [id, level] of [['Heading1', 0], ['Heading2', 1], ['Heading3', 2]] as const) {
+      const style = new RegExp(`<w:style [^>]*w:styleId="${id}".*?</w:style>`, 's').exec(styles)?.[0] ?? ''
+      expect(style).toContain('<w:b/>')
+      expect(style).toContain(`<w:outlineLvl w:val="${level}"/>`)
+    }
   })
 })
 
@@ -59,5 +106,81 @@ describe('toPdf', () => {
 
     const pdf = await PDFDocument.load(await bytesOf(blob))
     expect(pdf.getPageCount()).toBeGreaterThan(1)
+  })
+
+  describe('headings', () => {
+    const dict = (pdf: PDFDocument, value: unknown) => pdf.context.lookup(value as PDFRef, PDFDict)
+
+    // Each structure element's tag and the marked-content ids it points to, in reading order
+    function structure (pdf: PDFDocument) {
+      const root = dict(pdf, pdf.catalog.get(PDFName.of('StructTreeRoot')))
+      const document = dict(pdf, (root.lookup(PDFName.of('K'), PDFArray)).get(0))
+      const items = document.lookup(PDFName.of('K'), PDFArray).asArray().map((ref) => dict(pdf, ref))
+      return items.map((item) => ({
+        tag: item.lookup(PDFName.of('S'), PDFName).decodeText(),
+        marks: item.lookup(PDFName.of('K'), PDFArray).asArray().map((mark) => dict(pdf, mark).lookup(PDFName.of('MCID'), PDFNumber).asNumber())
+      }))
+    }
+
+    function bookmarks (pdf: PDFDocument) {
+      const result: { title: string, depth: number, page: number }[] = []
+      const pageRefs = pdf.getPages().map((page) => page.ref)
+      const walk = (ref: unknown, depth: number) => {
+        for (let current: unknown = ref; current; ) {
+          const item = dict(pdf, current)
+          const dest = item.lookup(PDFName.of('Dest'), PDFArray)
+          result.push({
+            title: item.lookup(PDFName.of('Title'), PDFHexString).decodeText(),
+            depth,
+            page: pageRefs.findIndex((pageRef) => pageRef === dest.get(0))
+          })
+          walk(item.get(PDFName.of('First')), depth + 1)
+          current = item.get(PDFName.of('Next'))
+        }
+      }
+      walk(dict(pdf, pdf.catalog.get(PDFName.of('Outlines'))).get(PDFName.of('First')), 0)
+      return result
+    }
+
+    test('tags the name, section titles and role lines as headings and the rest as paragraphs', async () => {
+      const pdf = await PDFDocument.load(await bytesOf(await toPdf(RESUME)))
+      // The blank paragraphs are not tagged
+      expect(structure(pdf).map((item) => item.tag)).toEqual(['H1', 'P', 'H2', 'H3', 'P', 'H2', 'P'])
+      expect(pdf.catalog.lookup(PDFName.of('MarkInfo'), PDFDict).get(PDFName.of('Marked'))?.toString()).toBe('true')
+    })
+
+    test('has bookmarks for the headings: the name over its sections over their roles', async () => {
+      const pdf = await PDFDocument.load(await bytesOf(await toPdf(RESUME)))
+      expect(bookmarks(pdf)).toEqual([
+        { title: 'Ada Lovelace', depth: 0, page: 0 },
+        { title: 'Experience', depth: 1, page: 0 },
+        { title: 'Backend Engineer | Initech | 2020 – 2024', depth: 2, page: 0 },
+        { title: 'Skills', depth: 1, page: 0 }
+      ])
+    })
+
+    test('a letter is tagged as paragraphs and has no bookmarks', async () => {
+      const pdf = await PDFDocument.load(await bytesOf(await toPdf({ title: 'Cover letter', paragraphs: ['Dear Hiring Manager,', 'I build APIs.', 'Sincerely,\nAda'] })))
+      expect(structure(pdf).map((item) => item.tag)).toEqual(['P', 'P', 'P'])
+      expect(pdf.catalog.get(PDFName.of('Outlines'))).toBeUndefined()
+    })
+
+    test('a heading is not left alone at the bottom of a page, and the structure follows the pages', async () => {
+      const body = Array.from({ length: 34 }, (_, i) => `Line ${i + 1}`)
+      const pdf = await PDFDocument.load(await bytesOf(await toPdf({ title: 'Resume', paragraphs: [...body, { text: 'Skills', kind: 'section' }, 'Python'] })))
+      expect(pdf.getPageCount()).toBe(2)
+      expect(bookmarks(pdf)).toEqual([{ title: 'Skills', depth: 0, page: 1 }])
+      expect(structure(pdf).at(-2)).toEqual({ tag: 'H2', marks: [0] })
+    })
+
+    test('a heading that wraps keeps every line in its tag', async () => {
+      const long = 'Senior Staff Backend Engineer | A Company With A Very Long Name Indeed | Remote, Worldwide | 2019 – 2024 '.repeat(2).trim()
+      const pdf = await PDFDocument.load(await bytesOf(await toPdf({ title: 'Resume', paragraphs: [{ text: long, kind: 'entry' }, 'Built things'] })))
+      const [heading, line] = structure(pdf)
+      const lines = heading?.marks.length ?? 0
+      expect(lines).toBeGreaterThan(1)
+      expect(heading?.marks).toEqual(Array.from({ length: lines }, (_, i) => i))
+      expect(line).toEqual({ tag: 'P', marks: [lines] })
+    })
   })
 })

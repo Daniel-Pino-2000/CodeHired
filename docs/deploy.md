@@ -37,9 +37,12 @@ All of this is set in [`vercel.json`](../vercel.json) at the repository root, so
   "framework": null,
   "regions": ["iad1"],
   "installCommand": "pnpm install --frozen-lockfile",
-  "buildCommand": "pnpm --filter @codehired/api --filter @codehired/web build",
+  "buildCommand": "pnpm models:fetch && pnpm --filter @codehired/api --filter @codehired/web build",
   "outputDirectory": "apps/web/dist",
   "functions": {
+    "api/index.js": {
+      "includeFiles": "{apps/api/models/.codehired-models,apps/api/models/all-MiniLM-L6-v2/**,node_modules/.pnpm/onnxruntime-node@*/node_modules/onnxruntime-node/bin/napi-v6/linux/x64/**}"
+    },
     "api/agent.py": {
       "maxDuration": 120,
       "excludeFiles": "{.claude/**,.github/**,apps/**,docs/**,e2e/**,packages/**}"
@@ -56,7 +59,7 @@ All of this is set in [`vercel.json`](../vercel.json) at the repository root, so
 ```
 
 - `framework: null` is the "Other" preset ([vercel.json reference](https://vercel.com/docs/project-configuration/vercel-json)). The repository root is a pnpm workspace, not a Vite app, so no preset fits.
-- The build compiles the API to `apps/api/dist`, bundles the function into `apps/api/dist/function.js` (`api/index.js` imports it from there; see [Why the function is bundled](#why-the-function-is-bundled)) and builds the web app to `apps/web/dist` (served as static files).
+- The build first downloads the embedding model (`pnpm models:fetch`, about 1 second; see [The embedding model](#the-embedding-model)), then compiles the API to `apps/api/dist`, bundles the function into `apps/api/dist/function.js` (`api/index.js` imports it from there; see [Why the function is bundled](#why-the-function-is-bundled)) and builds the web app to `apps/web/dist` (served as static files).
 - Rewrites keep the URL the browser asked for ([Rewrites](https://vercel.com/docs/rewrites)). The first match wins, so the agent's rules come before `/api/(.*)`, and the `/api` rules before the catch-all. Static files (`/assets/...`, `/favicon.svg`) are served before the catch-all applies, the same pattern as Vercel's [Vite SPA example](https://vercel.com/docs/frameworks/frontend/vite).
 - `regions: ["iad1"]` pins the API function to Washington, D.C. (see [Region](#region)).
 - The API's routes have no `/api` prefix (`/jobs`, the same as behind Vite's proxy in development); the function removes it before Express sees the request.
@@ -123,6 +126,9 @@ Add them on the import screen, or later in the project: **Settings > Environment
 | `AGENT_API_KEY` | No | Production | A Google AI Studio key for the AI job summaries (Gemini Flash, free tier). Without it the job page says summaries are not set up. `AGENT_BASE_URL`, `AGENT_MODEL` and `AI_SUMMARY_DAILY_LIMIT` are optional: see "AI summaries" in the README. The agent never reads these three |
 | `GROQ_API_KEY` | No | Production | A Groq key for the agent demo (the fit check and the assistant). Without it both say the agent isn't set up. See [The agent demo](#the-agent-demo) |
 | `AGENT_DAILY_TOKEN_BUDGET`, `AGENT_CHATS_PER_USER_PER_DAY` | No | Production | The agent demo's limits; leave them unset for the defaults, 160000 and 5 |
+| `AI_FEATURES`, `AI_FEATURES_ALLOWLIST`, `AI_FEATURES_BACK_BY` | No | Production | The pause switch (#220): `AI_FEATURES=paused` pauses the AI features for everyone but the allowlisted user ids. Unset: on. See [Pausing the AI features](agent.md#pausing-the-ai-features-220) |
+| `ADMIN_USER_IDS` | No | Production | User ids, comma-separated, who may see the admin page `/admin/ai` (#232); anyone else gets 404. Unset: nobody. See [Monitoring the model calls](agent.md#monitoring-the-model-calls-in-production-232) |
+| `AI_MODEL_TOKENS_PER_DAY` | No | Production | The model's daily token limit the admin page draws (default 200,000) |
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `ALERTS_FROM`, `SITE_URL` | No, but needed for email verification | Production | The same values as the GitHub secrets of the job alerts (README, "Job alerts with Gmail": CodeHired's own Gmail account, never another app's). The API emails each new account a verification link through them. Without them it can't, and new accounts get 14 days to verify instead. `RESEND_API_KEY` works in place of the three `GMAIL_*` |
 | `BLOB_STORE_ID` | No | Production, Preview | Not typed in: Vercel adds it when you connect the resume store (see [Resume uploads](#resume-uploads-vercel-blob)). Without it the profile says uploads aren't set up and the resume link still works |
 
@@ -215,7 +221,17 @@ Vercel's Node.js runtime loads functions with `require(esm)` turned off, as if N
 
 So the build bundles the function with esbuild (`apps/api/scripts/bundle-function.mjs`): CommonJS and ES modules are linked together at build time, and nothing `require()`s an ES module at run time. Three packages stay outside the bundle and load from `node_modules`: `@node-rs/argon2` and `@libsql/client` (native binaries) and `@sentry/node` (it instruments modules as they load); the function imports all three as ES modules.
 
-CI checks it after the build: `pnpm --filter @codehired/api check:function` loads `api/index.js` with `require(esm)` off and asks it for `/api/health`. Run it after adding a dependency to the API.
+CI checks it after the build: `pnpm --filter @codehired/api check:function` loads `api/index.js` with `require(esm)` off and asks it for `/api/health` and `/api/health/embeddings`. Run it after adding a dependency to the API.
+
+### The embedding model
+
+Resume matching and search by meaning (#233) turn text into vectors with a small sentence model, [`all-MiniLM-L6-v2`](https://huggingface.co/Xenova/all-MiniLM-L6-v2) quantized to 8 bits (ONNX, 384 dimensions), that the API function runs itself with [`onnxruntime-node`](https://www.npmjs.com/package/onnxruntime-node) on the CPU. No outside API and no key: Groq has no embeddings, and the free plans that do would be one more account.
+
+- **The files** come from the Hugging Face revision pinned in [`apps/api/src/embeddings/models.ts`](../apps/api/src/embeddings/models.ts), and every file's SHA-256 is checked; a changed file is refused. `pnpm models:fetch` writes them to `apps/api/models` (gitignored). The build runs it, and `includeFiles` in `vercel.json` adds them to the function, with ONNX Runtime's Linux x64 library (`onnxruntime-node` is outside the bundle, like the other native packages).
+- **Size.** The function is about 88 MB unzipped: ONNX Runtime's Linux library 47 MB, the model 24 MB, the rest of the API 17 MB. Vercel's limit is 250 MB. The npm package holds the library for every system (288 MB); only the Linux one is included.
+- **Cold start.** Measured on a preview deployment (2026-12-18) through `GET /api/health/embeddings`: the first request of a new instance loads the model in 194 ms and embeds a query in 10 ms; on a warm instance a query takes 3 ms. Locally (one thread) a 256-token posting takes about 31 ms. Search responses say where the time went in a `Server-Timing` header (`model`, `embed`, `db`).
+- **Jobs are embedded on GitHub's runners**, not on Vercel: the [`Ingest jobs`](../.github/workflows/ingest.yml) workflow runs `pnpm embed` after every ingestion, for the listed jobs that have no vector or whose text changed. The function only embeds what a request brings: a search's text, and a resume once, when it is uploaded or first matched (it is stored, like the job vectors, in Turso).
+- **Without the files** (a build that couldn't download them, Docker, `pnpm dev` before `pnpm models:fetch`) the API still starts: search by meaning answers `503`, and "Recommended for you" falls back to the fit score.
 
 ## The agent demo
 

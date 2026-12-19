@@ -156,9 +156,12 @@ async function loadDraft (result: ResumeChanges, changed: string): Promise<Resum
 
 type DraftState = { status: 'loading' } | { status: 'ready', draft: ResumeDraft } | { status: 'error', message: string }
 
-function useResumeDraft (result: ResumeChanges, changed: string) {
-  const [state, setState] = useState<DraftState>({ status: 'loading' })
+// `ready`: a draft the page has already (the sample demo, #230): nothing is loaded
+function useResumeDraft (result: ResumeChanges, changed: string, ready?: ResumeDraft) {
+  const [state, setState] = useState<DraftState>(ready ? { status: 'ready', draft: ready } : { status: 'loading' })
+  const given = ready !== undefined
   useEffect(() => {
+    if (given) return
     let current = true
     loadDraft(result, changed)
       .then((draft) => { if (current) setState({ status: 'ready', draft }) })
@@ -168,7 +171,7 @@ function useResumeDraft (result: ResumeChanges, changed: string) {
         setState({ status: 'error', message: error instanceof Error && error.message ? error.message : "Couldn't load your resume. Try again." })
       })
     return () => { current = false }
-  }, [result, changed])
+  }, [result, changed, given])
   const setDraft = (draft: ResumeDraft) => setState({ status: 'ready', draft })
   return [state, setDraft] as const
 }
@@ -182,11 +185,13 @@ interface TailoredResumeProps {
   changed: string
   // What the changed side of the editor is called
   label?: string
+  // The draft, when the page has it already; otherwise it's loaded from the user's resume
+  draft?: ResumeDraft
 }
 
 // The full rewritten resume, to edit and download
-export function TailoredResume ({ result, title, fileName, changed, label }: TailoredResumeProps) {
-  const [draft, setDraft] = useResumeDraft(result, changed)
+export function TailoredResume ({ result, title, fileName, changed, label, draft: ready }: TailoredResumeProps) {
+  const [draft, setDraft] = useResumeDraft(result, changed, ready)
   const sources = sourceMap(result)
 
   const resume = async (): Promise<PlainDocument> => {

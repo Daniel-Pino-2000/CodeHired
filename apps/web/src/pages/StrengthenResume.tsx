@@ -1,9 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
+import { AiPausedNotice } from '../components/AiPausedNotice.tsx'
 import { GapQuestionsForm, RemovedByChecks, TailoredResume } from '../components/TailoredResume.tsx'
 import tailorStyles from '../components/TailorApplication.module.css'
 import { useStrengthening } from '../hooks/useTailoring.ts'
 import type { TargetDemand, TargetRoles } from '../services/agent.ts'
+import { useAiPaused } from '../store/aiStatusStore.ts'
 import { levelLabel } from '../utils/format.ts'
 import profileStyles from './Profile.module.css'
 import styles from './StrengthenResume.module.css'
@@ -87,13 +89,16 @@ function WorthLearning ({ targets }: { targets: TargetRoles }) {
 export default function StrengthenResumePage () {
   const { step, asked, questions, result, error, start, write, edit } = useStrengthening()
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const paused = useAiPaused()
 
-  // What the target jobs ask for is read on arrival: it calls no model
+  // What the target jobs ask for is read on arrival: it calls no model. Not while the AI features
+  // are paused (#220): the page shows why instead
   useEffect(() => {
+    if (paused) return
     // On a timer, so React's second run of effects in development starts it only once
     const timer = setTimeout(() => { void start() }, 0)
     return () => clearTimeout(timer)
-  }, [start])
+  }, [start, paused])
 
   async function submit (event: FormEvent) {
     event.preventDefault()
@@ -118,7 +123,8 @@ export default function StrengthenResumePage () {
         </p>
       </header>
 
-      <div className={styles.body} aria-live='polite' aria-busy={busy}>
+      {paused && <AiPausedNotice />}
+      <div className={styles.body} aria-live='polite' aria-busy={busy} hidden={paused}>
         {step === 'asking' && <p className={tailorStyles.hint}>Reading your target roles…</p>}
 
         {error && step === 'idle' && (

@@ -212,6 +212,181 @@
     }
   },
   {
+    "name": "five office days are a gap for a hybrid-only candidate (#241)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "remote",
+        "hybrid"
+      ]
+    },
+    "score": 88,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "office_days",
+        "requirement": "Onsite 5 days a week",
+        "quote": "Onsite in Boston, MA 5 days a week",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "reasons": [
+        "Fit score 88/100: Strong fit.",
+        "Not a fit: the posting requires Onsite 5 days a week."
+      ]
+    }
+  },
+  {
+    "name": "a fully on-site role is a gap for a hybrid-only candidate",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "hybrid"
+      ]
+    },
+    "score": 88,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "office_days",
+        "requirement": "Fully on-site",
+        "quote": "This is a fully on-site role in our London office.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "reasons": [
+        "Fit score 88/100: Strong fit.",
+        "Not a fit: the posting requires Fully on-site."
+      ]
+    }
+  },
+  {
+    "name": "five office days are fine for someone open to onsite",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "remote",
+        "onsite"
+      ]
+    },
+    "score": 88,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "office_days",
+        "requirement": "Onsite 5 days a week",
+        "quote": "Onsite in Boston, MA 5 days a week",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 88/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "a part-week range is fine for someone open to hybrid",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "hybrid"
+      ]
+    },
+    "score": 88,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "office_days",
+        "requirement": "In office 2-3 days a week",
+        "quote": "Expect to be in the office 2-3 days a week.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 88/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "office days with no schedule stay unknown for a hybrid-only candidate",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "senior"
+      ],
+      "workplaces": [
+        "remote",
+        "hybrid"
+      ]
+    },
+    "score": 88,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "office_days",
+        "requirement": "Onsite in Boston",
+        "quote": "This role is onsite in Boston, MA.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "reasons": [
+        "Fit score 88/100: Strong fit."
+      ]
+    }
+  },
+  {
     "name": "too many years for the most senior wanted level",
     "candidate": {
       "skills": [
@@ -863,8 +1038,8 @@
       },
       {
         "category": "required_skill",
-        "requirement": "Salesforce administration",
-        "quote": "You must administer our Salesforce org.",
+        "requirement": "Zendesk administration",
+        "quote": "You must administer our Zendesk account.",
         "required": true
       },
       {
@@ -890,6 +1065,128 @@
       "verdict": "stretch",
       "reasons": [
         "Fit score 40/100: Stretch."
+      ]
+    }
+  },
+  {
+    "name": "a slash inside CI/CD is no choice (#242)",
+    "candidate": {
+      "skills": [
+        "aws"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 70,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "AWS, Terraform, and modern observability and CI/CD tooling",
+        "quote": "Experience with AWS, Terraform, and modern observability and CI/CD tooling.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "stretch",
+      "reasons": [
+        "Fit score 70/100: Possible fit.",
+        "Stretch: the posting requires AWS, Terraform, and modern observability and CI/CD tooling."
+      ]
+    }
+  },
+  {
+    "name": "a slash between two named technologies is a choice (#242)",
+    "candidate": {
+      "skills": [
+        "vue"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 70,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "React/Vue",
+        "quote": "Strong experience with React/Vue.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets"
+      ],
+      "verdict": "possible",
+      "reasons": [
+        "Fit score 70/100: Possible fit."
+      ]
+    }
+  },
+  {
+    "name": "a slash inside PL/SQL is no choice (#242)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 70,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "Python and PL/SQL",
+        "quote": "Write Python and PL/SQL daily.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "stretch",
+      "reasons": [
+        "Fit score 70/100: Possible fit.",
+        "Stretch: the posting requires Python and PL/SQL."
+      ]
+    }
+  },
+  {
+    "name": "Go at the end of a requirement is a technology (#253)",
+    "candidate": {
+      "skills": [
+        "go"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 70,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "Python or Go",
+        "quote": "Production experience with Python or Go.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets"
+      ],
+      "verdict": "possible",
+      "reasons": [
+        "Fit score 70/100: Possible fit."
       ]
     }
   }

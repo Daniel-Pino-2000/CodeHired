@@ -4,7 +4,9 @@ import type { HandleUploadPresignedBody } from '@vercel/blob/client'
 import type { Request, Response } from 'express'
 import { z } from 'zod'
 import { CONFIG } from '../config.js'
+import type { EmbedderSource } from '../embeddings/embedder.js'
 import { tagTechnologies } from '../ingest/technologies.js'
+import { EmbeddingModel } from '../models/embedding.js'
 import { ProfileModel } from '../models/profile.js'
 import { ResumeModel, ResumeStructureModel, type StoredResume } from '../models/resume.js'
 import { extractResumeText, RESUME_EXTENSIONS, UnreadableResumeError } from '../resume/extract.js'
@@ -95,7 +97,19 @@ async function removeReplacedFile (storage: ResumeStorage, userId: number, pathn
   }
 }
 
-export function createResumeController (storage: ResumeStorage | null) {
+// The new resume's vector (#233), so its matches are ready when the page opens. A failure only
+// leaves it to be made on first use (GET /me/matches): the upload still succeeds.
+async function embedResume (embedder: EmbedderSource | undefined, userId: number, text: string) {
+  if (!embedder || text.trim() === '') return
+  try {
+    const model = await embedder()
+    if (model) await EmbeddingModel.saveResumeVector(userId, model.model, text, await model.embedLong(text))
+  } catch (error) {
+    console.error(`Couldn't embed the resume of user ${userId}:`, error instanceof Error ? error.message : error)
+  }
+}
+
+export function createResumeController (storage: ResumeStorage | null, embedder?: EmbedderSource) {
   return {
     async get (req: Request, res: Response) {
       const userId = req.user!.id
@@ -156,6 +170,7 @@ export function createResumeController (storage: ResumeStorage | null) {
         textTruncated: extracted.truncated
       })
       if (previousPathname) await removeReplacedFile(storage, userId, previousPathname)
+      await embedResume(embedder, userId, saved.text)
       return res.status(201).json(await toResumeFile(userId, saved))
     },
 

@@ -112,29 +112,30 @@ describe('from the structured resume', () => {
       skills('S5', ['AWS', 'Python', 'Kafka'])
     ])
     expect(draftParagraphs(draft)).toEqual([
-      'Ada Lovelace',
+      { text: 'Ada Lovelace', kind: 'name' },
       'Backend engineer',
       'ada@example.com',
       '',
-      'Summary',
+      { text: 'Summary', kind: 'section' },
       'Builds billing systems',
       '',
-      'Experience',
-      'Backend Engineer | Initech | 2020 – 2024',
+      { text: 'Experience', kind: 'section' },
+      { text: 'Backend Engineer | Initech | 2020 – 2024', kind: 'entry' },
       '• Built Python REST APIs on AWS',
       '• Wrote the API runbook',
       '• Ran the deploys',
       '• Ran Kafka consumers at Initech',
       '',
-      'Education',
-      'BSc | State University | 2019',
+      { text: 'Education', kind: 'section' },
+      { text: 'BSc | State University | 2019', kind: 'entry' },
       '',
-      'Skills',
+      { text: 'Skills', kind: 'section' },
       'AWS, Python, Kafka',
       '',
-      'Projects',
+      { text: 'Projects', kind: 'section' },
       '• Open-source Python CLI'
     ])
+
     expect(lineOf(draft, 'k1')).toMatchObject({ original: 'Python, AWS', text: 'AWS, Python, Kafka' })
   })
 
@@ -207,8 +208,8 @@ describe('editing', () => {
     let draft = removeLine(structuredDraft(RESUME, [], []), 'b4')
     draft = removeLine(removeLine(draft, 'b2'), 'b3')
     const paragraphs = draftParagraphs(draft)
-    expect(paragraphs).not.toContain('Projects')
-    expect(paragraphs).toContain('Backend Engineer | Initech | 2020 – 2024')
+    expect(paragraphs).not.toContainEqual({ text: 'Projects', kind: 'section' })
+    expect(paragraphs).toContainEqual({ text: 'Backend Engineer | Initech | 2020 – 2024', kind: 'entry' })
   })
 })
 
