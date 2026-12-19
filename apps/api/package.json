@@ -13,6 +13,8 @@
     "db:seed": "tsx --env-file-if-exists=.env src/db/reset.ts",
     "ingest": "tsx --env-file-if-exists=.env src/ingest/cli.ts",
     "companies:check": "tsx src/ingest/check-companies.ts",
+    "embed": "tsx --env-file-if-exists=.env src/embeddings/cli.ts",
+    "models:fetch": "tsx src/embeddings/fetch-cli.ts",
     "skills:other": "tsx --env-file-if-exists=.env src/db/other-skills.ts",
     "alerts": "tsx --env-file-if-exists=.env src/alerts/cli.ts",
     "digest": "tsx --env-file-if-exists=.env src/digest/cli.ts",
@@ -23,6 +25,7 @@
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.96",
     "@codehired/shared": "workspace:*",
+    "@huggingface/tokenizers": "^0.2.0",
     "@libsql/client": "^0.18.0",
     "@node-rs/argon2": "^2.2.2",
     "@sentry/node": "^11.23.0",
@@ -32,6 +35,7 @@
     "express-rate-limit": "^8.7.4",
     "fflate": "^0.8.4",
     "jose": "^6.2.18",
+    "onnxruntime-node": "1.30.0",
     "sanitize-html": "2.18.1",
     "unpdf": "^3.0.0",
     "zod": "^4.6.7"

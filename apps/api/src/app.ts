@@ -1,6 +1,7 @@
 import express from 'express'
 import { CONFIG } from './config.js'
 import type { RateLimitOptions } from './middlewares/auth.js'
+import { type EmbedderSource, sharedEmbedder } from './embeddings/embedder.js'
 import { cors } from './middlewares/cors.js'
 import { errorHandler, notFound } from './middlewares/errors.js'
 import { createAccountRouter } from './routes/account.js'
@@ -18,8 +19,10 @@ import { sourcesRouter } from './routes/sources.js'
 import { verificationMailFromConfig } from './verification/send.js'
 
 // The app is created separately from `listen()` so tests can import it without opening a port
-export function createApp ({ authRateLimit, ai, admin, resume, verification = verificationMailFromConfig(), resendLimits }: {
+export function createApp ({ authRateLimit, ai, admin, resume, verification = verificationMailFromConfig(), resendLimits, embedder = sharedEmbedder }: {
   authRateLimit?: RateLimitOptions
+  // The sentence-embedding model (#233), loaded on first use; tests pass a fake one
+  embedder?: EmbedderSource
   admin?: AdminRouterOptions
   ai?: AiRouterOptions
   resume?: Partial<ResumeRouterOptions>
@@ -28,6 +31,7 @@ export function createApp ({ authRateLimit, ai, admin, resume, verification = ve
   resendLimits?: AuthRouterOptions['resendLimits']
 } = {}) {
   const app = express()
+  let loadedOnce = false
 
   app.disable('x-powered-by')
   app.set('trust proxy', CONFIG.TRUST_PROXY)
@@ -36,6 +40,27 @@ export function createApp ({ authRateLimit, ai, admin, resume, verification = ve
 
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok' })
+  })
+
+  // Whether the embedding model runs here, and how long it took to load (#233). Answers without
+  // the database. `coldStart` is true on the request that loaded the model.
+  app.get('/health/embeddings', async (_req, res) => {
+    const wasLoaded = loadedOnce
+    const started = performance.now()
+    const model = await embedder()
+    const loadMs = Math.round(performance.now() - started)
+    loadedOnce = true
+    if (!model) return res.status(503).json({ status: 'unavailable' })
+    const embedStarted = performance.now()
+    await model.embed(['Senior backend engineer, Go and Kafka, remote'], 'query')
+    res.json({
+      status: 'ok',
+      model: model.model,
+      coldStart: !wasLoaded,
+      loadMs: wasLoaded ? 0 : loadMs,
+      embedMs: Math.round(performance.now() - embedStarted),
+      sinceProcessStartMs: Math.round(performance.now())
+    })
   })
 
   app.use('/jobs', jobsRouter)
