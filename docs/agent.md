@@ -167,6 +167,66 @@ each posting live in the agent's database (`codehired_agent/db.py`): in memory f
 Turso database when hosted. Behind a proxy, run uvicorn with `--forwarded-allow-ips` so the client
 IP is the user's, not the proxy's.
 
+### Streaming the answer (#235)
+
+The assistant page asks `POST /agent/chat/stream` (same body) and shows the answer as the model
+writes it. Every check comes first and refuses with the same HTTP errors as `/agent/chat` (the
+pause's `503 ai_paused`, `401`, `403 email_unverified`, the `429`s of the rate limit, the day's
+budget and the user's messages), so a refused chat never opens a stream. Then the answer is a
+stream of server-sent events (`codehired_agent/chat_stream.py`):
+
+| Event | Data | The page |
+| --- | --- | --- |
+| `start` | `{"chats_left_today": 4}` | The checks passed |
+| `tool` | `{"id", "name", "arguments"}` | A status line while the tool runs: "Searching jobs…" |
+| `tool_result` | `{"id", "name", "ok"}` | The line becomes "Searched jobs (technology: python)" |
+| `text` | `{"text": "One remote"}` | Appends to the answer, rendered as Markdown |
+| `text_reset` | `{}` | Drops the text so far: it led up to tool calls, so it isn't the answer (the non-streamed chat never shows it either) |
+| `done` | The whole `/agent/chat` reply | Replaces the streamed text with `answer`, adds the pending saves and the messages left |
+| `error` | `{"detail": "..."}` | The run failed after the stream opened: the message and the question go back to the box |
+
+A `: keepalive` comment goes out after 15 quiet seconds (a slow tool), so no proxy closes the
+stream. `done.answer` is the answer to keep: for a run that stops early (the step limit, the token
+budget, a model that fails midway or runs out of its daily quota) it is that message, which the
+text events never carry.
+
+- **Model calls stream too.** `OpenAICompatProvider.stream` sends `stream: true` with
+  `stream_options.include_usage`, yields the text pieces as they arrive, puts tool calls back
+  together from their fragments and reads the usage from the last chunk (Groq's `x_groq.usage`
+  too; a server that sends none gets an estimate). A 429 comes before the first chunk, so
+  `RetryOnRateLimit` waits it out as for `complete`, and `MonitoredProvider` writes one row per
+  streamed call with its tokens. The pause switch, the token budget and the per-user messages
+  apply as before.
+- **Stop.** The page's Stop button aborts the request. The server sees the client go and cancels
+  the run: the model call stops (its row has step `stopped`, outcome `ok` and estimated tokens: the
+  usage comes only in a stream's last chunk), and the tokens of the calls that finished count
+  against the day's budget. What had arrived stays on the page, marked "Stopped."; with no text
+  yet, the question goes back to the message box. The admin page leaves stopped calls out of the
+  latency percentiles.
+- **Fallback.** Where `/agent/chat/stream` answers 404 or 405 (an agent from before #235), the page
+  asks `/agent/chat` instead, and a JSON answer from the stream route is read as the reply. A stream
+  that breaks midway (a dropped connection, the function's 120 s limit) says "The answer was cut
+  off" and gives the question back; it isn't sent again by itself, since the first try already used
+  a message and tokens.
+- **Not streamed:** the fit check, tailoring, strengthening and resume parsing. Their output is
+  checked before anyone sees it (the schema, the claims code and the verifier model), so there is
+  nothing to show until the checks are done.
+
+**Time to the first answer text.** Measured on local Ollama (`qwen3-8b-16k`, this project's
+development model, on the owner's machine) against `uvicorn`, two runs each, on 2026-12-19. Before
+#235 the first text is the whole reply.
+
+| Request | Before: whole reply | After: first status line | After: first text | After: whole reply |
+| --- | --- | --- | --- | --- |
+| "Find remote Python jobs for a junior developer." (a tool call, 2 model calls) | 26.6 s, 29.7 s | 6.7 s, 14.2 s | 16.6 s, 22.1 s | 25.0 s, 32.7 s |
+| A two-sentence answer with no tool (1 model call) | 6.2 s, 5.8 s | — | 3.9 s, 3.9 s | 5.2 s, 5.1 s |
+
+qwen3 thinks before it writes (its reasoning isn't shown), so the first text waits for the
+thinking; then tokens come about every 25 ms. In the browser, "Searching jobs…" showed at 11.0 s
+and the answer began at 16.1 s, rendering token by token. Production (Groq `gpt-oss-120b`) still
+has to be timed live: Groq writes several hundred tokens a second, so there the gain is mostly the
+status line while tools run and an answer that starts before it ends.
+
 ## The fit check: "Am I a good fit?" (#132)
 
 The job page's **Am I a good fit?** button reads the posting against the signed-in user's profile
@@ -627,7 +687,7 @@ redeploy; the GitHub variable takes effect on the next workflow run. A user find
 `/api/auth/me` while signed in (`user.id`).
 
 - **The agent:** while paused, every route that may call the model (`POST /agent/chat`,
-  `/agent/fit-check`, `/agent/tailor/questions`, `/agent/tailor`, `/agent/strengthen/questions`,
+  `/agent/chat/stream`, `/agent/fit-check`, `/agent/tailor/questions`, `/agent/tailor`, `/agent/strengthen/questions`,
   `/agent/strengthen`, `/agent/resume/parse`) first answers
   `503 {"detail": "<the notice>", "code": "ai_paused", "back_by": ...}`, before the rate limit,
   the budget or any read. With an allowlist and a session cookie it asks the API who is signed in
@@ -662,7 +722,7 @@ strengthening hand their `removed` list over once the document is done.
 | --- | --- |
 | `at` | When the call started (Unix seconds) |
 | `feature` | `chat`, `fit-check`, `tailor-questions`, `tailor`, `strengthen`, `resume-parse`, `digest-read` |
-| `step` | The structured answer the call asked for (`fit_check`, `tailoring`, `verification`, `strengthening`, `resume`), `tools` for a chat step, `none` for a paused request |
+| `step` | The structured answer the call asked for (`fit_check`, `tailoring`, `verification`, `strengthening`, `resume`), `tools` for a chat step, `stopped` for a streamed chat step the user stopped (#235; estimated tokens, left out of the latency percentiles), `none` for a paused request |
 | `prompt_version` | The feature's prompt version (`prompts/__init__.py`) |
 | `model` | The model's name |
 | `input_tokens`, `output_tokens` | As the provider reported them; 0 for a call that failed |

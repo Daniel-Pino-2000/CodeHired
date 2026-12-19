@@ -6,7 +6,8 @@ one (to answer with ids the tools returned). The provider records every request 
 
 import itertools
 import json
-from collections.abc import Callable, Iterable, Iterator
+import re
+from collections.abc import AsyncGenerator, Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,12 +16,23 @@ from codehired_agent.providers.base import (
     JsonSchema,
     Message,
     ProviderError,
+    ProviderUnavailable,
+    StreamItem,
     ToolCall,
     ToolSpec,
     Usage,
 )
 
-ScriptStep = ChatResponse | Callable[[list[Message]], ChatResponse]
+
+@dataclass(frozen=True)
+class Broken:
+    """A step whose connection breaks: a stream sends `text`, then fails; `complete` fails."""
+
+    text: str = ""
+    error: str = "The model's answer was cut off."
+
+
+ScriptStep = ChatResponse | Broken | Callable[[list[Message]], ChatResponse]
 
 _ids = itertools.count(1)
 
@@ -68,6 +80,27 @@ class ScriptedProvider:
         *,
         response_schema: JsonSchema | None = None,
     ) -> ChatResponse:
+        step = self._next(messages, tools, response_schema)
+        if isinstance(step, Broken):
+            raise ProviderUnavailable(step.error)
+        return step
+
+    async def stream(
+        self, messages: list[Message], tools: list[ToolSpec]
+    ) -> AsyncGenerator[StreamItem]:
+        """The step's text a word at a time, then the whole response (#235)."""
+        step = self._next(messages, tools, None)
+        text = step.text
+        for piece in re.findall(r"\S*\s*", text):
+            if piece:
+                yield piece
+        if isinstance(step, Broken):
+            raise ProviderUnavailable(step.error)
+        yield step
+
+    def _next(
+        self, messages: list[Message], tools: list[ToolSpec], response_schema: JsonSchema | None
+    ) -> ChatResponse | Broken:
         self.requests.append(Request(list(messages), list(tools), response_schema))
         step = next(self._script, None)
         if step is None:

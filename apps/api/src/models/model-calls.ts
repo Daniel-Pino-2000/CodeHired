@@ -55,7 +55,7 @@ export class ModelCallModel {
     }
 
     const latencyRows = await db.execute({
-      sql: 'SELECT feature, outcome, latency_ms FROM agent_model_calls WHERE at >= ? ORDER BY feature, latency_ms',
+      sql: 'SELECT feature, step, outcome, latency_ms FROM agent_model_calls WHERE at >= ? ORDER BY feature, latency_ms',
       args: [since]
     })
     const byFeature = new Map<string, { calls: number, errors: number, rateLimited: number, latencies: number[] }>()
@@ -67,7 +67,8 @@ export class ModelCallModel {
       const outcome = String(row.outcome)
       if (outcome === 'error') entry.errors += 1
       if (outcome === 'rate-limited' || outcome === 'daily-limit') entry.rateLimited += 1
-      if (outcome === 'ok') entry.latencies.push(Number(row.latency_ms))
+      // A streamed chat call the user stopped (#235) ends early: its time says nothing of the model's
+      if (outcome === 'ok' && row.step !== 'stopped') entry.latencies.push(Number(row.latency_ms))
     }
     const features = [...byFeature.entries()].map(([feature, entry]) => ({
       feature,

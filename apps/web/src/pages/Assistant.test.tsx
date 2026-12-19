@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { User } from '@codehired/shared/api'
 import type { ChatReply } from '../services/agent.ts'
+import { AI_PAUSED_MESSAGE, useAiStatusStore } from '../store/aiStatusStore.ts'
 import { useApplicationsStore } from '../store/applicationsStore.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import AssistantPage from './Assistant.tsx'
@@ -21,6 +22,22 @@ const REPLY: ChatReply = {
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+
+// POST /agent/chat/stream's server-sent events (#235)
+const frame = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+const SSE = { 'Content-Type': 'text/event-stream' }
+
+// A stream the test writes to as it goes; `close` ends it, as the server or a dropped connection would
+function liveStream () {
+  const encoder = new TextEncoder()
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({ start (c) { controller = c } })
+  return {
+    response: new Response(body, { headers: SSE }),
+    send: (event: string, data: unknown) => controller.enqueue(encoder.encode(frame(event, data))),
+    close: () => controller.close()
+  }
+}
 
 const renderPage = (path = '/assistant') => render(<MemoryRouter initialEntries={[path]}><AssistantPage /></MemoryRouter>)
 
@@ -118,14 +135,14 @@ describe('AssistantPage', () => {
     expect(screen.getByText('Searched jobs')).toBeInTheDocument()
     expect(screen.getByText('(technology: python, workplace: remote)')).toBeInTheDocument()
     expect(screen.getByText('4 messages left today.')).toBeInTheDocument()
-    expect(fetch).toHaveBeenLastCalledWith('/agent/chat', expect.objectContaining({
+    expect(fetch).toHaveBeenLastCalledWith('/agent/chat/stream', expect.objectContaining({
       method: 'POST',
       credentials: 'include',
       body: JSON.stringify({ message: 'remote python jobs?', history: [] })
     }))
 
     await ask('and in Go?')
-    expect(fetch).toHaveBeenLastCalledWith('/agent/chat', expect.objectContaining({
+    expect(fetch).toHaveBeenLastCalledWith('/agent/chat/stream', expect.objectContaining({
       body: JSON.stringify({
         message: 'and in Go?',
         history: [
@@ -201,5 +218,138 @@ describe('AssistantPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(detail)
     expect(screen.queryByRole('link', { name: /recorded conversation/ })).not.toBeInTheDocument()
+  })
+
+  describe('the streamed answer (#235)', () => {
+    test('shows each tool while it runs, then the answer as it is written, then the reply', async () => {
+      const stream = liveStream()
+      const fetch = vi.fn(async () => stream.response)
+      vi.stubGlobal('fetch', fetch)
+      renderPage()
+
+      await ask('remote python jobs?')
+      expect(fetch).toHaveBeenCalledWith('/agent/chat/stream', expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Accept: 'text/event-stream' })
+      }))
+
+      stream.send('start', { chats_left_today: 4 })
+      stream.send('tool', { id: 'c1', name: 'search_jobs', arguments: { technology: 'python' } })
+      expect(await screen.findByText('Searching jobs…')).toBeInTheDocument()
+      expect(screen.getByText(/Working on it/)).toBeInTheDocument()
+
+      stream.send('tool_result', { id: 'c1', name: 'search_jobs', ok: true })
+      expect(await screen.findByText('Searched jobs')).toBeInTheDocument()
+
+      // Text before more tool calls is taken back
+      stream.send('text', { text: 'Let me check.' })
+      expect(await screen.findByText('Let me check.')).toBeInTheDocument()
+      stream.send('text_reset', {})
+      stream.send('text', { text: 'One remote Python job: ' })
+      expect(await screen.findByText('One remote Python job:')).toBeInTheDocument()
+      expect(screen.queryByText('Let me check.')).not.toBeInTheDocument()
+      expect(screen.queryByText(/Working on it/)).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+
+      stream.send('text', { text: 'Backend Engineer at Acme.' })
+      stream.send('done', REPLY)
+      stream.close()
+
+      expect(await screen.findByText(REPLY.answer)).toBeInTheDocument()
+      expect(screen.getByText('4 messages left today.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
+      expect(screen.getAllByText('Searched jobs')).toHaveLength(1)
+    })
+
+    test('Stop keeps what had arrived, marked as stopped, and aborts the request', async () => {
+      const stream = liveStream()
+      let signal: AbortSignal | undefined
+      vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+        signal = init.signal ?? undefined
+        return stream.response
+      }))
+      renderPage()
+
+      await ask('remote python jobs?')
+      stream.send('text', { text: 'One remote Python' })
+      expect(await screen.findByText('One remote Python')).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+
+      expect(signal?.aborted).toBe(true)
+      expect(screen.getByText('One remote Python')).toBeInTheDocument()
+      expect(screen.getByText('Stopped.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      // The partial answer is part of the conversation from now on
+      expect(sessionStorage.getItem('codehired:assistant')).toContain('"stopped":true')
+    })
+
+    test('Stop before any text gives the question back', async () => {
+      const stream = liveStream()
+      vi.stubGlobal('fetch', vi.fn(async () => stream.response))
+      renderPage()
+
+      await ask('remote python jobs?')
+      stream.send('tool', { id: 'c1', name: 'search_jobs', arguments: {} })
+      expect(await screen.findByText('Searching jobs…')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+
+      expect(screen.queryByText('remote python jobs?', { selector: 'p' })).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Message to the assistant')).toHaveValue('remote python jobs?')
+      expect(screen.queryByText('Stopped.')).not.toBeInTheDocument()
+    })
+
+    test('a stream that fails midway says so and gives the question back', async () => {
+      const stream = liveStream()
+      vi.stubGlobal('fetch', vi.fn(async () => stream.response))
+      renderPage()
+
+      await ask('remote python jobs?')
+      stream.send('text', { text: 'One remote' })
+      expect(await screen.findByText('One remote')).toBeInTheDocument()
+      stream.close()
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('The answer was cut off. Try again.')
+      expect(screen.queryByText('One remote')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Message to the assistant')).toHaveValue('remote python jobs?')
+    })
+
+    test("an error event shows the server's message", async () => {
+      const body = frame('start', { chats_left_today: 3 }) + frame('error', { detail: 'Something went wrong while answering. Try again.' })
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { headers: SSE })))
+      renderPage()
+
+      await ask('hi')
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong while answering. Try again.')
+    })
+
+    test('falls back to the answer in one piece where the stream is not served', async () => {
+      const fetch = vi.fn(async (url: string) => url === '/agent/chat/stream' ? json({ detail: 'Not Found' }, 404) : json(REPLY))
+      vi.stubGlobal('fetch', fetch)
+      renderPage()
+
+      await ask('remote python jobs?')
+
+      expect(await screen.findByText(REPLY.answer)).toBeInTheDocument()
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/agent/chat/stream', '/agent/chat'])
+      expect(fetch).toHaveBeenLastCalledWith('/agent/chat', expect.objectContaining({
+        body: JSON.stringify({ message: 'remote python jobs?', history: [] })
+      }))
+    })
+
+    test('a paused chat is refused before any stream, and the page shows the notice from then on', async () => {
+      const fetch = vi.fn(async () => json({ detail: 'The AI features are paused.', code: 'ai_paused' }, 503))
+      vi.stubGlobal('fetch', fetch)
+      renderPage()
+
+      await ask('hi')
+
+      expect(await screen.findByText('The AI features are paused.')).toBeInTheDocument()
+      expect(screen.queryByLabelText('Message to the assistant')).not.toBeInTheDocument()
+      expect(fetch).toHaveBeenCalledTimes(1)
+      useAiStatusStore.setState({ paused: false, message: AI_PAUSED_MESSAGE })
+    })
   })
 })

@@ -20,9 +20,11 @@ every step is recorded in a `Trajectory`.
 import asyncio
 import time
 import uuid
+from collections.abc import Callable
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from mcp.types import CallToolResult, ListToolsResult, TextContent
 from pydantic import ValidationError
@@ -31,9 +33,11 @@ from codehired_agent.mcp_server import TOOLS_VERSION
 from codehired_agent.prompts import SYSTEM_PROMPT_VERSION, system_prompt
 from codehired_agent.providers.base import (
     ChatProvider,
+    ChatResponse,
     Message,
     ProviderError,
     ProviderRateLimited,
+    StreamingChatProvider,
     ToolCall,
     ToolSpec,
 )
@@ -92,6 +96,48 @@ class AgentResult:
     pending_actions: list[PendingActionInfo] = field(default_factory=lambda: [])
 
 
+# What a streamed run tells its caller as it goes (#235): the chat shows a status line while a
+# tool runs, and the answer's text as the model writes it
+
+
+@dataclass(frozen=True)
+class TextDelta:
+    """A piece of the model's text."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class TextReset:
+    """The text streamed so far was a preamble to tool calls, not the answer: drop it."""
+
+
+@dataclass(frozen=True)
+class ToolStarted:
+    id: str
+    name: str
+    arguments: dict[str, Any] | str
+
+
+@dataclass(frozen=True)
+class ToolFinished:
+    id: str
+    name: str
+    ok: bool
+
+
+@dataclass(frozen=True)
+class StepFinished:
+    """A model call finished, with these tokens: what a stopped run has used so far."""
+
+    input_tokens: int
+    output_tokens: int
+
+
+AgentEvent = TextDelta | TextReset | ToolStarted | ToolFinished | StepFinished
+OnEvent = Callable[[AgentEvent], None]
+
+
 @dataclass(frozen=True)
 class _ToolOutcome:
     text: str
@@ -112,7 +158,10 @@ async def run_agent(
     user_message: str,
     history: list[Message] | None = None,
     guards: Guards = Guards(),
+    on_event: OnEvent | None = None,
 ) -> AgentResult:
+    """With `on_event`, each model call is streamed (where the provider can) and the run's
+    progress is reported as it happens (#235); the result is the same either way."""
     history = history or []
     started = time.perf_counter()
     trajectory = Trajectory(
@@ -145,7 +194,11 @@ async def run_agent(
 
         call_started = time.perf_counter()
         try:
-            response = await provider.complete(messages, tools)
+            if on_event is not None and hasattr(provider, "stream"):
+                streaming = cast(StreamingChatProvider, provider)
+                response = await _streamed(streaming, messages, tools, on_event)
+            else:
+                response = await provider.complete(messages, tools)
         except ProviderRateLimited as exc:
             trajectory.error = str(exc)
             return finish(
@@ -167,6 +220,8 @@ async def run_agent(
             ),
         )
         trajectory.steps.append(step)
+        if on_event is not None:
+            on_event(StepFinished(response.usage.input_tokens, response.usage.output_tokens))
 
         if not response.tool_calls:
             return finish("answer", response.text.strip() or EMPTY_ANSWER_MESSAGE)
@@ -180,7 +235,10 @@ async def run_agent(
         )
         # Every call the model asked for, concurrently; results go back in the order it asked
         outcomes = await asyncio.gather(
-            *(_run_tool(session, c, guards.tool_timeout_seconds) for c in response.tool_calls)
+            *(
+                _run_tool(session, c, guards.tool_timeout_seconds, on_event)
+                for c in response.tool_calls
+            )
         )
         for call, outcome in zip(response.tool_calls, outcomes, strict=True):
             step.tools.append(outcome.record)
@@ -193,7 +251,48 @@ async def run_agent(
     return finish("step_limit", STEP_LIMIT_MESSAGE.format(steps=guards.max_steps))
 
 
-async def _run_tool(session: ToolSession, call: ToolCall, limit_seconds: float) -> _ToolOutcome:
+async def _streamed(
+    provider: StreamingChatProvider,
+    messages: list[Message],
+    tools: list[ToolSpec],
+    on_event: OnEvent,
+) -> ChatResponse:
+    """One model call, streamed: its text goes to `on_event` as it comes. Text before tool calls
+    is not the answer (the non-streamed chat never shows it), so a `TextReset` takes it back."""
+    response: ChatResponse | None = None
+    sent_text = False
+    async with aclosing(provider.stream(messages, tools)) as items:
+        async for item in items:
+            if isinstance(item, ChatResponse):
+                response = item
+            elif item:
+                sent_text = True
+                on_event(TextDelta(item))
+    if response is None:
+        raise ProviderError("The model's answer was cut off.")
+    if response.tool_calls and sent_text:
+        on_event(TextReset())
+    return response
+
+
+async def _run_tool(
+    session: ToolSession, call: ToolCall, limit_seconds: float, on_event: OnEvent | None = None
+) -> _ToolOutcome:
+    if on_event is None:
+        return await _run_tool_quietly(session, call, limit_seconds)
+    on_event(
+        ToolStarted(
+            call.id, call.name, call.arguments if call.arguments is not None else call.raw_arguments
+        )
+    )
+    outcome = await _run_tool_quietly(session, call, limit_seconds)
+    on_event(ToolFinished(call.id, call.name, outcome.record.ok))
+    return outcome
+
+
+async def _run_tool_quietly(
+    session: ToolSession, call: ToolCall, limit_seconds: float
+) -> _ToolOutcome:
     started = time.perf_counter()
 
     def outcome(text: str, ok: bool, error: str | None = None) -> _ToolOutcome:

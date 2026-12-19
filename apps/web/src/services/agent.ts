@@ -5,7 +5,8 @@ import { signOutLocally } from '../store/authStore.ts'
 import { ApiError } from './api.ts'
 
 // The agent service (apps/agent/codehired_agent/app.py): POST /agent/fit-check (fitcheck.py), and
-// the assistant's POST /agent/chat and POST /agent/actions/:id/confirm. The agent speaks snake_case.
+// the assistant's POST /agent/chat (streamed: /agent/chat/stream, #235) and POST /agent/actions/:id/confirm.
+// The agent speaks snake_case.
 
 export type FitVerdict = 'strong' | 'possible' | 'stretch' | 'not_a_fit'
 
@@ -327,6 +328,91 @@ export async function sendChat (message: string, history: ChatTurn[], { signal }
   })
   if (!response.ok) throw await agentError(response)
   return await response.json() as ChatReply
+}
+
+// The streamed chat (#235): POST /agent/chat/stream answers with server-sent events
+// (apps/agent/codehired_agent/chat_stream.py). The events the page shows as they come:
+export type ChatStreamEvent =
+  // A tool call started ("Searching jobs…"), then finished
+  | { type: 'tool', id: string, name: string, arguments: ChatToolCall['arguments'] }
+  | { type: 'tool_result', id: string, name: string, ok: boolean }
+  // A piece of the answer; `text_reset` drops the text so far (it led up to tool calls)
+  | { type: 'text', text: string }
+  | { type: 'text_reset' }
+
+const CUT_OFF = 'The answer was cut off. Try again.'
+
+// One block of the stream ("event: text\ndata: {...}"), or null for a comment (": keepalive")
+function parseEvent (block: string): { name: string, data: unknown } | null {
+  let name = 'message'
+  const data: string[] = []
+  for (const line of block.split('\n')) {
+    if (line.startsWith('event:')) name = line.slice(6).trim()
+    else if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
+  }
+  if (data.length === 0) return null
+  try {
+    return { name, data: JSON.parse(data.join('\n')) }
+  } catch {
+    throw new ApiError(CUT_OFF, 502)
+  }
+}
+
+async function readChatStream (body: ReadableStream<Uint8Array>, onEvent: (event: ChatStreamEvent) => void): Promise<ChatReply> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer = (buffer + decoder.decode(value, { stream: true })).replaceAll('\r\n', '\n')
+      let end = buffer.indexOf('\n\n')
+      while (end !== -1) {
+        const event = parseEvent(buffer.slice(0, end))
+        buffer = buffer.slice(end + 2)
+        end = buffer.indexOf('\n\n')
+        if (event === null) continue
+        const data = event.data as Record<string, unknown>
+        switch (event.name) {
+          case 'done': return data as unknown as ChatReply
+          case 'error': throw new ApiError(typeof data.detail === 'string' ? data.detail : CUT_OFF, 502)
+          case 'tool':
+          case 'tool_result':
+          case 'text':
+          case 'text_reset':
+            onEvent({ type: event.name, ...data } as ChatStreamEvent)
+        }
+      }
+    }
+  } finally {
+    reader.cancel().catch(() => {})
+  }
+  // The connection closed before the reply: a dropped network, or the server's time limit
+  throw new ApiError(CUT_OFF, 502)
+}
+
+// The chat, streamed: `onEvent` gets the tools and the answer's text as they come, and the promise
+// the whole reply. Aborting the signal is the stop button: the server stops the run too.
+// Falls back to POST /agent/chat where the stream isn't served (a 404 or 405 from an older agent),
+// and reads a JSON answer as the reply; a paused or used-up chat answers the same errors as sendChat.
+export async function streamChat (
+  message: string,
+  history: ChatTurn[],
+  { signal, onEvent }: { signal?: AbortSignal, onEvent: (event: ChatStreamEvent) => void }
+): Promise<ChatReply> {
+  const response = await fetch(`${AGENT_URL ?? ''}/agent/chat/stream`, {
+    method: 'POST',
+    signal,
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify({ message, history: history.slice(-MAX_HISTORY) })
+  })
+  if (response.status === 404 || response.status === 405) return await sendChat(message, history, { signal })
+  if (!response.ok) throw await agentError(response)
+  const type = response.headers.get('Content-Type') ?? ''
+  if (!type.includes('text/event-stream') || response.body === null) return await response.json() as ChatReply
+  return await readChatStream(response.body, onEvent)
 }
 
 export async function confirmAction (id: string): Promise<ConfirmedAction> {
