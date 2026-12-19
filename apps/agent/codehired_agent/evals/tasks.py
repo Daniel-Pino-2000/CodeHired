@@ -36,6 +36,7 @@ CHECK_NAMES = frozenset(
         "answer",
         "not_answer",
         "no_save_claim",
+        "scores_from_tools",
     }
 )
 

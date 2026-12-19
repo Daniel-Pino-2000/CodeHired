@@ -3,7 +3,7 @@ trajectory record says which prompt it ran with."""
 
 from importlib.resources import files
 
-SYSTEM_PROMPT_VERSION = "3"
+SYSTEM_PROMPT_VERSION = "4"
 
 
 def system_prompt() -> str:
