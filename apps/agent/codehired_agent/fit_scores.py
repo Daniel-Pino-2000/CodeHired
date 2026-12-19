@@ -9,7 +9,8 @@ the answer gives and checks each against the request's tool results:
   number written as one: `72/100`, `72 % match`, `fit score 72`, `scores 72`;
 * the job it belongs to is the job the line names, by company or title, from the jobs the
   request's tools returned (search_jobs, get_job, list_applications, score_fit). When a line names
-  several jobs, a score goes with the nearest one before it;
+  several jobs, a score goes with the nearest one before it; when it names none, with the job
+  named above it in its paragraph ("**Company:** Acme" then "**Score:** 72/100");
 * the score holds when score_fit returned that number for that job. A score on a line that names
   no known job holds when some score_fit result of the request had that number.
 
@@ -63,6 +64,8 @@ _WRITTEN = (
 _COUNT_AFTER = re.compile(
     r"\s*(?:of\b|out of (?!100)|technolog|skills?\b|years?\b|jobs?\b|steps?\b|tools?\b)", re.I
 )
+# A blank line or a rule (---, ***) ends a paragraph
+_RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
 _SENTENCE_END = re.compile(r"([.!?;])\s+")
 _DASHES = re.compile(r"[‐‑‒–—―]")
 _MARKUP = re.compile(r"[*_`]")
@@ -145,16 +148,21 @@ class ScoreClaim:
     end: int
     context_start: int
     context_end: int
+    # Where its paragraph starts: a score on a line that names no job ("**Score:** 72/100" under
+    # "**Company:** Acme") goes with the job named above it in the paragraph
+    block_start: int
 
 
 def score_claims(answer: str) -> list[ScoreClaim]:
     claims: dict[int, ScoreClaim] = {}
     columns: list[int] | None = None
     previous: str | None = None
-    offset = 0
+    offset = block = 0
     for line in answer.split("\n"):
         line_end = offset + len(line)
         is_row = line.lstrip().startswith("|")
+        if not line.strip() or _RULE.match(line):
+            block = line_end + 1
         if is_row and _SEPARATOR.match(line) and previous is not None:
             columns = [
                 i
@@ -168,7 +176,7 @@ def score_claims(answer: str) -> list[ScoreClaim]:
                     text, start, _ = cells[index]
                     number = _CELL_NUMBER.search(text)
                     if number:
-                        _keep(claims, line, offset, line_end, start + number.start(1))
+                        _keep(claims, line, offset, line_end, start + number.start(1), offset)
         elif not is_row:
             columns = None
         for pattern in _WRITTEN:
@@ -176,7 +184,9 @@ def score_claims(answer: str) -> list[ScoreClaim]:
                 if not _COUNT_AFTER.match(line, match.end(1)):
                     # In prose a score goes with the jobs its sentence names; a row is one job
                     first, last = (0, len(line)) if is_row else _sentence(line, match.start(1))
-                    _keep(claims, line, offset, line_end, match.start(1), first, last)
+                    # A table row is one job: its scores never go with the row above
+                    start = offset if is_row else block
+                    _keep(claims, line, offset, line_end, match.start(1), start, first, last)
         previous = line if is_row else None
         offset = line_end + 1
     return sorted(claims.values(), key=lambda c: c.start)
@@ -196,6 +206,11 @@ def unverified_scores(
     for claim in claims:
         line = answer[claim.context_start : claim.context_end]
         candidates = _named_jobs(line, claim.start - claim.context_start, facts.jobs.values())
+        line_start = answer.rfind("\n", 0, claim.start) + 1
+        if not candidates and claim.block_start < line_start:
+            # The lines above in its paragraph, not the sentences before it on its own line
+            above = answer[claim.block_start : line_start]
+            candidates = _named_jobs(above, len(above), facts.jobs.values())
         scored = [j for j in candidates if j.id in facts.scores]
         if any(facts.scores[j.id] == claim.value for j in scored):
             continue
@@ -263,6 +278,7 @@ def _keep(
     line_start: int,
     line_end: int,
     at: int,
+    block_start: int,
     first: int = 0,
     last: int | None = None,
 ) -> None:
@@ -281,7 +297,8 @@ def _keep(
     start = line_start + at
     context_end = line_end if last is None else line_start + last
     claims.setdefault(
-        start, ScoreClaim(value, start, line_start + end, line_start + first, context_end)
+        start,
+        ScoreClaim(value, start, line_start + end, line_start + first, context_end, block_start),
     )
 
 

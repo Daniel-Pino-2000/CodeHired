@@ -212,3 +212,22 @@ async def test_the_task_fails_a_run_that_ranks_a_job_it_never_scored(
         assert unbacked_scores(run, fixtures) == ["37 (React Developer at Lumen Forms: not_scored)"]
         # The user never saw the invented score
         assert "Lumen Forms: not scored" in run.trajectory.answer
+
+
+def test_a_score_on_its_own_line_goes_with_the_job_named_above_it(facts: ToolFacts) -> None:
+    # Seen on qwen3-8b: each job a heading, its company and its score on lines of their own
+    text = (
+        "### 1. React Developer\n**Company:** Globex\n**Score:** 100/100\n\n---\n\n"
+        "### 2. Sr. Web Developer – React & Integrations\n**Company:** Concentrix\n"
+        "**Score:** 60/100\n\n"
+        "| Job | Note |\n| --- | --- |\n| Acme | fit score 90 |"
+    )
+    found = unverified_scores(text, facts)
+
+    assert [(p.problem, p.job_id, p.said) for _, p in found] == [
+        ("wrong_score", "b", 100),
+        ("not_scored", "e", 60),
+        ("wrong_score", "a", 90),
+    ]
+    repaired = repair(text, found)
+    assert "**Score:** 65/100" in repaired and "**Score:** not scored" in repaired

@@ -150,7 +150,8 @@ so one call scores every job a ranking needs; before that the model often scored
 time, a model call per job, and ran into Groq's per-minute token limit. After the model answers,
 `fit_scores.py` reads the scores it gave: numbers in a table's "Fit"/"Score" column and numbers
 written as scores (`72/100`, `fit score 72`). Each one goes with the job its table row or sentence
-names, by company or title, from the request's tool results. A score `score_fit` didn't return for
+names, by company or title, from the request's tool results; a score on a line that names no job
+goes with the job named above it in its paragraph. A score `score_fit` didn't return for
 that job is corrected in place, without another model call: a job it scored gets its real score,
 a job it never scored gets "not scored", and a note under the answer says so. A score from an
 earlier answer in the history may be repeated. The trajectory records the corrections
