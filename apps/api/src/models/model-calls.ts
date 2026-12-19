@@ -1,8 +1,10 @@
 import { db } from '../db/database.js'
+import { FeedbackModel } from './feedback.js'
 import type { ModelCallFeatureDay, ModelCallOutcome, ModelCallStats } from '../types.js'
 
 // The agent's model call rows (migration 026, written by apps/agent/codehired_agent/monitoring.py):
-// anonymous, no text. This only reads them, for the admin page (#232).
+// anonymous, no text. This only reads them, for the admin page (#232), with the feedback rows
+// (models/feedback.ts, #234).
 
 type Stats = Omit<ModelCallStats, 'modelTokensPerDay'>
 
@@ -110,7 +112,9 @@ export class ModelCallModel {
       perDay: [...perDay.values()],
       features,
       tokensPerDay,
-      removals
+      removals,
+      // How users treat the suggestions, over the same days (#234)
+      feedback: await FeedbackModel.stats(since)
     }
   }
 }

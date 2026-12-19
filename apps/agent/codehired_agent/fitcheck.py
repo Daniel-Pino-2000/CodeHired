@@ -264,8 +264,9 @@ class FitCheck(BaseModel):
     # What the description doesn't mention
     not_stated: list[Topic]
     skills_source: Literal["profile", "resume"]
-    # The model that read the posting
+    # The model that read the posting, and the prompt it read it with (for feedback, #234)
     model: str
+    prompt_version: str = FIT_CHECK_PROMPT_VERSION
     # Kept for the answer's shape: since #151 the model gives no verdict (it never sees the
     # candidate), so this is the fit score's band, before the requirements capped it
     model_verdict: Verdict
@@ -453,6 +454,7 @@ def compare(
         not_stated=not_stated,
         skills_source=fit.skills_source,
         model=requirements.model,
+        prompt_version=requirements.prompt_version,
         model_verdict=score_verdict(fit.score),
         unquoted_findings=requirements.unquoted_findings,
         input_tokens=requirements.input_tokens,

@@ -674,8 +674,8 @@ strengthening hand their `removed` list over once the document is done.
 **What it never holds:** prompt or response text, resume content, or a user id. A row is built
 only from names the code picks, numbers and the model's name; CHECK constraints keep the text
 columns short, and tests prove it (`apps/agent/tests/test_monitoring.py`,
-`apps/api/test/admin.test.ts`). Lines the user kept of a tailored document aren't recorded: the
-web app doesn't report them to the agent (#234, feedback, may add them).
+`apps/api/test/admin.test.ts`). What users do with the suggestions is recorded apart, in
+`agent_feedback` ([below](#how-users-treat-the-suggestions-234)).
 
 **It never fails a request.** A row write that fails, or takes over 3 seconds, is given up and
 logged by its exception's type only.
@@ -694,6 +694,61 @@ Reading it: a rising `rate-limited` share means the per-minute limit is tight fo
 `daily-limit` means the day's quota ran out; a p95 far above p50 usually means 429 waits (check
 `retries`); and more verifier removals per document after a prompt change is the regression the
 evals should have caught.
+
+## How users treat the suggestions (#234)
+
+The evaluations say what the model does on fictional cases; real use says which suggestions people
+keep. The tailoring editor (#135) already shows every suggestion in place, undoable and editable,
+so the web app records what the user did with each one, as names and numbers, in
+`agent_feedback` (migration `028_agent_feedback.sql`, written by `codehired_agent/feedback.py`).
+
+**When.** A row set is sent when the user takes something, never before:
+
+- **Downloading the tailored or strengthened resume** records each suggestion of it as `kept`
+  (in place as written), `edited` (with its edit distance) or `rejected` (turned down, removed or
+  emptied), with its kind: `replace`, `add` or `skills`. A later download of the same result
+  replaces the earlier rows, so what counts is the last version the user took.
+- **Copying or downloading the cover letter** records each paragraph the same way (`paragraph`).
+- **"Change my answers"** on a tailoring records its letter as `regenerated`: the user asked for
+  a new one.
+- **"Was this useful?"** under a tailored or strengthened result, and "Was this check right?"
+  under a fit check: a thumb up or down, and for a thumb down one optional reason chip ("Invented
+  something", "Too generic", "Wrong tone"). No free text. Pressing a thumb again takes it back.
+
+A result nobody downloaded or copied isn't counted. The sample demo (`/demo`) records nothing.
+
+**What a row holds:** the hour (`at`, rounded down), the feature (`tailor`, `strengthen`,
+`fit-check`), a random key the browser makes for the result (so a later download can replace its
+rows), the result's prompt version and model, the part, the outcome, the edit distance of an
+edit, and a thumb down's reason.
+
+**What it never holds:** resume or letter text, or anything that says who the user is. The edit
+distance is computed in the browser (`apps/web/src/utils/editDistance.ts`), so the text never
+leaves it; the agent refuses a request with any field it doesn't know (`extra="forbid"`), every
+text column is a name from a fixed list or a short pattern, and CHECK constraints refuse anything
+else. The feedback routes need a signed-in session, so nobody else can fill the table, but they
+don't write the user's id. Tests prove it: `apps/agent/tests/test_feedback.py` (the table's
+columns, text in known and unknown fields, the user's id and email),
+`apps/web/src/components/TailorApplication.test.tsx` (the request the editor sends holds none of
+the resume's or letter's words) and `apps/api/test/admin.test.ts`.
+
+**It never blocks the user.** The web app doesn't wait for the answer and ignores every error; the
+agent answers 204 even when the database fails or the API can't say who is signed in (it logs the
+exception's type only); the routes call no model, count against no model quota (their own limit:
+60 a minute per client) and aren't paused by `AI_FEATURES=paused`.
+
+**Pruning.** `digest-read` deletes rows older than 365 days and the oldest past 100,000, right after
+the model call rows.
+
+**The admin page** (`/admin/ai`) adds, for the same days: suggestions accepted (kept or edited,
+of all downloaded) per day for each feature and prompt version; a table of kept, edited, turned
+down and written again by prompt version and kind, with the mean edit; and the thumbs by feature
+and prompt version with each reason's count. A prompt version whose acceptance drops, or whose
+"invented something" count rises, is the one to look at.
+
+**Into the evals.** `uv run feedback-candidates` turns the "invented something" reports into
+candidate eval cases, which a person then writes with fictional text:
+[agent_eval.md](agent_eval.md#from-user-reports-to-eval-cases-234).
 
 ## Trajectory log
 

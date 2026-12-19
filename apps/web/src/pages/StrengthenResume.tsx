@@ -1,10 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { AiPausedNotice } from '../components/AiPausedNotice.tsx'
+import { RateResult } from '../components/RateResult.tsx'
 import { GapQuestionsForm, RemovedByChecks, TailoredResume } from '../components/TailoredResume.tsx'
 import tailorStyles from '../components/TailorApplication.module.css'
 import { useStrengthening } from '../hooks/useTailoring.ts'
 import type { TargetDemand, TargetRoles } from '../services/agent.ts'
+import { feedbackTarget } from '../services/feedback.ts'
 import { useAiPaused } from '../store/aiStatusStore.ts'
 import { levelLabel } from '../utils/format.ts'
 import profileStyles from './Profile.module.css'
@@ -88,6 +90,8 @@ function WorthLearning ({ targets }: { targets: TargetRoles }) {
 // Behind ProtectedRoute, and only where the agent is set up.
 export default function StrengthenResumePage () {
   const { step, asked, questions, result, error, start, write, edit } = useStrengthening()
+  // A new key for each result, so its feedback is its own (#234)
+  const feedback = useMemo(() => (result ? feedbackTarget('strengthen', result) : undefined), [result])
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const paused = useAiPaused()
 
@@ -161,12 +165,13 @@ export default function StrengthenResumePage () {
         {step === 'done' && result && (
           <div className={tailorStyles.result}>
             <WorthLearning targets={result.targets} />
-            <TailoredResume result={result} title='Your strengthened resume' fileName='resume-strengthened' changed={RESUME_CHANGED} label='Strengthened' />
+            <TailoredResume result={result} title='Your strengthened resume' fileName='resume-strengthened' changed={RESUME_CHANGED} label='Strengthened' feedback={feedback} />
             <RemovedByChecks result={result} />
+            {feedback && <RateResult target={feedback} />}
             <p className={tailorStyles.hint}>
               Written by AI from your resume and your answers only; every change shows the lines it came from, and two
-              checks removed anything they couldn't trace. Your own edits aren't checked. Nothing is saved or sent:
-              download what you want to keep, and read it before you use it. <button type='button' className={tailorStyles.link} onClick={edit}>Change my answers</button>
+              checks removed anything they couldn't trace. Your own edits aren't checked. What you write isn't saved or
+              sent: download what you want to keep, and read it before you use it. When you download or copy, CodeHired counts which suggestions you kept, edited or turned down, without your name or any text. <button type='button' className={tailorStyles.link} onClick={edit}>Change my answers</button>
             </p>
           </div>
         )}

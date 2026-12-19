@@ -1,0 +1,54 @@
+.rate {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.question {
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.thumb,
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.thumb:hover,
+.chip:hover {
+  border-color: var(--color-brand);
+}
+
+.thumb[aria-pressed='true'],
+.chip[aria-pressed='true'] {
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.down {
+  transform: scaleY(-1);
+}
+
+.thanks {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}

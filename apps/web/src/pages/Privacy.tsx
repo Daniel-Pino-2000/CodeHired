@@ -141,6 +141,13 @@ export default function PrivacyPage () {
           </li>
         </ul>
         <p>
+          When you download or copy a tailored or strengthened resume or cover letter, CodeHired counts what you did
+          with each suggestion: kept it, edited it (only how many characters changed) or turned it down. If you rate
+          a result or a fit check with a thumb up or down, it keeps that choice and the reason you pick. These counts
+          hold no text from your resume or letter and nothing that says who you are; they show which prompts work, and
+          are deleted after a year.
+        </p>
+        <p>
           Groq says it doesn't keep what it's sent, apart from logs kept up to 30 days when it investigates abuse
           or outages. AI answers can be wrong: check them before you rely on them.
         </p>

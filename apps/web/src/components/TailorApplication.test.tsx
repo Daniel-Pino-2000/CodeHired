@@ -396,6 +396,99 @@ describe('TailorApplication', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  // What the user did with the suggestions (#234): names and numbers only, never blocking
+
+  // The bodies the page sent to POST /agent/feedback/<path>
+  const feedbackSent = (fetch: ReturnType<typeof vi.fn>, path: string) => fetch.mock.calls
+    .filter(([url]) => String(url).endsWith(`/agent/feedback/${path}`))
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>)
+
+  test('a download records each suggestion as kept, edited or rejected, with no text and no user', async () => {
+    const fetch = await showResult(`Ada Lovelace\nada@example.com\n${RESUME_TEXT}`, STRUCTURED_RESULT, REVIEWED)
+    // S1 edited, S2 turned down, S3 (the skills list) kept
+    await userEvent.click(within(row('Built Python REST APIs on AWS')).getByRole('button', { name: 'Edit' }))
+    const field = screen.getByRole('textbox', { name: 'Edit this line' })
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Built Python REST APIs on AWS Lambda')
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await userEvent.click(within(row('Ran Kafka consumers at Initech')).getByRole('button', { name: "Don't add it" }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download this resume as PDF' }))
+
+    const [sent] = feedbackSent(fetch, 'outcomes')
+    expect(sent).toEqual({
+      feature: 'tailor',
+      result_key: expect.stringMatching(/^[a-z0-9]{16}$/),
+      prompt_version: '1',
+      model: 'scripted',
+      scope: 'resume',
+      outcomes: [
+        { part: 'replace', outcome: 'edited', edit_distance: 7 },
+        { part: 'add', outcome: 'rejected', edit_distance: null },
+        { part: 'skills', outcome: 'kept', edit_distance: null }
+      ]
+    })
+    // The privacy line: nothing the user or the model wrote, nothing that says who they are
+    const raw = (fetch.mock.calls as unknown as [string, RequestInit][])
+      .filter(([url]) => url.includes('/agent/feedback/')).map(([, init]) => String(init.body)).join('\n')
+    for (const text of ['Initech', 'Python', 'Kafka', 'Lambda', 'Ada', 'ada@example.com', 'Lovelace', 'deploys']) {
+      expect(raw).not.toContain(text)
+    }
+    expect(raw).not.toMatch(/user|email|name"/)
+    expect(saveFile).toHaveBeenCalledWith(expect.any(Blob), 'resume-tailored.pdf')
+  })
+
+  test('the letter is recorded paragraph by paragraph when downloaded, and a later download replaces it', async () => {
+    const fetch = await showResult()
+    await userEvent.click(screen.getByRole('button', { name: 'Download the letter as DOCX' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit the letter' }))
+    const paragraph = screen.getByRole('textbox', { name: 'Paragraph 1' })
+    await userEvent.clear(paragraph)
+    await userEvent.type(paragraph, 'At Initech I built APIs.')
+    await userEvent.click(screen.getByRole('button', { name: 'Download the letter with your edits as PDF' }))
+
+    const sent = feedbackSent(fetch, 'outcomes')
+    expect(sent.map((body) => [body.scope, body.outcomes])).toEqual([
+      ['letter', [{ part: 'paragraph', outcome: 'kept', edit_distance: null }]],
+      ['letter', [{ part: 'paragraph', outcome: 'edited', edit_distance: 14 }]]
+    ])
+    // One result, one key: the agent replaces the first snapshot with the second
+    expect(sent[0]?.result_key).toBe(sent[1]?.result_key)
+  })
+
+  test('changing the answers records the letter as written again', async () => {
+    const fetch = await showResult()
+    await userEvent.click(screen.getByRole('button', { name: 'Change my answers' }))
+    expect(feedbackSent(fetch, 'regenerated')).toEqual([expect.objectContaining({ feature: 'tailor', prompt_version: '1' })])
+  })
+
+  test('a thumb down with a reason, sent as the choice only', async () => {
+    const fetch = await showResult()
+    await userEvent.click(screen.getByRole('button', { name: 'No' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Invented something' }))
+    expect(screen.getByRole('button', { name: 'Invented something' })).toHaveAttribute('aria-pressed', 'true')
+    // Pressed again: taken back
+    await userEvent.click(screen.getByRole('button', { name: 'No' }))
+
+    expect(feedbackSent(fetch, 'rating').map(({ rating, reason }) => [rating, reason])).toEqual([
+      ['down', null],
+      ['down', 'invented'],
+      [null, null]
+    ])
+    expect(screen.queryByRole('button', { name: 'Invented something' })).not.toBeInTheDocument()
+  })
+
+  test('feedback that fails never stops the download', async () => {
+    const fetch = await showResult()
+    fetch.mockImplementation(async (url: string) => {
+      if (url.includes('/agent/feedback/')) throw new TypeError('Failed to fetch')
+      return json(null, 404)
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Download the letter as PDF' }))
+    expect(saveFile).toHaveBeenCalledWith(expect.any(Blob), 'cover-letter.pdf')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   test('signed out, links to sign in', () => {
     useAuthStore.setState({ user: null, status: 'ready' })
     renderPanel()
