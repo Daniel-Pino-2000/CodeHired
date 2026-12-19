@@ -1159,5 +1159,35 @@
         "Stretch: the posting requires Python and PL/SQL."
       ]
     }
+  },
+  {
+    "name": "Go at the end of a requirement is a technology (#253)",
+    "candidate": {
+      "skills": [
+        "go"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 70,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "Python or Go",
+        "quote": "Production experience with Python or Go.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets"
+      ],
+      "verdict": "possible",
+      "reasons": [
+        "Fit score 70/100: Possible fit."
+      ]
+    }
   }
 ]

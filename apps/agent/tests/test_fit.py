@@ -49,6 +49,31 @@ def test_tagger_uses_the_shared_dictionary() -> None:
     assert "sql" not in tag_technologies("PostgreSQL only")
 
 
+def test_go_is_tagged_at_the_end_of_a_sentence_and_not_as_a_word() -> None:
+    for text in (
+        "Python or Go",
+        "experience with Go.",
+        "Go; Kubernetes",
+        "Languages: Go: expert",
+        "Skills\nGo\nRust",
+        "Python, Go",
+        "Go or Rust",
+        "Go\r\nAWS",
+    ):
+        assert "go" in tag_technologies(text), text
+    for text in (
+        "go-to-market",
+        "Go live",
+        "Go to market",
+        "Let's go",
+        "Let's go.",
+        "Go-getter",
+        "Go.js",
+        "Go far",
+    ):
+        assert "go" not in tag_technologies(text), text
+
+
 def test_missing_skill_is_listed_and_matched_ones_too() -> None:
     result = score(job(), candidate())
     assert result.matched_skills == ["python", "django", "postgresql", "docker"]
