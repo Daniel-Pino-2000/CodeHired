@@ -14,3 +14,5 @@ docs
 test-results
 playwright-report
 **/*.log
+# The embedding model (#233): fetched by `pnpm models:fetch`, not part of the image
+apps/api/models

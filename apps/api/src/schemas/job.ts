@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { CONFIG } from '../config.js'
 import { US_STATES } from '../ingest/filters.js'
-import { EMPLOYMENT_TYPES, JOB_SORTS, LEVELS, POSTED_WITHIN, WORKPLACES } from '../types.js'
+import { EMPLOYMENT_TYPES, JOB_SORTS, LEVELS, POSTED_WITHIN, RESUME_RANKINGS, SEARCH_MODES, WORKPLACES } from '../types.js'
 
 // Query string for GET /jobs. Empty strings (e.g. `?level=`) are treated as "not set".
 const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value)
@@ -73,6 +73,16 @@ export const jobFiltersSchema = z.object({
 
 // Query string for GET /me/recommendations: the same filters, always ranked by fit
 export const recommendationFiltersSchema = jobFiltersSchema.omit({ sort: true })
+
+// GET /jobs `mode` (#233), apart from the filters: saved searches and alerts keep keyword filters
+export const searchModeSchema = z.object({
+  mode: z.preprocess(emptyToUndefined, z.enum(SEARCH_MODES).default('keyword'))
+})
+
+// Query string for GET /me/matches (#233): the filters, and which ranking
+export const matchesFiltersSchema = recommendationFiltersSchema.extend({
+  ranking: z.preprocess(emptyToUndefined, z.enum(RESUME_RANKINGS).optional())
+})
 
 // Fields every job has, wherever it comes from. Kept without refinements so it can be extended.
 export const jobFieldsSchema = z.object({

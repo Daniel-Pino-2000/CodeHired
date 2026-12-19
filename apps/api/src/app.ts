@@ -11,7 +11,8 @@ import { alertsRouter } from './routes/alerts.js'
 import { type AuthRouterOptions, createAuthRouter } from './routes/auth.js'
 import { companiesRouter } from './routes/companies.js'
 import { digestRouter } from './routes/digest.js'
-import { jobsRouter } from './routes/jobs.js'
+import { createJobsRouter } from './routes/jobs.js'
+import { createMatchesRouter } from './routes/matches.js'
 import { meRouter } from './routes/me.js'
 import { createResumeRouter, type ResumeRouterOptions } from './routes/resume.js'
 import { createResumeStorage } from './resume/storage.js'
@@ -63,13 +64,14 @@ export function createApp ({ authRateLimit, ai, admin, resume, verification = ve
     })
   })
 
-  app.use('/jobs', jobsRouter)
+  app.use('/jobs', createJobsRouter(embedder))
   app.use('/companies', companiesRouter)
   app.use('/sources', sourcesRouter)
   app.use('/auth', createAuthRouter({ rateLimit: authRateLimit, verification, resendLimits }))
-  const resumeOptions = { storage: createResumeStorage(), ...resume }
+  const resumeOptions = { storage: createResumeStorage(), embedder, ...resume }
   app.use('/me/resume', createResumeRouter(resumeOptions))
   app.use('/me', createAccountRouter({ storage: resumeOptions.storage, rateLimit: authRateLimit }))
+  app.use('/me/matches', createMatchesRouter(embedder))
   app.use('/me', meRouter)
   app.use('/ai', createAiRouter(ai))
   app.use('/alerts', alertsRouter)

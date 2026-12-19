@@ -15,6 +15,7 @@
     "companies:check": "tsx src/ingest/check-companies.ts",
     "embed": "tsx --env-file-if-exists=.env src/embeddings/cli.ts",
     "models:fetch": "tsx src/embeddings/fetch-cli.ts",
+    "eval:matching": "tsx src/embeddings/eval.ts",
     "skills:other": "tsx --env-file-if-exists=.env src/db/other-skills.ts",
     "alerts": "tsx --env-file-if-exists=.env src/alerts/cli.ts",
     "digest": "tsx --env-file-if-exists=.env src/digest/cli.ts",

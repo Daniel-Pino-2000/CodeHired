@@ -58,6 +58,8 @@ export class ResumeModel {
 
   static async remove (userId: number): Promise<void> {
     await ResumeStructureModel.remove(userId)
+    // Its vector (#233) goes with it
+    await db.execute({ sql: 'DELETE FROM resume_embeddings WHERE user_id = ?', args: [userId] })
     await db.execute({ sql: 'DELETE FROM resumes WHERE user_id = ?', args: [userId] })
   }
 }

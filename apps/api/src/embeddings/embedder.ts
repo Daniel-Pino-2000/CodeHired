@@ -116,10 +116,15 @@ export async function createOnnxEmbedder (
     model: model.id,
     dimensions: model.dimensions,
     load: { importMs: Math.round(imported - started), loadMs: Math.round(loaded - imported) },
+    // One text per model run. The quantized model scales its activations over the whole batch,
+    // so a text in a batch gets a slightly different vector (cosine 0.99 measured) than alone,
+    // and padding costs as much time as batching saves on the CPU. One at a time, every text
+    // gets the same vector wherever it is embedded.
     async embed (texts, kind) {
-      if (texts.length === 0) return []
       const prefix = kind === 'query' ? model.queryPrefix : ''
-      return run(texts.map((text) => tokenize(prefix + text)))
+      const vectors: Float32Array[] = []
+      for (const text of texts) vectors.push(...await run([tokenize(prefix + text)]))
+      return vectors
     },
     async embedLong (text, maxPieces = MAX_PIECES) {
       const ids = tokenize(text)
@@ -128,7 +133,9 @@ export async function createOnnxEmbedder (
       for (let start = 0; start < Math.max(ids.length, 1) && pieces.length < maxPieces; start += length) {
         pieces.push(ids.slice(start, start + length))
       }
-      return meanOf(await run(pieces), model.dimensions)
+      const vectors: Float32Array[] = []
+      for (const piece of pieces) vectors.push(...await run([piece]))
+      return meanOf(vectors, model.dimensions)
     }
   }
 }

@@ -18,7 +18,8 @@ export interface SyncSummary {
 // `pnpm embed` after each ingestion; a job is embedded once, and again only when it changes.
 export async function syncJobVectors (embedder: Embedder, {
   limit = Number.MAX_SAFE_INTEGER,
-  // Texts per model run, and vectors written per database batch
+  // Texts per embed() call (the model still reads them one at a time), and vectors written per
+  // database batch
   batchSize = 16,
   writeSize = 200,
   logger = console

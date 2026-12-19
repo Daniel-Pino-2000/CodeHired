@@ -19,7 +19,10 @@ COPY apps/api apps/api
 RUN pnpm --filter @codehired/api build \
   # production dependencies only, with the workspace package copied in
   && pnpm --filter @codehired/api --prod deploy --legacy /out \
-  && cp -r apps/api/dist /out/dist
+  && cp -r apps/api/dist /out/dist \
+  # ONNX Runtime (#233) ships its library for every system; this image only runs on Linux
+  && rm -rf /out/node_modules/.pnpm/onnxruntime-node@*/node_modules/onnxruntime-node/bin/napi-v6/darwin \
+    /out/node_modules/.pnpm/onnxruntime-node@*/node_modules/onnxruntime-node/bin/napi-v6/win32
 
 # Slim runtime: compiled code and production dependencies, no pnpm, no source
 FROM node:22-bookworm-slim AS runtime

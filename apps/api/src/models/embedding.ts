@@ -2,7 +2,7 @@ import type { InStatement, InValue } from '@libsql/client'
 import { db } from '../db/database.js'
 import { jobText, jobTextHash, toBlob, fromBlob, resumeTextHash } from '../embeddings/text.js'
 import type { RankFilters } from './recommendation.js'
-import { jobFilterClauses, JOBS_WITH_COMPANY } from './job.js'
+import { jobFilterClauses } from './job.js'
 import { LISTED } from './listed.js'
 
 // The vectors of jobs and resumes (#233, migration 027) and the searches over them.
@@ -123,7 +123,8 @@ export class EmbeddingModel {
         SELECT jobs.id, 1 - vector_distance_cos(job_embeddings.embedding, @query) AS similarity
         FROM vector_top_k('${JOB_VECTOR_INDEX}', @query, @k) AS nearest
         JOIN job_embeddings ON job_embeddings.rowid = nearest.id
-        JOIN ${JOBS_WITH_COMPANY} ON jobs.id = job_embeddings.job_id
+        JOIN jobs ON jobs.id = job_embeddings.job_id
+        LEFT JOIN companies ON companies.id = jobs.company_id
         WHERE job_embeddings.model = @model AND ${where.join(' AND ')}
         ORDER BY similarity DESC, jobs.id
       `,

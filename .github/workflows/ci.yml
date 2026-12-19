@@ -27,6 +27,16 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      # The embedding model (#233), so the test of the real model runs and the function check below
+      # loads it as Vercel does. Pinned and checked by SHA-256; cached between runs
+      - name: Cache the embedding model
+        uses: actions/cache@v5
+        with:
+          path: apps/api/models
+          key: embedding-model-${{ hashFiles('apps/api/src/embeddings/models.ts') }}
+      - name: Fetch the embedding model
+        run: pnpm models:fetch
+
       - name: Test
         run: pnpm test
 

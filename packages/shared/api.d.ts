@@ -10,6 +10,11 @@ export type EmploymentType = 'full-time' | 'part-time' | 'contract' | 'internshi
 export type PostedWithin = '24h' | '3d' | '7d' | '30d'
 // GET /jobs `sort`. `relevance` ranks text search results; without `text` it is `newest`
 export type JobSort = 'newest' | 'salary_desc' | 'relevance'
+// GET /jobs `mode` (#233): words that must appear (keyword, FTS5), or meaning (semantic: the
+// jobs whose embeddings are nearest the text's)
+export type SearchMode = 'keyword' | 'semantic'
+// GET /me/matches `ranking` (#233): by similarity to the resume alone, or that combined with the fit score
+export type ResumeRanking = 'combined' | 'embedding'
 export type UserRole = 'candidate' | 'employer'
 // Where an application stands, from "thinking about it" to how it ended
 export type ApplicationStatus = 'saved' | 'applied' | 'interviewing' | 'offer' | 'rejected' | 'withdrawn'
@@ -205,6 +210,27 @@ export interface RecommendedJob extends Job {
 // `needsSkills` is true (and the list empty) while the profile has no skills to rank by.
 export interface RecommendationsResponse extends Paginated<RecommendedJob> {
   needsSkills: boolean
+}
+
+// GET /me/matches (#233): listed jobs ranked by how close their text is to the uploaded resume's
+// (sentence embeddings), alone or combined with the fit score. `similarity` is the cosine
+// similarity of the two vectors, -1 to 1.
+export interface MatchedJob extends RecommendedJob {
+  similarity: number
+}
+
+// `resume`: 'missing' while there is no uploaded resume with text (the list is empty),
+// 'unavailable' when the embedding model isn't running on this server
+export interface MatchesResponse extends Paginated<MatchedJob> {
+  resume: 'ready' | 'missing' | 'unavailable'
+  ranking: ResumeRanking
+}
+
+// GET /jobs?mode=semantic: each job also has its similarity to the query
+// Search by meaning (#233). `similarity` is the cosine to the text, or null for a keyword match
+// that has no vector yet (ingested since the last `pnpm embed`)
+export interface SemanticSearchResponse extends Paginated<Job & { similarity: number | null }> {
+  mode: 'semantic'
 }
 
 // The fit check's verdict (#132): the fit score's band, capped by quoted requirements the profile fails

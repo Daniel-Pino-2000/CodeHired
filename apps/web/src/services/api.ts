@@ -86,7 +86,7 @@ export const deleteJson = <T = null>(path: string, body?: unknown, { signal }: S
 // Every query parameter GET /jobs understands
 const JOBS_PARAMS = [
   'text', 'technology', 'level', 'workplace', 'employmentType', 'postedWithin', 'state',
-  'minSalary', 'hasSalary', 'source', 'company', 'sort', 'limit', 'offset'
+  'minSalary', 'hasSalary', 'source', 'company', 'sort', 'mode', 'limit', 'offset'
 ] as const
 
 // GET /jobs filters as the web app holds them: strings from the URL, plus the page's numbers.
@@ -111,6 +111,12 @@ export const jobsPath = (filters: JobsQuery) => `/jobs?${jobsQueryString(filters
 // "Recommended for you": the same filters, always ranked by fit (`sort` is not sent)
 export const recommendationsPath = (filters: JobsQuery) =>
   `/me/recommendations?${jobsQueryString({ ...filters, sort: null })}`
+
+// "Matches your resume" (#233): the same filters, ranked by the resume (`ranking` picks how)
+export const matchesPath = (filters: JobsQuery, ranking?: string) => {
+  const query = jobsQueryString({ ...filters, sort: null, mode: null })
+  return `/me/matches?${ranking ? `${query}${query ? '&' : ''}ranking=${encodeURIComponent(ranking)}` : query}`
+}
 
 export const jobPath = (id: string) => `/jobs/${encodeURIComponent(id)}`
 export const aiSummaryPath = (jobId: string) => `/ai/summary/${encodeURIComponent(jobId)}`
