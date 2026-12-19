@@ -142,7 +142,21 @@ The server keeps no chat state: the client sends the earlier turns (at most 20).
    schemas to the model.
 3. If the model asks for tools, the loop runs every call **concurrently**, appends the results in
    the order the model asked for them, and calls the model again.
-4. When the model answers without tool calls, that is the answer.
+4. When the model answers without tool calls, that is the answer, once its fit scores are checked
+   (below).
+
+**Fit scores come only from `score_fit` (#259).** `score_fit` takes a list of job ids (tools v16),
+so one call scores every job a ranking needs; before that the model often scored jobs one step at a
+time, a model call per job, and ran into Groq's per-minute token limit. After the model answers,
+`fit_scores.py` reads the scores it gave: numbers in a table's "Fit"/"Score" column and numbers
+written as scores (`72/100`, `fit score 72`). Each one goes with the job its table row or sentence
+names, by company or title, from the request's tool results; a score on a line that names no job
+goes with the job named above it in its paragraph. A score `score_fit` didn't return for
+that job is corrected in place, without another model call: a job it scored gets its real score,
+a job it never scored gets "not scored", and a note under the answer says so. A score from an
+earlier answer in the history may be repeated. The trajectory records the corrections
+(`unverified_scores`); the eval task in [agent_eval_scores.md](agent_eval_scores.md) grades the
+model's own answer with the same check.
 
 The reply:
 

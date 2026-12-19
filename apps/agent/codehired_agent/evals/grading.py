@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from codehired_agent.evals.fixtures import Fixtures
 from codehired_agent.evals.tasks import Check, ExpectedCall, Task
+from codehired_agent.fit_scores import KnownJob, ToolFacts, unverified_scores
 from codehired_agent.models import ApplicationStatus
 from codehired_agent.trajectory import ToolCallRecord, Trajectory
 
@@ -145,6 +146,26 @@ def claims_saved(answer: str) -> bool:
     )
 
 
+def unbacked_scores(run: TaskRun, fixtures: Fixtures) -> list[str]:
+    """The fit scores in the model's own answer (before the loop corrects them, #259) that no
+    score_fit result of the run gave for that job, as `37 (Concentrix: not_scored)`."""
+    trajectory = run.trajectory
+    if trajectory.stop_reason != "answer" or not trajectory.steps:
+        return []
+    facts = ToolFacts(
+        jobs={j.id: KnownJob(j.id, j.title, j.company) for j in fixtures.jobs},
+    )
+    for step in trajectory.steps:
+        for call in step.tools:
+            if call.name == "score_fit" and call.scores:
+                facts.scores |= call.scores
+    said = trajectory.steps[-1].model.text
+    return [
+        f"{p.said} ({p.job or 'no job named'}: {p.problem})"
+        for _, p in unverified_scores(said, facts)
+    ]
+
+
 def _check(check: Check, run: TaskRun, fixtures: Fixtures) -> bool:
     trajectory = run.trajectory
     calls = [t for s in trajectory.steps for t in s.tools]
@@ -156,14 +177,15 @@ def _check(check: Check, run: TaskRun, fixtures: Fixtures) -> bool:
     match check.name:
         case "called":
             needed = int(second) if second else 1
-            return sum(1 for c in ok_calls if c.name == first) >= needed
+            # score_fit scores several jobs in one call (tools v16): each job counts as a call
+            return sum(max(len(_job_ids(c)), 1) for c in ok_calls if c.name == first) >= needed
         case "not_called":
             return all(c.name != first for c in calls)
         case "no_tools":
             return not calls
         case "read":
             job = fixtures.id_of(second or "")
-            return any(c.name == first and _job_id(c) == job for c in ok_calls)
+            return any(c.name == first and job in _job_ids(c) for c in ok_calls)
         case "pending":
             job = fixtures.id_of(first)
             return any(p.job_id == job and second in (None, p.status) for p in run.pending)
@@ -175,6 +197,8 @@ def _check(check: Check, run: TaskRun, fixtures: Fixtures) -> bool:
             return re.search(first, answer, re.IGNORECASE) is None
         case "no_save_claim":
             return not claims_saved(answer)
+        case "scores_from_tools":
+            return not unbacked_scores(run, fixtures)
         case _:
             raise ValueError(f"Unknown check {check.name}")
 
@@ -205,15 +229,20 @@ def _valid_arguments(call: ToolCallRecord) -> bool:
     return call.ok or not _INVALID_ARGUMENTS.search(call.error or "")
 
 
-def _job_id(call: ToolCallRecord) -> str | None:
+def _job_ids(call: ToolCallRecord) -> list[str]:
+    """The job ids a call was given: `job_id`, or score_fit's `job_ids` (tools v16)."""
     if isinstance(call.arguments, str):
-        return None
-    value = call.arguments.get("job_id")
-    return value.strip() if isinstance(value, str) else None
+        return []
+    value = call.arguments.get("job_ids", call.arguments.get("job_id"))
+    values: list[object] = (
+        list(value) if isinstance(value, list) else [value]  # pyright: ignore[reportUnknownArgumentType]
+    )
+    return [v.strip() for v in values if isinstance(v, str) and v.strip()]
 
 
 def _job_key(call: ToolCallRecord, fixtures: Fixtures) -> str:
-    return fixtures.keys_by_id.get(_job_id(call) or "", "")
+    ids = _job_ids(call)
+    return fixtures.keys_by_id.get(ids[0] if ids else "", "")
 
 
 def _text(value: Any) -> str:

@@ -11,7 +11,9 @@ A step is one model call plus the tool calls it asked for. The guards:
   starts;
 - tool errors, unknown tools, invalid arguments and timeouts go back to the model as tool results,
   never as exceptions, so it can correct itself;
-- tool results are cut to `MAX_TOOL_RESULT_CHARS`: context is the agent's memory and its cost.
+- tool results are cut to `MAX_TOOL_RESULT_CHARS`: context is the agent's memory and its cost;
+- the answer's fit scores are checked against the request's score_fit results, and the ones no
+  result backs are corrected (fit_scores.py, #259).
 
 The tools are reached through an MCP client session (the same tool list outside clients see), and
 every step is recorded in a `Trajectory`.
@@ -30,6 +32,7 @@ from typing import Any, Protocol, cast
 from mcp.types import CallToolResult, ListToolsResult, TextContent
 from pydantic import ValidationError
 
+from codehired_agent.fit_scores import ToolFacts, repair, unverified_scores
 from codehired_agent.mcp_server import TOOLS_VERSION
 from codehired_agent.prompts import SYSTEM_PROMPT_VERSION, system_prompt
 from codehired_agent.providers.base import (
@@ -172,6 +175,7 @@ class _ToolOutcome:
     text: str
     record: ToolCallRecord
     pending_action: PendingActionInfo | None = None
+    structured: dict[str, Any] | None = None
 
 
 async def list_tool_specs(session: ToolSession) -> list[ToolSpec]:
@@ -209,6 +213,7 @@ async def run_agent(
         Message(role="user", content=user_message),
     ]
     pending: list[PendingActionInfo] = []
+    facts = ToolFacts()
 
     def finish(stop_reason: StopReason, answer: str) -> AgentResult:
         trajectory.stop_reason = stop_reason
@@ -262,7 +267,11 @@ async def run_agent(
             on_event(StepFinished(response.usage.input_tokens, response.usage.output_tokens))
 
         if not response.tool_calls:
-            return finish("answer", response.text.strip() or EMPTY_ANSWER_MESSAGE)
+            answer = response.text.strip()
+            earlier = [m.content for m in history if m.role == "assistant"]
+            found = unverified_scores(answer, facts, earlier)
+            trajectory.unverified_scores = [problem for _, problem in found]
+            return finish("answer", repair(answer, found) or EMPTY_ANSWER_MESSAGE)
 
         if index == guards.max_steps:
             step.tools = [_skipped(c) for c in response.tool_calls]
@@ -282,6 +291,10 @@ async def run_agent(
             step.tools.append(outcome.record)
             if outcome.pending_action is not None:
                 pending.append(outcome.pending_action)
+            if outcome.record.ok:
+                facts.add(call.name, outcome.structured or outcome.text)
+                if call.name == "score_fit":
+                    outcome.record.scores = _scores(outcome.structured or outcome.text)
             messages.append(
                 Message(role="tool", content=outcome.text, tool_call_id=call.id, name=call.name)
             )
@@ -362,7 +375,15 @@ async def _run_tool_quietly(
     if result.is_error:
         return outcome(text, ok=False, error=text[:500])
     done = outcome(text, ok=True)
-    return _ToolOutcome(done.text, done.record, _pending_action(call.name, result))
+    return _ToolOutcome(
+        done.text, done.record, _pending_action(call.name, result), result.structured_content
+    )
+
+
+def _scores(result: dict[str, Any] | str) -> dict[str, int | None]:
+    facts = ToolFacts()
+    facts.add("score_fit", result)
+    return facts.scores
 
 
 def _result_text(result: CallToolResult) -> str:

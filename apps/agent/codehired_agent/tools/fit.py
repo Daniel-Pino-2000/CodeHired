@@ -26,6 +26,7 @@ The API ranks every job with a TypeScript port of this rule (apps/api/src/utils/
 tested against packages/shared/fit-vectors.json: change the rule in both and add a case there.
 """
 
+import asyncio
 import math
 from collections.abc import Sequence
 from typing import Literal
@@ -63,6 +64,19 @@ class FitResult(BaseModel):
     reason: str
 
 
+class NotScored(BaseModel):
+    job_id: str
+    error: str
+
+
+class FitResults(BaseModel):
+    """score_fit's answer for several jobs at once (#259), in the order they were asked for."""
+
+    results: list[FitResult]
+    # Ids that could not be scored (no such job), each with why
+    not_scored: list[NotScored] = []
+
+
 class CandidateError(ApiError):
     """There is no candidate to score against. The message tells the model what to ask for."""
 
@@ -85,6 +99,28 @@ async def score_fit(client: ApiClient, job_id: str, resume_path: str = "") -> Fi
     job = await client.get_job(job_id.strip())
     candidate = await load_candidate(client, resume_path)
     return score(job, candidate)
+
+
+async def score_fits(
+    client: ApiClient, job_ids: Sequence[str], resume_path: str = ""
+) -> FitResults:
+    """Several jobs against the same candidate, read once; the jobs are fetched concurrently. A job
+    the API doesn't have goes to `not_scored`; when no job could be scored the call fails."""
+    ids = list(dict.fromkeys(i.strip() for i in job_ids if i.strip()))
+    candidate = await load_candidate(client, resume_path)
+    jobs = await asyncio.gather(*(client.get_job(i) for i in ids), return_exceptions=True)
+    results: list[FitResult] = []
+    not_scored: list[NotScored] = []
+    for job_id, found in zip(ids, jobs, strict=True):
+        if isinstance(found, ApiError):
+            not_scored.append(NotScored(job_id=job_id, error=str(found)))
+        elif isinstance(found, BaseException):
+            raise found
+        else:
+            results.append(score(found, candidate))
+    if not results:
+        raise ApiError(" ".join(n.error for n in not_scored) or "No job id was given.")
+    return FitResults(results=results, not_scored=not_scored)
 
 
 async def load_candidate(client: ApiClient, resume_path: str) -> Candidate:
