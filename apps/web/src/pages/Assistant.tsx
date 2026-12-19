@@ -4,7 +4,7 @@ import { AiPausedNotice } from '../components/AiPausedNotice.tsx'
 import Markdown from '../components/Markdown.tsx'
 import { AGENT_TRANSCRIPT_URL } from '../config.ts'
 import { ApiError } from '../services/api.ts'
-import { confirmAction, sendChat, type ChatToolCall, type ChatTurn, type PendingAction } from '../services/agent.ts'
+import { confirmAction, streamChat, type ChatStreamEvent, type ChatToolCall, type ChatTurn, type PendingAction } from '../services/agent.ts'
 import { useAiPaused } from '../store/aiStatusStore.ts'
 import { useApplicationsStore } from '../store/applicationsStore.ts'
 import { useAuthStore } from '../store/authStore.ts'
@@ -19,6 +19,16 @@ const TOOL_LABELS: Record<string, string> = {
   list_applications: 'Read your applications',
   get_my_profile: 'Read your profile',
   save_application: 'Asked to save an application'
+}
+
+// While the tool runs (#235)
+const RUNNING_LABELS: Record<string, string> = {
+  search_jobs: 'Searching jobs…',
+  get_job: 'Reading a posting…',
+  score_fit: 'Scoring the fit…',
+  list_applications: 'Reading your applications…',
+  get_my_profile: 'Reading your profile…',
+  save_application: 'Preparing a save…'
 }
 
 const EXAMPLES = [
@@ -45,19 +55,47 @@ interface AgentMessage {
   content: string
   toolCalls: ChatToolCall[]
   pending: PendingAction[]
+  // The user pressed Stop: `content` is what had arrived by then
+  stopped?: boolean
+}
+
+// A tool call as it streams in: running until its result comes
+type LiveToolCall = ChatToolCall & { id: string, running: boolean }
+
+// The answer on its way (#235): the tools so far and the text the model has written
+interface LiveAnswer {
+  message: string
+  tools: LiveToolCall[]
+  text: string
+}
+
+function applyEvent (live: LiveAnswer, event: ChatStreamEvent): LiveAnswer {
+  switch (event.type) {
+    case 'tool':
+      return { ...live, tools: [...live.tools, { id: event.id, name: event.name, arguments: event.arguments, ok: true, running: true }] }
+    case 'tool_result':
+      return { ...live, tools: live.tools.map((tool) => tool.id === event.id ? { ...tool, ok: event.ok, running: false } : tool) }
+    case 'text':
+      return { ...live, text: live.text + event.text }
+    case 'text_reset':
+      return { ...live, text: '' }
+  }
 }
 
 type Message = { role: 'user', content: string } | AgentMessage
 
-function ToolCalls ({ calls }: { calls: ChatToolCall[] }) {
+function ToolCalls ({ calls }: { calls: Array<ChatToolCall & { running?: boolean }> }) {
   if (calls.length === 0) return null
   return (
     <ul className={styles.tools} aria-label='What the agent looked up'>
       {calls.map((call, index) => {
         const details = describeArguments(call.arguments)
+        const label = call.running
+          ? RUNNING_LABELS[call.name] ?? `Running ${call.name}…`
+          : TOOL_LABELS[call.name] ?? call.name
         return (
           <li key={index} className={call.ok ? undefined : styles.toolFailed}>
-            {TOOL_LABELS[call.name] ?? call.name}{details && <span className={styles.toolArgs}> ({details})</span>}
+            {label}{details && <span className={styles.toolArgs}> ({details})</span>}
             {!call.ok && ' (failed)'}
           </li>
         )
@@ -133,6 +171,9 @@ function Chat ({ userId }: { userId: number }) {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<{ message: string, limit: boolean } | null>(null)
   const [chatsLeft, setChatsLeft] = useState<number | null>(null)
+  const [live, setLive] = useState<LiveAnswer | null>(null)
+  // The same answer, for Stop to read without waiting for a render
+  const liveRef = useRef<LiveAnswer | null>(null)
   const controller = useRef<AbortController | null>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const inputId = useId()
@@ -141,7 +182,7 @@ function Chat ({ userId }: { userId: number }) {
   // Keep the newest message in view; an empty chat leaves the page at the top
   useEffect(() => {
     if (messages.length > 0) endRef.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [messages, sending])
+  }, [messages, sending, live])
   useEffect(() => {
     saveConversation(userId, { messages, confirmed })
   }, [userId, messages, confirmed])
@@ -157,9 +198,21 @@ function Chat ({ userId }: { userId: number }) {
     setDraft('')
     setError(null)
     setSending(true)
+    const showLive = (answer: LiveAnswer | null) => {
+      liveRef.current = answer
+      setLive(answer)
+    }
+    showLive({ message, tools: [], text: '' })
 
     try {
-      const reply = await sendChat(message, history, { signal: current.signal })
+      // The tools and the answer's text show as they come (#235); the reply then takes their place
+      const reply = await streamChat(message, history, {
+        signal: current.signal,
+        onEvent: (event) => {
+          if (!current.signal.aborted && liveRef.current) showLive(applyEvent(liveRef.current, event))
+        }
+      })
+      showLive(null)
       setMessages((list) => [
         ...list,
         { role: 'assistant', content: reply.answer, toolCalls: reply.tool_calls, pending: reply.pending_actions }
@@ -167,6 +220,7 @@ function Chat ({ userId }: { userId: number }) {
       setChatsLeft(reply.chats_left_today)
     } catch (caught) {
       if (current.signal.aborted) return
+      showLive(null)
       // The message wasn't answered: give it back to edit or resend
       setMessages((list) => list.slice(0, -1))
       setDraft(message)
@@ -178,8 +232,28 @@ function Chat ({ userId }: { userId: number }) {
     }
   }
 
+  // The answer stops where it is: the server stops the run too. What had arrived stays, marked as
+  // stopped; with nothing yet, the question goes back to the message box.
+  const stop = () => {
+    const partial = liveRef.current
+    controller.current?.abort()
+    liveRef.current = null
+    setLive(null)
+    setSending(false)
+    if (partial === null) return
+    if (partial.text.trim()) {
+      const toolCalls = partial.tools.filter((tool) => !tool.running).map(({ name, arguments: args, ok }) => ({ name, arguments: args, ok }))
+      setMessages((list) => [...list, { role: 'assistant', content: partial.text, toolCalls, pending: [], stopped: true }])
+    } else {
+      setMessages((list) => list.slice(0, -1))
+      setDraft(partial.message)
+    }
+  }
+
   const startOver = () => {
     controller.current?.abort()
+    liveRef.current = null
+    setLive(null)
     setMessages([])
     setConfirmed([])
     setError(null)
@@ -228,6 +302,7 @@ function Chat ({ userId }: { userId: number }) {
             {message.role === 'user'
               ? <p className={styles.text}>{message.content}</p>
               : <Markdown text={message.content} />}
+            {message.role === 'assistant' && message.stopped && <p className={styles.muted}>Stopped.</p>}
             {message.role === 'assistant' && message.pending.map((action) => (
               <PendingCard
                 key={action.id}
@@ -238,7 +313,15 @@ function Chat ({ userId }: { userId: number }) {
             ))}
           </li>
         ))}
-        {sending && <li className={`${styles.agent} ${styles.thinking}`}>Working on it… this can take a few seconds.</li>}
+        {sending && (
+          <li className={styles.agent}>
+            <span className='visually-hidden'>Assistant:</span>
+            <ToolCalls calls={live?.tools ?? []} />
+            {live?.text
+              ? <Markdown text={live.text} />
+              : <p className={styles.thinking}>Working on it… this can take a few seconds.</p>}
+          </li>
+        )}
       </ol>
       <div ref={endRef} />
 
@@ -262,9 +345,9 @@ function Chat ({ userId }: { userId: number }) {
           maxLength={2000}
           disabled={sending}
         />
-        <button type='submit' className='button button-primary' disabled={sending || !draft.trim()}>
-          {sending ? 'Sending…' : 'Send'}
-        </button>
+        {sending
+          ? <button type='button' className='button button-secondary' onClick={stop}>Stop</button>
+          : <button type='submit' className='button button-primary' disabled={!draft.trim()}>Send</button>}
       </form>
       {chatsLeft !== null && (
         <p className={styles.muted}>{chatsLeft === 1 ? '1 message' : `${chatsLeft} messages`} left today.</p>

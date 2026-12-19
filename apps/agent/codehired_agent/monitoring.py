@@ -21,12 +21,13 @@ is slow loses the row and is logged, but never fails or holds up the user's requ
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Generator, Iterable
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, Callable, Generator, Iterable
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Protocol
 
+import anyio
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from codehired_agent.db import Database, Row, Value
@@ -38,12 +39,14 @@ from codehired_agent.prompts import (
     TAILOR_PROMPT_VERSION,
 )
 from codehired_agent.providers.base import (
-    ChatProvider,
     ChatResponse,
     JsonSchema,
     Message,
     ProviderRateLimited,
+    StreamingChatProvider,
+    StreamItem,
     ToolSpec,
+    Usage,
 )
 from codehired_agent.providers.retry import retry_waits
 
@@ -52,6 +55,7 @@ logger = logging.getLogger(__name__)
 # The agent's routes that call the model: the feature each records, and its prompt version
 ROUTE_FEATURES: dict[str, tuple[str, str]] = {
     "/agent/chat": ("chat", SYSTEM_PROMPT_VERSION),
+    "/agent/chat/stream": ("chat", SYSTEM_PROMPT_VERSION),
     "/agent/fit-check": ("fit-check", FIT_CHECK_PROMPT_VERSION),
     # Its one model call is the fit check's reading of the posting
     "/agent/tailor/questions": ("tailor-questions", FIT_CHECK_PROMPT_VERSION),
@@ -74,6 +78,9 @@ RATE_LIMITED = "rate-limited"
 DAILY_LIMIT = "daily-limit"
 ERROR = "error"
 PAUSED = "paused"
+# The step of a streamed call the user stopped (#235): its outcome is `ok` (the model did nothing
+# wrong) and its tokens are estimates, since the usage comes only in a stream's last chunk
+STOPPED_STEP = "stopped"
 
 
 @dataclass
@@ -212,7 +219,7 @@ class CallRecorder:
         return list(result.rows)
 
 
-class _RequestScoped(ChatProvider, Protocol):
+class _RequestScoped(StreamingChatProvider, Protocol):
     def for_request(self) -> "_RequestScoped": ...
 
 
@@ -276,3 +283,57 @@ class MonitoredProvider:
             retry_waits.reset(token)
         await record(OK, response)
         return response
+
+    async def stream(
+        self, messages: list[Message], tools: list[ToolSpec]
+    ) -> AsyncGenerator[StreamItem]:
+        """`complete`'s row for a streamed chat step (#235): one row when the stream ends, with
+        the usage of its last item. A stream the user stopped (its task cancelled) is recorded as
+        step `stopped`, with the tokens estimated: about 4 characters a token in, a text piece a
+        token out."""
+        at = self._recorder.now()
+        started = self._clock()
+        waits: list[float] = []
+        token = retry_waits.set(waits)
+        pieces = 0
+        recorded = False
+
+        async def record(outcome: str, step: str = "tools", usage: Usage | None = None) -> None:
+            await self._recorder.record(
+                at=at,
+                step=step,
+                model=self.model,
+                outcome=outcome,
+                input_tokens=usage.input_tokens if usage else 0,
+                output_tokens=usage.output_tokens if usage else 0,
+                latency_ms=round((self._clock() - started) * 1000),
+                retries=len(waits),
+            )
+
+        try:
+            async for item in self._provider.stream(messages, tools):
+                if isinstance(item, ChatResponse):
+                    recorded = True
+                    await record(OK, usage=item.usage)
+                else:
+                    pieces += 1
+                yield item
+        except ProviderRateLimited as exc:
+            await record(DAILY_LIMIT if exc.daily else RATE_LIMITED)
+            raise
+        except (asyncio.CancelledError, GeneratorExit):
+            if recorded:
+                raise
+            estimate = Usage(sum(len(m.content) for m in messages) // 4, pieces)
+            # The cancelled task must still write its row
+            with anyio.CancelScope(shield=True):
+                await record(OK, STOPPED_STEP, estimate)
+            raise
+        except Exception:
+            if not recorded:
+                await record(ERROR)
+            raise
+        finally:
+            # A generator closed late may run this in another context, where the token is unknown
+            with suppress(ValueError):
+                retry_waits.reset(token)

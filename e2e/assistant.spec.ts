@@ -5,15 +5,20 @@ import { registerUser } from './support/auth.ts'
 
 // The assistant's place in the app (#184): a link in the main nav for everyone, a preview for
 // signed-out visitors, and a conversation that stays while you look at jobs. The agent service
-// doesn't run in these tests: its chat endpoint is answered here.
+// doesn't run in these tests: its streamed chat endpoint (#235) is answered here, as server-sent
+// events.
 const ANSWER = 'Backend Engineer at Acme looks like a good fit.'
+
+const frame = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
 
 async function answerChats (page: Page, answer = ANSWER) {
   const requests: string[] = []
-  await page.route('**/agent/chat', async (route) => {
+  await page.route('**/agent/chat/stream', async (route) => {
     requests.push(route.request().postData() ?? '')
+    const reply = { answer, stop_reason: 'answer', pending_actions: [], tool_calls: [], trajectory_id: 't1', steps: 1, chats_left_today: 4 }
     await route.fulfill({
-      json: { answer, stop_reason: 'answer', pending_actions: [], tool_calls: [], trajectory_id: 't1', steps: 1, chats_left_today: 4 }
+      contentType: 'text/event-stream',
+      body: frame('start', { chats_left_today: 4 }) + frame('text', { text: answer }) + frame('done', reply)
     })
   })
   return requests

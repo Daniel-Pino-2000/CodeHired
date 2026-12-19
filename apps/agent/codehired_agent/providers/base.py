@@ -5,6 +5,7 @@ models (Gemini, Ollama, Groq...) is a settings change, and the scripted provider
 same types without any network.
 """
 
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -123,4 +124,19 @@ class ChatProvider(Protocol):
         With `response_schema` (a named JSON schema), the model is asked to answer with one JSON
         object of that shape: the provider's structured-output mode. The caller still validates
         the answer, since not every model keeps to the schema."""
+        ...
+
+
+# What a streamed call yields: pieces of the answer's text as the model writes them, then the
+# whole `ChatResponse` (text, tool calls and usage) as the last item (#235)
+StreamItem = str | ChatResponse
+
+
+class StreamingChatProvider(ChatProvider, Protocol):
+    def stream(
+        self, messages: list[Message], tools: list[ToolSpec]
+    ) -> AsyncGenerator[StreamItem]:  # pragma: no cover - protocol
+        """`complete`, streamed: yields text as it arrives, then the whole response. Raises
+        `ProviderError` as `complete` does, before the first item for a refused request (a 429)
+        and at any point for a connection that breaks."""
         ...

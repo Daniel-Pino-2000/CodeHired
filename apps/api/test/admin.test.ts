@@ -102,6 +102,19 @@ describe('GET /admin/ai', () => {
       [feature, promptVersion, documents, claimsRemoved, verifierRemoved]), [['tailor', '5', 1, 0, 1], ['tailor', '5', 1, 1, 2]])
   })
 
+  test('leaves a streamed call the user stopped out of the latencies, but counts it (#235)', async () => {
+    await db.execute('DELETE FROM agent_model_calls')
+    const admin = await signUp()
+    const app = createApp({ authRateLimit: RATE, admin: { adminIds: new Set([admin.id]) } })
+    for (const latency of [1000, 2000, 3000]) await call({ feature: 'chat', step: 'tools', latency })
+    await call({ feature: 'chat', step: 'stopped', latency: 50 })
+
+    const res = await request(app).get('/admin/ai?days=30').set('Cookie', admin.cookie)
+
+    const chat = (res.body as ModelCallStats).features.find((f) => f.feature === 'chat')!
+    assert.deepEqual(chat, { feature: 'chat', calls: 4, errorShare: 0, rateLimitShare: 0, p50Ms: 2000, p95Ms: 3000 })
+  })
+
   test('sums how users treat the suggestions, by prompt version, and the thumbs (#234)', async () => {
     await db.execute('DELETE FROM agent_feedback')
     const admin = await signUp()
