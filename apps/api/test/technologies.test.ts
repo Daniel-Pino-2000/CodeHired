@@ -32,6 +32,15 @@ describe('tagTechnologies', () => {
     assert.deepEqual(tagTechnologies('Our Spring 2027 internship'), [])
     assert.deepEqual(tagTechnologies('Java with Spring Boot'), ['java', 'spring'])
   })
+
+  test('Go is tagged at the end of a requirement or sentence (#253), and still not as a word', () => {
+    for (const text of ['Python or Go', 'experience with Go.', 'Go; Kubernetes', 'Languages: Go: expert', 'Skills\nGo\nRust', 'Python, Go', 'Go or Rust', 'Go\r\nAWS']) {
+      assert.ok(tagTechnologies(text).includes('go'), text)
+    }
+    for (const text of ['go-to-market', 'Go live', 'Go to market', "Let's go", "Let's go.", 'Go-getter', 'Go.js', 'Go far']) {
+      assert.ok(!tagTechnologies(text).includes('go'), text)
+    }
+  })
 })
 
 describe('analyst tools (#228)', () => {

@@ -25,7 +25,7 @@
   "spring": { "label": "Spring", "match": ["Spring Boot", "Spring Framework", "Spring MVC"] },
   "kotlin": { "label": "Kotlin", "match": ["Kotlin"] },
   "scala": { "label": "Scala", "match": ["Scala"] },
-  "go": { "label": "Go", "match": ["Golang", "Go(?=\\s*(?:,|/|\\)|and\\b|or\\b|developer|engineer|services|microservices|programming))"], "caseSensitive": true },
+  "go": { "label": "Go", "match": ["Golang", "Go(?=\\s*(?:,|/|\\)|and\\b|or\\b|developer|engineer|services|microservices|programming)|[ \\t]*(?:[;:]|\\.(?!\\w)|\\r?\\n|$))"], "caseSensitive": true },
   "rust": { "label": "Rust", "match": ["Rust"], "caseSensitive": true },
   "c++": { "label": "C++", "match": ["C\\+\\+"] },
   "c#": { "label": "C#", "match": ["C#"] },
