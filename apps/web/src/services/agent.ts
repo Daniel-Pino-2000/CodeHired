@@ -55,6 +55,8 @@ export interface FitCheckResult {
   not_stated: FitTopic[]
   skills_source: 'profile' | 'resume'
   model: string
+  // The prompt the posting was read with (#234); missing from the sample demo's frozen check
+  prompt_version?: string
   cached: boolean
   checked_at: string
 }

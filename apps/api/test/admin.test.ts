@@ -40,6 +40,18 @@ async function call (row: { daysAgo?: number, feature: string, step?: string, ou
   })
 }
 
+// A feedback row as the agent writes it (apps/agent/codehired_agent/feedback.py)
+async function feedback (row: { daysAgo?: number, feature?: string, version?: string, part: string, outcome: string, distance?: number, reason?: string }) {
+  await db.execute({
+    sql: `INSERT INTO agent_feedback (at, feature, result_key, prompt_version, model, part, outcome, edit_distance, reason)
+          VALUES (?, ?, 'k7f3q9x2m4p8w1z6', ?, 'openai/gpt-oss-120b', ?, ?, ?, ?)`,
+    args: [
+      NOW - (row.daysAgo ?? 0) * DAY, row.feature ?? 'tailor', row.version ?? '5', row.part, row.outcome,
+      row.distance ?? null, row.reason ?? null
+    ]
+  })
+}
+
 describe('GET /admin/ai', () => {
   test('is a 404 for anyone outside the allowlist, signed in or not', async () => {
     const admin = await signUp()
@@ -90,6 +102,37 @@ describe('GET /admin/ai', () => {
       [feature, promptVersion, documents, claimsRemoved, verifierRemoved]), [['tailor', '5', 1, 0, 1], ['tailor', '5', 1, 1, 2]])
   })
 
+  test('sums how users treat the suggestions, by prompt version, and the thumbs (#234)', async () => {
+    await db.execute('DELETE FROM agent_feedback')
+    const admin = await signUp()
+    const app = createApp({ authRateLimit: RATE, admin: { adminIds: new Set([admin.id]) } })
+    await feedback({ part: 'replace', outcome: 'kept' })
+    await feedback({ part: 'replace', outcome: 'edited', distance: 12 })
+    await feedback({ part: 'replace', outcome: 'edited', distance: 30 })
+    await feedback({ part: 'replace', outcome: 'rejected' })
+    await feedback({ part: 'replace', outcome: 'kept', version: '4' })
+    await feedback({ part: 'letter', outcome: 'regenerated' })
+    await feedback({ part: 'result', outcome: 'down', reason: 'invented' })
+    await feedback({ part: 'result', outcome: 'down' })
+    await feedback({ part: 'result', outcome: 'up' })
+    await feedback({ part: 'result', outcome: 'up', feature: 'fit-check', version: '3' })
+    // Outside the 30 days asked for
+    await feedback({ part: 'add', outcome: 'rejected', daysAgo: 40 })
+
+    const res = await request(app).get('/admin/ai?days=30').set('Cookie', admin.cookie)
+
+    const { outcomes, ratings } = (res.body as ModelCallStats).feedback
+    assert.deepEqual(outcomes.map(({ day: _, ...rest }) => rest), [
+      { feature: 'tailor', promptVersion: '4', part: 'replace', kept: 1, edited: 0, rejected: 0, regenerated: 0, editDistance: 0 },
+      { feature: 'tailor', promptVersion: '5', part: 'letter', kept: 0, edited: 0, rejected: 0, regenerated: 1, editDistance: 0 },
+      { feature: 'tailor', promptVersion: '5', part: 'replace', kept: 1, edited: 2, rejected: 1, regenerated: 0, editDistance: 42 }
+    ])
+    assert.deepEqual(ratings.map(({ day: _, ...rest }) => rest), [
+      { feature: 'fit-check', promptVersion: '3', up: 1, down: 0, reasons: { invented: 0, generic: 0, tone: 0 } },
+      { feature: 'tailor', promptVersion: '5', up: 1, down: 2, reasons: { invented: 1, generic: 0, tone: 0 } }
+    ])
+  })
+
   test('holds only names and numbers: no text, no user', async () => {
     const admin = await signUp()
     const app = createApp({ authRateLimit: RATE, admin: { adminIds: new Set([admin.id]) } })
@@ -99,6 +142,13 @@ describe('GET /admin/ai', () => {
     assert.deepEqual(text.sort(), ['feature', 'model', 'outcome', 'prompt_version', 'step'])
     assert.ok(!rows.some((row) => /user|resume|prompt_text|response|content/.test(String(row.name))))
     assert.ok(!JSON.stringify(res.body).includes('example.com'))
+    // The feedback rows (#234): names from fixed lists, the random result key and numbers
+    const feedbackColumns = await db.execute("SELECT name, type FROM pragma_table_info('agent_feedback')")
+    const feedbackText = feedbackColumns.rows.filter((row) => String(row.type).toUpperCase() === 'TEXT').map((row) => String(row.name))
+    assert.deepEqual(feedbackText.sort(), ['feature', 'model', 'outcome', 'part', 'prompt_version', 'reason', 'result_key'])
+    assert.ok(!feedbackColumns.rows.some((row) => /user|resume|text|content|comment/.test(String(row.name))))
+    await assert.rejects(db.execute(`INSERT INTO agent_feedback (at, feature, result_key, prompt_version, model, part, outcome, reason)
+      VALUES (0, 'tailor', 'k7f3q9x2m4p8w1z6', '5', 'm', 'result', 'down', 'It said I led a team of 12')`))
   })
 })
 

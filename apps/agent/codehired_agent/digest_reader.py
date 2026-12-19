@@ -25,7 +25,8 @@ a hosted database it does nothing and says so. While the AI features are paused
 variable `AI_FEATURES`.
 
 Each reading writes its model call row under `digest-read` (monitoring.py, #232), and every run,
-paused or not, prunes those rows (after 90 days, or past 100,000 rows).
+paused or not, prunes those rows (after 90 days, or past 100,000 rows) and the feedback rows
+(feedback.py, #234: after 365 days, or past 100,000 rows).
 """
 
 import asyncio
@@ -39,6 +40,7 @@ from typing import cast
 from codehired_agent.api_client import ApiClient, ApiError, JobNotFoundError
 from codehired_agent.config import Settings, get_settings
 from codehired_agent.db import Database, TursoDatabase, database_from_url
+from codehired_agent.feedback import FeedbackRecorder
 from codehired_agent.fitcheck import FitCheckError, RequirementsStore, extract_requirements
 from codehired_agent.monitoring import DIGEST_READ, CallRecorder, MonitoredProvider, monitored
 from codehired_agent.pause import AiPause
@@ -180,8 +182,10 @@ async def run(settings: Settings) -> ReadSummary | None:
     db = database_from_url(settings.database_url, settings.database_auth_token)
     recorder = CallRecorder(db)
     if isinstance(db, TursoDatabase):
-        # The model call rows are pruned every day, whether or not this run reads anything
+        # The model call and feedback rows are pruned every day, whether or not this run reads
+        # anything
         await recorder.prune()
+        await FeedbackRecorder(db).prune()
     if AiPause.from_settings(settings).paused:
         print("Digest readings skipped: the AI features are paused (AI_FEATURES=paused)")
         return None

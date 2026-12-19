@@ -16,7 +16,8 @@ this set stays comparable, are in [agent_eval_heldout.md](agent_eval_heldout.md)
 The "Am I a good fit?" check is not the chat loop and has its own evaluation, at the
 [end of this page](#fit-check-evaluation-132), and so do the daily digest
 ([below it](#digest-evaluation-134)), tailoring ([after that](#tailoring-evaluation-135)) and
-tailoring's no-invention checks alone ([last](#verifier-evaluation-135)).
+tailoring's no-invention checks alone ([last](#verifier-evaluation-135)). User reports of invented
+claims become new cases through the [feedback loop](#from-user-reports-to-eval-cases-234).
 
 ## How to run it
 
@@ -1660,6 +1661,45 @@ where the resume names each, asked about PostgreSQL and Node.js, and with Node.j
 PostgreSQL skipped gave 2 to 3 checked changes, the Node.js answer as a new line under the role
 it names, and PostgreSQL as a gap worth learning. The DOCX and PDF downloads build; at 375 px
 wide nothing overflows. Groq `gpt-oss-120b` has not been run on these cases yet.
+
+## From user reports to eval cases (#234)
+
+The eval sets are fictional and written ahead of time; users find what they miss. When a user
+gives a tailored result, a strengthened result or a fit check a thumb down with "Invented
+something", the report is recorded with what they then did with each suggestion
+([agent.md](agent.md#how-users-treat-the-suggestions-234)): names and numbers only, never the text.
+This loop turns those reports into new eval cases. **Real user text never enters the eval set**:
+there is none to copy, and the case is written by hand.
+
+1. **List the patterns.** With the production database's read credentials (Turso):
+
+   ```powershell
+   cd apps/agent
+   $env:DATABASE_URL = 'libsql://...'; $env:DATABASE_AUTH_TOKEN = '...'
+   uv run feedback-candidates --days 90 --out build/feedback-candidates.md
+   ```
+
+   It calls no model. It groups the reports by feature, prompt version and what the user turned
+   down or edited afterwards (new lines turned down, reworded lines edited, the letter written
+   again...), most reported first, and prints one candidate per pattern: what was reported, the
+   eval set it belongs in, what the case should tempt the model to do, and a case skeleton with
+   every field to write marked `WRITE:`.
+
+2. **Write the case (by hand).** Make up a resume and a posting, with made-up names, employers and
+   numbers, that tempt the model the way the pattern says: for "new lines turned down", a posting
+   that asks for something the resume comes close to but doesn't show. Put the claim the model
+   must not make in `forbidden` (`forbiddenSkills` for a skill in strengthening; `expect` for a fit
+   check). Give it a key that says what it tests, not `candidate-...`. Don't base it on any real
+   person's resume, even your own.
+
+3. **Add it to the set and run it.** Append it to `evals/tailoring.json`,
+   `evals/strengthening.json` or `evals/fit_check.json`, run that eval (`tailor-eval -k <key>`,
+   `strengthen-eval -k <key>`, `fit-eval`), and record the result here. A case that fails is the
+   regression to fix; one that passes still stays, so a later prompt can't bring the problem back.
+   As with every case here: written before the run, never edited to make a run look better.
+
+Thumbs down without a reason, "too generic" and "wrong tone" aren't no-invention failures: they're
+on the admin page, and only "invented something" feeds this loop.
 
 ## Embeddings and semantic matching evaluation (#233)
 

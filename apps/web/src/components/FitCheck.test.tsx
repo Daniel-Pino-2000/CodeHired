@@ -99,8 +99,30 @@ describe('FitCheck', () => {
     expect(helps).toHaveTextContent('3+ years of Python')
 
     expect(screen.getByText("The posting doesn't mention salary.")).toBeInTheDocument()
-    // Done: no button to ask again
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    // Done: no button to ask again, only the thumbs
+    expect(screen.queryByRole('button', { name: /good fit|Try again/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Was this check right?' })).toBeInTheDocument()
+  })
+
+  test('a thumb on the check is sent anonymously, with its prompt version', async () => {
+    const fetch = vi.fn(async (url: string) => (url.endsWith('/agent/fit-check') ? json({ ...RESULT, prompt_version: '3' }) : new Response(null, { status: 204 })))
+    vi.stubGlobal('fetch', fetch)
+    renderCheck()
+    await clickCheck()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes' }))
+
+    expect(screen.getByRole('button', { name: 'Yes' })).toHaveAttribute('aria-pressed', 'true')
+    const [url, init] = fetch.mock.calls.at(-1) as unknown as [string, RequestInit]
+    expect(url).toBe('/agent/feedback/rating')
+    expect(JSON.parse(String(init.body))).toEqual({
+      feature: 'fit-check',
+      result_key: expect.stringMatching(/^[a-z0-9]{16}$/),
+      prompt_version: '3',
+      model: RESULT.model,
+      rating: 'up',
+      reason: null
+    })
   })
 
   test('shows the button as busy while the check runs', async () => {

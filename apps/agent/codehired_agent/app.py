@@ -12,7 +12,9 @@ While `AI_FEATURES=paused`, each of those answers `503 {code: "ai_paused"}` befo
 except for the allowlisted users, and `GET /agent/status` tells the web app so (pause.py, #220).
 
 Every model call, and every request the pause refuses, writes one anonymous row to the database for
-the admin page (monitoring.py, #232).
+the admin page (monitoring.py, #232). `POST /agent/feedback/outcomes`, `/regenerated` and `/rating`
+record, as anonymous names and numbers, how users treat the suggestions (feedback.py, #234); they
+call no model and are never paused.
 
 State that must outlive a request (pending writes, each posting's requirements, the daily counts)
 lives in the agent's database (db.py), so the hosted demo can run as a serverless function
@@ -24,7 +26,7 @@ import math
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import Cookie, FastAPI, HTTPException, Request
+from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from mcp import Client
 from pydantic import BaseModel, Field
@@ -39,6 +41,12 @@ from codehired_agent.api_client import (
 )
 from codehired_agent.config import Settings, get_settings
 from codehired_agent.db import Database, DatabaseError, database_from_url
+from codehired_agent.feedback import (
+    FeedbackRecorder,
+    OutcomesRequest,
+    RatingRequest,
+    RegeneratedRequest,
+)
 from codehired_agent.fitcheck import (
     FitCheck,
     FitCheckError,
@@ -146,6 +154,10 @@ EMAIL_UNVERIFIED_MESSAGE = (
 )
 
 
+# Feedback requests a client may send a minute: a download or a thumb each
+FEEDBACK_PER_MINUTE = 60
+
+
 class EmailUnverified(Exception):
     """The API says the signed-in account must verify its email before using AI features (#182).
     Answered `403 {detail, code: "email_unverified"}`, the code the web app checks."""
@@ -251,6 +263,9 @@ def create_app(
     )
     log = trajectory_log or TrajectoryLog(settings.agent_log_path)
     limiter = RateLimiter(settings.agent_rate_limit_per_minute)
+    feedback = FeedbackRecorder(db)
+    # Feedback calls no model: its own, looser limit, so it never uses up the model routes' one
+    feedback_limiter = RateLimiter(FEEDBACK_PER_MINUTE)
     readings = requirements_store or RequirementsStore(db)
     usage = DailyUsage(
         db,
@@ -379,6 +394,58 @@ def create_app(
         if not await paused_for(session):
             return AgentStatus(ai_paused=False)
         return AgentStatus(ai_paused=True, message=pause.message, back_by=pause.back_by or None)
+
+    async def feedback_from_user(request: Request, session: str | None) -> bool:
+        """Whether a feedback request may be recorded: 401 without a session, 429 past the limit.
+        Only signed-in users' feedback counts, but the row never says whose it is. An API that
+        can't say who is signed in loses the feedback, never the user's action."""
+        if not session:
+            raise HTTPException(401, "Sign in to send feedback.")
+        client_ip = request.client.host if request.client else "unknown"
+        if feedback_limiter.check(client_ip) is not None:
+            raise HTTPException(429, "Too many requests. Try again in a minute.")
+        try:
+            user = await ApiClient(settings.codehired_api_url, session_token=session).current_user()
+        except Exception as exc:  # noqa: BLE001 - feedback never fails the user's action
+            logger.warning("Feedback: couldn't ask who is signed in (%s)", type(exc).__name__)
+            return False
+        if user is None:
+            raise HTTPException(401, "Sign in to send feedback.")
+        return True
+
+    @app.post("/agent/feedback/outcomes", status_code=204)
+    async def feedback_outcomes(  # pyright: ignore[reportUnusedFunction]
+        body: OutcomesRequest,
+        request: Request,
+        session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> Response:
+        """What the user did with each suggestion of a document they downloaded or copied: kept,
+        edited (by how much) or rejected. Names and numbers only (feedback.py)."""
+        if await feedback_from_user(request, session):
+            await feedback.outcomes(body)
+        return Response(status_code=204)
+
+    @app.post("/agent/feedback/regenerated", status_code=204)
+    async def feedback_regenerated(  # pyright: ignore[reportUnusedFunction]
+        body: RegeneratedRequest,
+        request: Request,
+        session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> Response:
+        """The user asked for a new cover letter instead of this result's."""
+        if await feedback_from_user(request, session):
+            await feedback.regenerated(body)
+        return Response(status_code=204)
+
+    @app.post("/agent/feedback/rating", status_code=204)
+    async def feedback_rating(  # pyright: ignore[reportUnusedFunction]
+        body: RatingRequest,
+        request: Request,
+        session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> Response:
+        """A thumb up or down on a result, with one optional reason chip; null takes it back."""
+        if await feedback_from_user(request, session):
+            await feedback.rating(body)
+        return Response(status_code=204)
 
     @app.post("/agent/chat")
     async def chat(  # pyright: ignore[reportUnusedFunction]

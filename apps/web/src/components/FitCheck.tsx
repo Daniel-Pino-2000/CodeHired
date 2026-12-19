@@ -1,10 +1,12 @@
-import { useId, type ReactNode } from 'react'
+import { useId, useMemo, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import type { FitCheckResult, FitFinding, FitTopic } from '../services/agent.ts'
 import { useFitCheck } from '../hooks/useFitCheck.ts'
+import { feedbackTarget, type FeedbackTarget } from '../services/feedback.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
 import { levelLabel, technologyLabel, workplaceLabel } from '../utils/format.ts'
+import { RateResult } from './RateResult.tsx'
 import styles from './FitCheck.module.css'
 
 const TOPIC_LABELS: Record<FitTopic, string> = {
@@ -44,7 +46,8 @@ function Section ({ title, children }: { title: string, children: ReactNode }) {
 
 // A fit check's result: the verdict, the score and the quoted requirements. Also shown by the
 // sample demo (#230), from a saved result, with its own `hint`.
-export function FitCheckResultView ({ result, hint }: { result: FitCheckResult, hint?: ReactNode }) {
+// `feedback`: where a thumb up or down on the check is recorded, anonymously (#234); none in the demo
+export function FitCheckResultView ({ result, hint, feedback }: { result: FitCheckResult, hint?: ReactNode, feedback?: FeedbackTarget }) {
   const toCheck = result.findings.filter((f) => f.candidate === 'unknown')
   const gaps = result.findings.filter((f) => f.candidate === 'gap')
   const helps = result.findings.filter((f) => f.candidate === 'meets')
@@ -110,6 +113,8 @@ export function FitCheckResultView ({ result, hint }: { result: FitCheckResult, 
         </p>
       )}
 
+      {feedback && <RateResult target={feedback} question='Was this check right?' />}
+
       <p className={styles.hint}>
         {hint ?? (
           <>
@@ -129,6 +134,7 @@ export function FitCheck ({ jobId }: { jobId: string }) {
   const authStatus = useAuthStore((state) => state.status)
   const location = useLocation()
   const { status, result, error, check } = useFitCheck(jobId)
+  const feedback = useMemo(() => (result ? feedbackTarget('fit-check', result) : undefined), [result])
   const titleId = useId()
   const loading = status === 'loading'
 
@@ -162,7 +168,7 @@ export function FitCheck ({ jobId }: { jobId: string }) {
 
       {/* Always rendered, so screen readers announce the result once it is in */}
       <div aria-live='polite' aria-busy={loading}>
-        {result && <FitCheckResultView result={result} />}
+        {result && <FitCheckResultView result={result} feedback={feedback} />}
       </div>
 
       {error && <p role='alert' className={styles.error}>{error}</p>}

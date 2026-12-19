@@ -25,6 +25,7 @@ AGENT_MIGRATIONS = (
     "019_job_requirements.sql",
     "020_agent_user_data.sql",
     "026_agent_model_calls.sql",
+    "028_agent_feedback.sql",
 )
 
 

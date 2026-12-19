@@ -505,6 +505,40 @@ export interface ModelCallRemovalDay {
   verifierRemoved: number
 }
 
+// How users treat the suggestions (#234), from the anonymous feedback rows: per day, feature,
+// prompt version and part, how many were kept, edited, rejected or (the letter) written again
+export type FeedbackPart = 'replace' | 'add' | 'skills' | 'paragraph' | 'letter'
+
+export interface FeedbackOutcomeDay {
+  day: string
+  feature: string
+  promptVersion: string
+  part: FeedbackPart
+  kept: number
+  edited: number
+  rejected: number
+  regenerated: number
+  // Characters changed, summed over the edited ones
+  editDistance: number
+}
+
+export type FeedbackReason = 'invented' | 'generic' | 'tone'
+
+// Thumbs on whole results (tailoring, strengthening, fit checks), with the thumbs-down reasons
+export interface FeedbackRatingDay {
+  day: string
+  feature: string
+  promptVersion: string
+  up: number
+  down: number
+  reasons: Record<FeedbackReason, number>
+}
+
+export interface FeedbackStats {
+  outcomes: FeedbackOutcomeDay[]
+  ratings: FeedbackRatingDay[]
+}
+
 export interface ModelCallStats {
   since: string
   days: number
@@ -513,6 +547,7 @@ export interface ModelCallStats {
   features: ModelCallFeature[]
   tokensPerDay: ModelCallTokenDay[]
   removals: ModelCallRemovalDay[]
+  feedback: FeedbackStats
   // The model provider's tokens a day, for scale
   modelTokensPerDay: number
 }

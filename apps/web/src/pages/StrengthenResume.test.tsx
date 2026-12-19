@@ -135,6 +135,10 @@ describe('StrengthenResumePage', () => {
       'PUT /me/resume/facts/kafka',
       'POST /agent/strengthen'
     ])
+    // The download recorded what happened to each suggestion, as strengthening's (#234)
+    const feedback = fetch.mock.calls.find(([url]) => String(url).endsWith('/agent/feedback/outcomes'))
+    expect(JSON.parse(String(feedback?.[1]?.body))).toMatchObject({ feature: 'strengthen', scope: 'resume' })
+    expect(screen.getByRole('group', { name: 'Was this useful?' })).toBeInTheDocument()
   })
 
   test("shows the agent's message with a way to fix it when the profile has no skills", async () => {

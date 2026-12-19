@@ -20,7 +20,20 @@ const STATS: ModelCallStats = {
   ],
   tokensPerDay: [{ day: '2026-12-17', tokens: 9600, calls: 8 }, { day: '2026-12-18', tokens: 6900, calls: 4 }],
   removals: [{ day: '2026-12-18', feature: 'tailor', promptVersion: '5', documents: 2, claimsRemoved: 1, verifierRemoved: 3 }],
-  modelTokensPerDay: 200_000
+  modelTokensPerDay: 200_000,
+  feedback: {
+    outcomes: [
+      { day: '2026-12-17', feature: 'tailor', promptVersion: '5', part: 'replace', kept: 2, edited: 1, rejected: 1, regenerated: 0, editDistance: 12 },
+      { day: '2026-12-18', feature: 'tailor', promptVersion: '5', part: 'replace', kept: 1, edited: 1, rejected: 0, regenerated: 0, editDistance: 30 },
+      { day: '2026-12-18', feature: 'tailor', promptVersion: '5', part: 'add', kept: 0, edited: 0, rejected: 2, regenerated: 0, editDistance: 0 },
+      { day: '2026-12-18', feature: 'tailor', promptVersion: '5', part: 'letter', kept: 0, edited: 0, rejected: 0, regenerated: 1, editDistance: 0 },
+      { day: '2026-12-18', feature: 'strengthen', promptVersion: '3', part: 'skills', kept: 1, edited: 0, rejected: 0, regenerated: 0, editDistance: 0 }
+    ],
+    ratings: [
+      { day: '2026-12-18', feature: 'tailor', promptVersion: '5', up: 3, down: 2, reasons: { invented: 1, generic: 1, tone: 0 } },
+      { day: '2026-12-18', feature: 'fit-check', promptVersion: '3', up: 1, down: 0, reasons: { invented: 0, generic: 0, tone: 0 } }
+    ]
+  }
 }
 
 function stubApi (status = 200) {
@@ -52,6 +65,21 @@ describe('AdminAiPage', () => {
     expect(within(removal).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['Tailoring', 'v5', '2', '0.5', '1.5'])
     // 1 error and 1 rate limit of 12 calls
     expect(screen.getAllByText('8.3%')).toHaveLength(2)
+  })
+
+  test('shows acceptance by prompt version, every kind of suggestion and the thumbs (#234)', async () => {
+    stubApi()
+    renderPage()
+
+    expect(await screen.findByRole('img', { name: 'Tailoring, prompt v5: suggestions accepted per day' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Strengthen, prompt v3: suggestions accepted per day' })).toBeInTheDocument()
+    const cells = (name: RegExp) => within(screen.getByRole('row', { name })).getAllByRole('cell').map((cell) => cell.textContent)
+    // Two days summed: 3 kept, 2 edited, 1 turned down
+    expect(cells(/^Tailoring v5 Reworded lines/)).toEqual(['v5', 'Reworded lines', '3', '2', '1', '0', '83.3%', '21 chars'])
+    expect(cells(/^Tailoring v5 New lines/)).toEqual(['v5', 'New lines', '0', '0', '2', '0', '0%', '–'])
+    expect(cells(/^Tailoring v5 Whole letters/)).toEqual(['v5', 'Whole letters', '0', '0', '0', '1', '–', '–'])
+    expect(cells(/^Tailoring v5 3 2/)).toEqual(['v5', '3', '2', '1', '1', '0'])
+    expect(cells(/^Fit check v3/)).toEqual(['v3', '1', '0', '0', '0', '0'])
   })
 
   test('asks the API for another range', async () => {
