@@ -21,8 +21,11 @@ await build({
   // Left in node_modules and loaded at run time (Vercel copies what the bundle imports):
   // - @node-rs/argon2 and @libsql/client load native binaries (`.node` files)
   // - @sentry/node instruments modules as they load, which only works on unbundled packages
-  // All three import as ES modules (see the check above).
-  external: ['@node-rs/argon2', '@libsql/client', '@sentry/node'],
+  // - onnxruntime-node (the embeddings, #233) loads a native binary and its shared library;
+  //   vercel.json's includeFiles adds the Linux x64 library, which tracing can't see
+  // The first three import as ES modules (see the check above); onnxruntime-node is CommonJS,
+  // imported with import(), which needs no require(esm).
+  external: ['@node-rs/argon2', '@libsql/client', '@sentry/node', 'onnxruntime-node'],
   // Bundled CommonJS code calls `require()` for Node's built-ins (express does), and an ES module
   // has no `require`: give it one
   banner: {

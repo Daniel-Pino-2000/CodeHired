@@ -48,3 +48,11 @@
   margin-bottom: 8px;
   color: var(--color-text-muted);
 }
+
+/* Matches my resume / Fit score (#233) */
+.rank {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}

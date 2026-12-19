@@ -76,3 +76,26 @@
   color: var(--color-brand);
   font-weight: 600;
 }
+
+/* Keywords / Meaning (#233) */
+.mode {
+  display: flex;
+  gap: 6px;
+}
+
+.mode :global(.button) {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+/* Search by meaning without the model: say so, offer keywords */
+.unavailable {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 24px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-muted);
+}

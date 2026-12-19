@@ -4,6 +4,9 @@ node_modules/
 # Builds
 dist/
 
+# Embedding model files, from `pnpm models:fetch` (#233)
+apps/api/models/
+
 # Environment
 .env
 .env.*

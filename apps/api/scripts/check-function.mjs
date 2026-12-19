@@ -20,6 +20,13 @@ try {
   assert.equal(res.status, 200)
   assert.deepEqual(await res.json(), { status: 'ok' })
   console.log('The Vercel Function loads without require(esm) and answers /api/health')
+
+  // The embedding model (#233) loads through the bundle when its files are there
+  // (`pnpm models:fetch`); without them the route says it is unavailable
+  const embeddings = await fetch(`http://127.0.0.1:${port}/api/health/embeddings`)
+  const body = await embeddings.json()
+  assert.ok(embeddings.status === 200 || (embeddings.status === 503 && body.status === 'unavailable'), JSON.stringify(body))
+  console.log(`/api/health/embeddings: ${JSON.stringify(body)}`)
 } finally {
   server.close()
 }

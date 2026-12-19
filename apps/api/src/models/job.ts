@@ -240,6 +240,18 @@ export class JobModel {
     }
   }
 
+  // The ids of the best keyword matches for the filters' text, best first, at most `limit`: the
+  // keyword half of search by meaning (#233), in the same order as `getAll` with `relevance`
+  static async searchIds ({ sort: _sort, limit: _limit, offset: _offset, ...filters }: JobFilters, limit: number, now: Date = new Date()): Promise<string[]> {
+    const { where, args, match } = jobFilterClauses(filters, now)
+    if (match === null) return []
+    const { rows } = await db.execute({
+      sql: `SELECT jobs.id FROM ${jobsFrom(match)} WHERE ${where.join(' AND ')} ORDER BY ${orderBy('relevance', true)} LIMIT @limit`,
+      args: { ...args, limit }
+    })
+    return rows.map((row) => String(row.id))
+  }
+
   // Closed jobs and copies can still be opened from an old link; seed jobs only where they are listed
   static async getById (id: string): Promise<JobDetail | undefined> {
     const seed = CONFIG.IS_LOCAL_DATABASE ? '' : "AND source <> 'seed'"

@@ -1,5 +1,5 @@
-import type { Company, DigestResponse, Job, JobDetail, Paginated, RecommendationsResponse, SourcesResponse } from '@codehired/shared/api'
-import { companiesPath, companyPath, jobPath, jobsPath, recommendationsPath, SOURCES_PATH, todayPath } from '../services/api.ts'
+import type { Company, DigestResponse, Job, JobDetail, MatchesResponse, Paginated, RecommendationsResponse, SourcesResponse } from '@codehired/shared/api'
+import { companiesPath, companyPath, jobPath, jobsPath, matchesPath, recommendationsPath, SOURCES_PATH, todayPath } from '../services/api.ts'
 import type { JobsQuery } from '../services/api.ts'
 import { useEffect } from 'react'
 import { signOutOn401 } from '../store/authStore.ts'
@@ -30,6 +30,23 @@ export function useRecommendations (filters: JobsQuery) {
     jobs: data?.data ?? [],
     total: data?.total ?? 0,
     needsSkills: data?.needsSkills ?? false,
+    error,
+    loading
+  }
+}
+
+// Listed jobs ranked by the uploaded resume (#233). `resume` says whether there is one to rank by.
+export function useMatches (filters: JobsQuery) {
+  const { data, error, loading } = useFetch<MatchesResponse>(matchesPath(filters))
+
+  useEffect(() => {
+    signOutOn401(error)
+  }, [error])
+
+  return {
+    jobs: data?.data ?? [],
+    total: data?.total ?? 0,
+    resume: data?.resume ?? null,
     error,
     loading
   }

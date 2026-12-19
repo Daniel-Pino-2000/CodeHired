@@ -27,6 +27,7 @@ export const USER_TABLES = [
   'saved_searches',
   'resumes',
   'resume_structures',
+  'resume_embeddings',
   'resume_facts',
   'agent_user_chats',
   'agent_pending_actions',

@@ -8,6 +8,7 @@ import { SearchFilters } from '../components/SearchFilters.tsx'
 import { AGENT_URL, PAGE_SIZE, RELEVANCE_SORT, SORTS } from '../config.ts'
 import type { FilterKey, SearchFilterValues } from '../config.ts'
 import { useJobs, useSources } from '../hooks/useJobs.ts'
+import { errorStatus } from '../services/api.ts'
 import { useAiPaused } from '../store/aiStatusStore.ts'
 import { withoutValue } from '../utils/filterList.ts'
 import { FILTER_KEYS, usedFilters } from '../utils/filterLabels.ts'
@@ -34,9 +35,14 @@ export default function SearchPage () {
   const defaultSort = isTextSearch ? RELEVANCE_SORT.value : 'newest'
   const activeSort = sortOptions.some((option) => option.value === sort) ? sort : defaultSort
 
+  // Search by meaning (#233): the jobs a small language model CodeHired runs itself finds closest
+  // to the text, fused with the keyword matches. Only with text; keyword search stays the default.
+  const semantic = isTextSearch && searchParams.get('mode') === 'semantic'
+
   const { jobs, total, loading, error } = useJobs({
     ...filters,
-    sort: activeSort,
+    sort: semantic ? null : activeSort,
+    mode: semantic ? 'semantic' : null,
     limit: PAGE_SIZE,
     offset: (currentPage - 1) * PAGE_SIZE
   })
@@ -86,6 +92,7 @@ export default function SearchPage () {
     handleFiltersChange({ [key]: value === undefined ? null : withoutValue(filters[key], value) })
   // Clears the filters, keeps the order
   const handleClear = () => setSearchParams(sort ? { sort } : {}, { replace: true })
+  const handleMode = (mode: 'semantic' | null) => updateParams({ mode, page: null })
 
   const handlePageChange = (page: number) => {
     updateParams({ page: page === 1 ? null : page })
@@ -123,6 +130,15 @@ export default function SearchPage () {
           <AlertButton key={alertKey} filters={alertFilters} />
         </div>
 
+        {isTextSearch && (
+          <div className={styles.mode} role='group' aria-label='Match the text by'>
+            <button type='button' className={`button ${semantic ? 'button-secondary' : 'button-primary'}`} aria-pressed={!semantic} onClick={() => handleMode(null)}>Keywords</button>
+            <button type='button' className={`button ${semantic ? 'button-primary' : 'button-secondary'}`} aria-pressed={semantic} onClick={() => handleMode('semantic')}>Meaning</button>
+          </div>
+        )}
+
+        {/* By meaning, the closest jobs come first: there is no other order */}
+        {!semantic && (
         <div className={styles.sort}>
           <label htmlFor={sortId}>Sort by</label>
           <select
@@ -134,9 +150,17 @@ export default function SearchPage () {
             {sortOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
         </div>
+        )}
       </div>
 
-      <JobList jobs={jobs} loading={loading} error={error} headingLevel={2} />
+      {semantic && errorStatus(error) === 503
+        ? (
+          <div className={styles.unavailable} role='status'>
+            <p>{error?.message}</p>
+            <button type='button' className='button button-secondary' onClick={() => handleMode(null)}>Search by keywords</button>
+          </div>
+          )
+        : <JobList jobs={jobs} loading={loading} error={error} headingLevel={2} emptyMessage={semantic ? 'No job is close to this text with these filters.' : undefined} />}
       {/* No jobs: the assistant can search in other words. The terms only fill in a draft (#184) */}
       {AGENT_URL !== null && !aiPaused && !loading && !error && jobs.length === 0 && (
         <p className={styles.askAssistant}>

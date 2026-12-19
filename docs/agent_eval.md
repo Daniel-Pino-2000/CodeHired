@@ -1660,3 +1660,126 @@ where the resume names each, asked about PostgreSQL and Node.js, and with Node.j
 PostgreSQL skipped gave 2 to 3 checked changes, the Node.js answer as a new line under the role
 it names, and PostgreSQL as a gap worth learning. The DOCX and PDF downloads build; at 375 px
 wide nothing overflows. Groq `gpt-oss-120b` has not been run on these cases yet.
+
+## Embeddings and semantic matching evaluation (#233)
+
+Does a small sentence-embedding model rank jobs better than what CodeHired had: keyword search
+(SQLite FTS5, bm25) and the fit score (#133, skills, level and workplace, no model)? No LLM and no
+Groq call is involved: the models run locally on the CPU.
+
+```bash
+pnpm models:fetch --all                          # both models, pinned and checked by SHA-256
+pnpm --filter @codehired/api eval:matching       # prints the tables below
+pnpm --filter @codehired/api eval:matching --pool=pool.json   # also writes the unlabelled top-10 jobs
+```
+
+### The data
+
+- **Jobs:** [`apps/api/evals/matching/jobs.json`](../apps/api/evals/matching/jobs.json), 1,800 real
+  jobs taken from CodeHired's public API on 2026-12-18 (a systematic sample of the 15,924 listed),
+  only from the sources whose terms allow keeping a copy (Greenhouse, Ashby, Lever,
+  SmartRecruiters, Workable, USAJobs; see [data-sources.md](data-sources.md)). Descriptions are cut
+  to 1,500 characters. The eval loads them into a `:memory:` database with the real migrations.
+- **Resumes:** 8 fictional resumes in [`cases.json`](../apps/api/evals/matching/cases.json)
+  (frontend, data engineering, ML/LLM, DevOps/SRE, mobile, security, embedded, QA automation), each
+  with a profile (skills, levels, workplaces) for the fit score and keyword search, and one rule
+  for what counts as relevant.
+- **Queries:** 8 search texts, from a plain technology ("kubernetes") to descriptions that share
+  few words with the postings ("protect government networks", "build iOS apps"), each with its rule.
+- **Labels:** [`labels.json`](../apps/api/evals/matching/labels.json), 474 judgments, 0 or 1 per
+  case and job. Every method's top 10 for every case is labelled (pooling), so P@10 has no
+  unlabelled job; an unlabelled one would count as not relevant and the eval exits 1. Labelled by
+  Claude, one labeller, without seeing which method found the job. The rules judge the role's
+  function only and ignore level (level is the fit score's job). Judgment calls: SpaceX counts as a
+  government contractor for "protect government networks"; hardware test automation counts for the
+  "test automation" query but not for the QA automation resume; a storage team that says "much of
+  our stack runs on Kubernetes, and we primarily build services in Rust" counts for both of those
+  queries.
+
+### Methods
+
+For resumes:
+
+- **keyword:** an FTS5 OR query of the profile's skills, bm25 with the search page's weights.
+- **fit:** "Recommended for you" as it is (#133).
+- **embedding:** the jobs nearest the resume vector (`vector_top_k` on the libSQL vector index).
+  A resume is embedded in pieces of up to 254 tokens, averaged and renormalized.
+- **combined:** reciprocal rank fusion (k = 60) of the embedding ranking and the fit ranking.
+
+For queries: **keyword** (the search page's relevance order), **semantic** (nearest to the query
+vector) and **hybrid** (the two fused, k = 60).
+
+A job is embedded as its title, `Skills: …` and its description, cut to 1,200 characters (256
+tokens at most). Models: [`all-MiniLM-L6-v2`](https://huggingface.co/Xenova/all-MiniLM-L6-v2)
+(mean pooling) and [`bge-small-en-v1.5`](https://huggingface.co/Xenova/bge-small-en-v1.5) (CLS
+pooling, its query prefix on queries), both 8-bit quantized ONNX with 384 dimensions.
+
+### Results (2026-12-18)
+
+Precision@10, resumes (8 fictional resumes × 1,800 real jobs):
+
+| Case | keyword | fit | embedding (MiniLM) | combined (MiniLM) | embedding (bge) | combined (bge) |
+|---|---:|---:|---:|---:|---:|---:|
+| frontend-react | 0.20 | 0.70 | 0.80 | 0.90 | 0.60 | 0.90 |
+| data-engineer | 0.60 | 0.10 | 0.70 | 0.70 | 0.50 | 0.60 |
+| ml-llm-engineer | 0.30 | 0.50 | 0.80 | 0.70 | 1.00 | 0.90 |
+| devops-sre | 0.50 | 0.00 | 0.70 | 0.50 | 0.80 | 0.60 |
+| mobile-ios-android | 0.80 | 0.60 | 0.80 | 0.80 | 0.70 | 0.80 |
+| security-engineer | 0.00 | 0.40 | 1.00 | 0.90 | 0.90 | 0.90 |
+| embedded-firmware | 0.50 | 0.50 | 0.70 | 0.80 | 0.90 | 0.80 |
+| qa-automation | 0.30 | 0.00 | 0.20 | 0.40 | 0.60 | 0.40 |
+| **Mean** | **0.40** | **0.35** | **0.71** | **0.71** | **0.75** | **0.74** |
+
+Precision@10, search queries (8):
+
+| Query | keyword | semantic (MiniLM) | hybrid (MiniLM) | semantic (bge) | hybrid (bge) |
+|---|---:|---:|---:|---:|---:|
+| q-entry-frontend | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| q-llm-engineer | 0.20 | 0.80 | 0.60 | 0.60 | 0.50 |
+| q-kubernetes | 1.00 | 0.80 | 1.00 | 1.00 | 1.00 |
+| q-remote-data-pipelines | 0.00 | 0.30 | 0.30 | 0.00 | 0.00 |
+| q-ios-apps | 0.00 | 0.50 | 0.50 | 0.70 | 0.70 |
+| q-protect-networks | 0.00 | 1.00 | 1.00 | 0.70 | 0.70 |
+| q-test-automation | 0.80 | 0.60 | 0.80 | 0.50 | 0.80 |
+| q-rust-systems | 0.00 | 0.30 | 0.30 | 0.40 | 0.20 |
+| **Mean** | **0.25** | **0.54** | **0.56** | **0.49** | **0.49** |
+
+Embedding the 1,800 jobs took 38 s with MiniLM and 92 s with bge (28 threads, one text per model
+run). `q-entry-frontend` has no relevant job in the sample: no method can score there.
+
+### What was decided
+
+- **Embeddings beat what CodeHired had.** For resumes, P@10 0.71 against 0.40 (keyword) and 0.35
+  (fit); for searches, 0.54 against 0.25. Keyword search fails on words the postings don't use
+  ("protect government networks": 0.00 against 1.00), and the fit score fails where the skills
+  don't name the role (`devops-sre` and `qa-automation`: 0.00, their skills are common to many
+  roles).
+- **Model: `all-MiniLM-L6-v2`.** bge is 0.04 better on resumes and 0.05 worse on queries, needs a
+  query prefix, and is 2.4 times slower and larger (34 MB against 23 MB). Both are within noise of each
+  other at this size.
+- **Resume matching: embedding alone is the default.** Combined with the fit score tied it (0.71
+  both), and combined was to be the default only if it won. It stays available
+  (`GET /me/matches?ranking=combined`); every card still shows its fit score.
+- **Search: keyword stays the default, "Meaning" is the hybrid.** Hybrid won by 0.02 over semantic
+  alone: it puts the exact-name matches back on top (`q-kubernetes` and `q-test-automation`) and
+  loses a little where the words mislead (`q-llm-engineer`).
+- **Small differences are noise.** A first run embedded texts in padded batches of 16, and the
+  quantized model gives a text in a batch a slightly different vector (cosine 0.99) than alone.
+  That run had combined ahead on resumes (0.73 against 0.69) and semantic ahead of hybrid on
+  queries (0.55 against 0.52): differences of 0.04 or less flip with that much change. The model
+  now reads one text per run (no slower on the CPU), so a job gets the same vector wherever it is
+  embedded, and these tables are from that code.
+
+### Where the model runs, and what it costs
+
+Jobs are embedded on GitHub's runners after each ingestion (`pnpm embed`, only new or changed
+jobs). The Vercel function embeds what a request brings: a search text, and a resume once. Measured
+before choosing that ([deploy.md](deploy.md#the-embedding-model)): the function grows to about
+88 MB unzipped (limit 250 MB); on a preview deployment the first request of an instance loaded the
+model in 194 ms and embedded a query in 10 ms, a warm one in 3 ms.
+
+### Limits of this eval
+
+One labeller, 8 resumes and 8 queries, and a job sample from one day: a difference of a few hundredths
+is not a result. Labels judge role function only, so a senior job for a junior resume can count as
+relevant; level and workplace are what the fit score adds, and this eval does not measure them.

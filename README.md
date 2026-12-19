@@ -56,13 +56,13 @@ Jobs by source on the live site, 2026-12-09 (9,333 in all). Terms, attribution a
 
 ## Features
 
-- 🔍 **Job Search** — search and filter programming jobs by keyword, technology, experience level, workplace, US state, contract, posting date, salary and source, sorted by date or salary. Every filter lives in the URL, so a search can be shared
+- 🔍 **Job Search** — search by keywords or by meaning (a small language model CodeHired runs itself finds "protect government networks" in a posting that never says it), and filter programming jobs by technology, experience level, workplace, US state, contract, posting date, salary and source, sorted by date or salary. Every filter lives in the URL, so a search can be shared
 - 📄 **Job Listings** — detailed postings with role description, salary, tech stack and company info
 - ✨ **AI Summaries** — the role, stack, requirements, salary and red flags of a long posting in five lines, streamed in from a free-tier model and cached per job
 - 🔗 **Apply at the Source** — every job names where it was found and links to the original posting to apply. The [`/sources`](apps/web/src/pages/Sources.tsx) page credits every data source and shows when the jobs were last refreshed
 - 🔔 **Job Alerts** — **Notify me** on any search saves it as an alert: once a day (or once a week) an email lists the new jobs that match, with a one-click unsubscribe. Manage your alerts on your account page
 - 📊 **Application Tracking** — keep track of the jobs you apply to, on CodeHired or anywhere else, with their status, notes and follow-up dates
-- 👤 **Candidate Profile** — your headline, skills, experience, the level and workplace you want, your links, and your resume as a private PDF or Word upload (its text suggests skills and feeds the fit check) or a link, with a live preview. Your skills, level and workplace rank every open job by fit in **Recommended for you** (its own page, and the top five on the home page), with the score, why, and the skills you're missing on each card
+- 👤 **Candidate Profile** — your headline, skills, experience, the level and workplace you want, your links, and your resume as a private PDF or Word upload (its text suggests skills and feeds the fit check) or a link, with a live preview. Your skills, level and workplace rank every open job by fit in **Recommended for you** (its own page, and the top five on the home page), with the score, why, and the skills you're missing on each card. With a resume uploaded, the page ranks by **Matches my resume** first: how close each posting is to the whole resume ([how it was chosen](docs/agent_eval.md#embeddings-and-semantic-matching-evaluation-233))
 - 📱 **Responsive Design** — works across desktop, tablet and mobile, in light and dark mode
 
 ## Tech Stack
@@ -235,6 +235,9 @@ This starts both apps:
 | `pnpm db:seed` | Replace the sample jobs in a **local** database (refuses hosted databases, keeps ingested jobs) |
 | `pnpm ingest` | Fetch jobs from every source. `--source=<id>` runs only that source, `--due` skips sources that ran too recently for their terms, `--dry-run` writes nothing |
 | `pnpm alerts` | Email every job alert that is due ([Job alerts](#job-alerts)). `--dry-run` finds the new jobs but sends and changes nothing |
+| `pnpm models:fetch` | Download the embedding model (#233) to `apps/api/models`, from the pinned revision, checking each file's SHA-256. Needed for search by meaning and resume matching; `--all` also fetches the model the eval compares |
+| `pnpm embed` | Embed the listed jobs that have no vector or whose text changed, and delete the vectors of jobs no longer listed ([Embeddings](#embeddings)). `--limit=N` stops after N jobs. The scheduled ingestion runs it |
+| `pnpm --filter @codehired/api eval:matching` | The matching eval: precision@10 of keyword, fit, embedding and combined ranking on 1,800 real jobs ([results](docs/agent_eval.md#embeddings-and-semantic-matching-evaluation-233)). Needs `pnpm models:fetch --all` |
 | `pnpm verification-emails` | Email a verification link to each account made before verification existed, at most `--limit` (50) a run within the email budget ([Accounts](#accounts)). The scheduled ingestion runs it. `--dry-run` only counts them |
 | `pnpm dev:agent` | Run the job-search agent (FastAPI on <http://localhost:8000>, needs [uv](https://docs.astral.sh/uv/)) |
 | `pnpm test:agent` | Agent checks: pytest (no model calls) |
@@ -290,6 +293,15 @@ pnpm ingest --source=lever     # one source
 pnpm ingest --dry-run          # fetch and validate everything, write nothing
 pnpm ingest --due              # only the sources whose terms allow another run by now
 ```
+
+### Embeddings
+
+Search by meaning and resume matching (#233) compare vectors, not words. A small open sentence model, `all-MiniLM-L6-v2` (8-bit ONNX, 384 numbers per text), turns each job's title, skills and the start of its description into a vector; `pnpm embed` stores them in Turso as `F32_BLOB(384)` with a cosine vector index (`libsql_vector_idx`, migration `027_embeddings.sql`), and a query finds the nearest jobs with `vector_top_k` before the filters apply. A job is embedded again only when its content changes. A resume is embedded in pieces of up to 254 tokens, averaged, and stored until it changes.
+
+- **Search by meaning** (`GET /jobs?mode=semantic&text=...`) fuses the jobs closest to the text with the keyword matches (reciprocal rank fusion): meaning finds "protect government networks" in a posting that never says it, the keywords keep exact names like "Kubernetes" on top. Keyword search stays the default.
+- **Matches my resume** (`GET /me/matches`) ranks by how close each job is to the resume. `ranking=combined` fuses that with the fit score; it tied in the [eval](docs/agent_eval.md#embeddings-and-semantic-matching-evaluation-233), so it is not the default. The fit score's rules don't change.
+- The model runs in the API on the CPU, with no outside service. Where it runs and what it costs (function size, cold start) is in [docs/deploy.md](docs/deploy.md#the-embedding-model).
+- Local development: `pnpm models:fetch` once, then `pnpm embed` after seeding or ingesting. Tests use a small fake embedder and `:memory:` (libSQL's vector index works there too); one test runs the real model when its files are there.
 
 ### Scheduled ingestion
 
@@ -367,6 +379,8 @@ By default the API runs with `NODE_ENV=development`: an empty database is filled
 | --- | --- | --- |
 | `GET` | `/health` | Health check |
 | `GET` | `/jobs` | List jobs. Filters (they combine): `text` (full-text search, see below), `technology` (one, or up to 20 separated by commas: jobs that use any of them), `level` (`intern`, `junior`, `mid`, `senior`, `staff`, `lead`), `workplace` (`remote`, `hybrid`, `onsite`), `employmentType` (`full-time`, `part-time`, `contract`, `internship`); these three also take several values separated by commas (`level=intern,junior`: jobs at any of them), `postedWithin` (`24h`, `3d`, `7d`, `30d`), `state` (US state code, e.g. `TX`), `minSalary` (yearly USD; matches the top of the range, so jobs without a salary are left out), `hasSalary=true`, `source` (e.g. `greenhouse`), `company` (a company's slug). `sort`: `newest` (default), `salary_desc` (jobs without a salary last) or `relevance` (best match first; without `text` it is `newest`). `limit` (max 50), `offset` |
+| `GET` | `/jobs?mode=semantic` | Search by meaning (#233): with `text`, the 300 listed jobs nearest it fused with the 300 best keyword matches (see [Embeddings](#embeddings)), with the same filters (`sort` is ignored). Each job adds `similarity` (cosine to the text, `null` for a job not embedded yet); the response adds `mode: "semantic"` and a `Server-Timing` header. `503` while the model is unavailable. `mode=keyword` is the default |
+| `GET` | `/health/embeddings` | Whether the API can embed text: `{ status: "ok", model, coldStart, loadMs, embedMs }` (`coldStart` is `true` on the first call of an instance), `503 { status: "unavailable" }` without the model |
 | `GET` | `/jobs/:id` | Get one job, plus `alsoPostedOn`: the other places the same opening was found |
 | `GET` | `/companies` | Companies with open jobs, the most open jobs first. Query: `limit` (max 100, default 24), `offset` |
 | `GET` | `/companies/:slug` | One company, with its open-job count. Its jobs: `GET /jobs?company=:slug` |
@@ -403,6 +417,7 @@ By default the API runs with `NODE_ENV=development`: an empty database is filled
 | `DELETE` | `/me/saved-searches/:id` | Delete a job alert. `204`; `404` if it isn't the user's |
 | `POST` | `/alerts/unsubscribe?token=` | Delete the alert an email's unsubscribe link belongs to, without signing in. `204`; `404` for an unknown token. Also answers mail clients' one-click unsubscribe (RFC 8058). Never on `GET`, which mail scanners open on their own |
 | `GET` | `/me/recommendations` | "Recommended for you": every listed job that uses one of the profile's skills, ranked by fit score (best first, then newest). Takes the `GET /jobs` filters except `sort`, and `limit`/`offset`. `{ data, total, limit, offset, needsSkills }`: each job is a `GET /jobs` job plus `fit: { score, matchedSkills, missingSkills, levelMatch, workplaceMatch, reason }`. `needsSkills` is `true` (and the list empty) while the profile has no skills. No model is called: the score is the agent's `score_fit` rule, ported to `apps/api/src/utils/fit.ts`; both copies are tested against `packages/shared/fit-vectors.json` |
+| `GET` | `/me/matches` | "Matches my resume" (#233): listed jobs ranked by how close they are to the uploaded resume. Takes the `GET /jobs` filters except `sort`, `limit`/`offset`, and `ranking`: `embedding` (the default) or `combined` (fused with the fit score). `{ data, total, limit, offset, resume, ranking }`: each job is a recommended job plus `similarity` (cosine, 0 to 1); `resume` is `ready`, `missing` (no resume text) or `unavailable` (no model), and the list is empty unless `ready` |
 | `GET` | `/me/today?days=1` | The daily digest (#134) of the jobs first seen in the last day (`days=7`: week) that use the profile's skills and, when the user has saved searches, match one of them: `{ since, until, needsSkills, savedSearches, total, worthApplying, ruledOut, notChecked, toConfirm }`. Each job is a recommended job plus `verdict`, `why`, `ruledOutBy` (the quoted requirement) and `toCheck` (required, and the profile can't tell). `toConfirm` lists the saves the digest email suggested (`{ id, jobId, title, company, summary, expiresAt }`), confirmed with the agent's `POST /agent/actions/:id/confirm`. Built on request from the agent's stored readings; no model is called |
 | `GET` | `/me/digest` | The digest email's setting: `{ frequency }`, `daily`, `weekly` or `off` (the default) |
 | `PUT` | `/me/digest` | Turn the digest email on or off. Body: `{ frequency }` |
