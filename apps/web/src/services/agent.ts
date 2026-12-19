@@ -336,6 +336,8 @@ export type ChatStreamEvent =
   // A tool call started ("Searching jobs…"), then finished
   | { type: 'tool', id: string, name: string, arguments: ChatToolCall['arguments'] }
   | { type: 'tool_result', id: string, name: string, ok: boolean }
+  // The model's per-minute limit ran out: the next call waits this many seconds first
+  | { type: 'wait', seconds: number }
   // A piece of the answer; `text_reset` drops the text so far (it led up to tool calls)
   | { type: 'text', text: string }
   | { type: 'text_reset' }
@@ -379,6 +381,7 @@ async function readChatStream (body: ReadableStream<Uint8Array>, onEvent: (event
           case 'error': throw new ApiError(typeof data.detail === 'string' ? data.detail : CUT_OFF, 502)
           case 'tool':
           case 'tool_result':
+          case 'wait':
           case 'text':
           case 'text_reset':
             onEvent({ type: event.name, ...data } as ChatStreamEvent)

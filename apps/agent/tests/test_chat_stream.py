@@ -42,7 +42,7 @@ from codehired_agent.providers.base import (
     ToolSpec,
     Usage,
 )
-from codehired_agent.providers.retry import RetryOnRateLimit
+from codehired_agent.providers.retry import RetryOnRateLimit, wait_listener
 from codehired_agent.providers.scripted import Broken, ScriptedProvider, answer, call, tools
 from codehired_agent.trajectory import Trajectory, TrajectoryLog
 from tests.conftest import API_URL, job_json, me_json, page_json
@@ -289,6 +289,22 @@ async def test_a_daily_limit_at_the_start_ends_with_its_message(
     assert [row[6] for row in await rows(db)] == ["daily-limit"]
 
 
+async def test_a_wait_for_the_model_is_announced(
+    make_agent: MakeAgent, api: respx.MockRouter
+) -> None:
+    api.get("/auth/me").respond(json=me_json())
+    agent, _ = make_agent(_Flaky(retry_after=0.01))
+
+    found = events(
+        (await agent.post("/agent/chat/stream", json={"message": "hi"}, headers=COOKIE)).text
+    )
+
+    # Whole seconds, rounded up: "waiting 1 s", never "waiting 0 s"
+    assert [name for name, _ in found] == ["start", "wait", "text", "done"]
+    assert found[1][1] == {"seconds": 1}
+    assert found[-1][1]["answer"] == "Hi"
+
+
 class _BrokenLog(TrajectoryLog):
     def write(self, record: Trajectory) -> None:
         raise RuntimeError("disk full")
@@ -346,8 +362,9 @@ class _Flaky:
 
     model = "flaky"
 
-    def __init__(self) -> None:
+    def __init__(self, retry_after: float = 2) -> None:
         self.calls = 0
+        self.retry_after = retry_after
 
     async def complete(self, *_: Any, **__: Any) -> ChatResponse:
         raise AssertionError("streams")
@@ -355,7 +372,7 @@ class _Flaky:
     async def stream(self, *_: Any) -> AsyncGenerator[StreamItem]:
         self.calls += 1
         if self.calls == 1:
-            raise ProviderRateLimited("429", retry_after=2)
+            raise ProviderRateLimited("429", retry_after=self.retry_after)
         yield "Hi"
         yield ChatResponse(text="Hi", usage=Usage(50, 1))
 
@@ -368,13 +385,20 @@ async def test_a_429_before_the_stream_is_waited_out_and_counted() -> None:
         slept.append(seconds)
 
     flaky = _Flaky()
+    told: list[float] = []
     provider = MonitoredProvider(RetryOnRateLimit(flaky, sleep=sleep), CallRecorder(db))
-    with monitored("chat", SYSTEM_PROMPT_VERSION):
-        items = [item async for item in provider.for_request().stream([], [])]
+    listening = wait_listener.set(told.append)
+    try:
+        with monitored("chat", SYSTEM_PROMPT_VERSION):
+            items = [item async for item in provider.for_request().stream([], [])]
+    finally:
+        wait_listener.reset(listening)
 
     assert items[0] == "Hi"
     assert isinstance(items[-1], ChatResponse)
     assert slept == [2]
+    # The chat is told of the wait before it starts
+    assert told == [2]
     assert flaky.calls == 2
     assert await rows(db) == [("chat", "tools", SYSTEM_PROMPT_VERSION, "flaky", 50, 1, "ok", 1)]
 

@@ -5,6 +5,7 @@ Each event is one `event:` line and one `data:` line of JSON, then a blank line:
     start        {"chats_left_today": 4}       the checks passed; the run begins
     tool         {"id", "name", "arguments"}   a tool call started ("Searching jobs…")
     tool_result  {"id", "name", "ok"}          that tool call finished
+    wait         {"seconds": 34}               waiting out the model's per-minute limit
     text         {"text": "One remote"}        a piece of the answer, as the model writes it
     text_reset   {}                            the text so far led up to tool calls: drop it
     done         {...}                         the whole reply, as `POST /agent/chat` gives it
@@ -24,6 +25,7 @@ against the day's budget.
 import asyncio
 import json
 import logging
+import math
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any
@@ -33,6 +35,7 @@ from pydantic import BaseModel
 
 from codehired_agent.loop import (
     AgentEvent,
+    ModelWaiting,
     OnEvent,
     StepFinished,
     TextDelta,
@@ -74,6 +77,8 @@ def event_frame(event: AgentEvent) -> str | None:
             return sse("tool", {"id": call_id, "name": name, "arguments": arguments})
         case ToolFinished(id=call_id, name=name, ok=ok):
             return sse("tool_result", {"id": call_id, "name": name, "ok": ok})
+        case ModelWaiting(seconds=seconds):
+            return sse("wait", {"seconds": math.ceil(seconds)})
         case StepFinished():
             return None
 

@@ -179,7 +179,8 @@ stream of server-sent events (`codehired_agent/chat_stream.py`):
 | --- | --- | --- |
 | `start` | `{"chats_left_today": 4}` | The checks passed |
 | `tool` | `{"id", "name", "arguments"}` | A status line while the tool runs: "Searching jobs…" |
-| `tool_result` | `{"id", "name", "ok"}` | The line becomes "Searched jobs (technology: python)" |
+| `tool_result` | `{"id", "name", "ok"}` | The line becomes "Searched jobs (technology: python)"; once every tool is done, "Reading the results…" |
+| `wait` | `{"seconds": 34}` | "The free AI model is busy: waiting 34 s…", counting down. `RetryOnRateLimit` is waiting out the per-minute limit before the next model call |
 | `text` | `{"text": "One remote"}` | Appends to the answer, rendered as Markdown |
 | `text_reset` | `{}` | Drops the text so far: it led up to tool calls, so it isn't the answer (the non-streamed chat never shows it either) |
 | `done` | The whole `/agent/chat` reply | Replaces the streamed text with `answer`, adds the pending saves and the messages left |
@@ -226,6 +227,12 @@ thinking; then tokens come about every 25 ms. In the browser, "Searching jobs…
 and the answer began at 16.1 s, rendering token by token. Production (Groq `gpt-oss-120b`) still
 has to be timed live: Groq writes several hundred tokens a second, so there the gain is mostly the
 status line while tools run and an answer that starts before it ends.
+
+The first live run (2026-12-19, Groq, "Compare how well the newest React jobs fit my profile")
+streamed the tool lines as they ran. Its seven model calls used 27,439 tokens in under a minute,
+well past the free plan's per-minute limit, so the last call waited 34 s and the answer arrived
+after 49 s. Until the `wait` event, nothing on screen showed that wait, and the chat looked stuck.
+The model also scored the jobs one call at a time instead of all at once (#259).
 
 ## The fit check: "Am I a good fit?" (#132)
 

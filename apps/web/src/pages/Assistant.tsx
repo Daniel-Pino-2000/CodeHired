@@ -67,10 +67,16 @@ interface LiveAnswer {
   message: string
   tools: LiveToolCall[]
   text: string
+  // A wait for the model's per-minute limit, while one runs: when it began and ends (ms since the epoch)
+  wait: { from: number, until: number } | null
 }
 
-function applyEvent (live: LiveAnswer, event: ChatStreamEvent): LiveAnswer {
+function applyEvent (current: LiveAnswer, event: ChatStreamEvent): LiveAnswer {
+  // Anything that comes after a wait means it is over
+  const live = { ...current, wait: null }
   switch (event.type) {
+    case 'wait':
+      return { ...live, wait: { from: Date.now(), until: Date.now() + event.seconds * 1000 } }
     case 'tool':
       return { ...live, tools: [...live.tools, { id: event.id, name: event.name, arguments: event.arguments, ok: true, running: true }] }
     case 'tool_result':
@@ -104,6 +110,25 @@ function ToolCalls ({ calls }: { calls: Array<ChatToolCall & { running?: boolean
   )
 }
 
+
+// What the assistant is doing while no answer text has come yet
+function LiveStatus ({ live }: { live: LiveAnswer | null }) {
+  const [now, setNow] = useState(() => Date.now())
+  const wait = live?.wait ?? null
+  useEffect(() => {
+    if (wait === null) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [wait])
+
+  // `now` is from the last tick, which may be older than the wait itself
+  const seconds = wait === null ? 0 : Math.ceil((wait.until - Math.max(now, wait.from)) / 1000)
+  let status = 'Working on it… this can take a few seconds.'
+  // Groq's free plan allows a few thousand tokens a minute: a long chat can wait half a minute
+  if (seconds > 0) status = `The free AI model is busy: waiting ${seconds} s…`
+  else if (live !== null && live.tools.length > 0 && live.tools.every((tool) => !tool.running)) status = 'Reading the results…'
+  return <p className={styles.thinking}>{status}</p>
+}
 
 // A write the agent proposed: nothing is saved until the user clicks Confirm here. Once confirmed it
 // stays confirmed, also after going to another page and back (the id is kept with the conversation).
@@ -202,7 +227,7 @@ function Chat ({ userId }: { userId: number }) {
       liveRef.current = answer
       setLive(answer)
     }
-    showLive({ message, tools: [], text: '' })
+    showLive({ message, tools: [], text: '', wait: null })
 
     try {
       // The tools and the answer's text show as they come (#235); the reply then takes their place
@@ -319,7 +344,7 @@ function Chat ({ userId }: { userId: number }) {
             <ToolCalls calls={live?.tools ?? []} />
             {live?.text
               ? <Markdown text={live.text} />
-              : <p className={styles.thinking}>Working on it… this can take a few seconds.</p>}
+              : <LiveStatus live={live} />}
           </li>
         )}
       </ol>

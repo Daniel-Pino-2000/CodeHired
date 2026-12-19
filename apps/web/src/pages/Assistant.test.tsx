@@ -261,6 +261,26 @@ describe('AssistantPage', () => {
       expect(screen.getAllByText('Searched jobs')).toHaveLength(1)
     })
 
+    test('says when it waits for the free model, and when it reads the tools\' results', async () => {
+      const stream = liveStream()
+      vi.stubGlobal('fetch', vi.fn(async () => stream.response))
+      renderPage()
+
+      await ask('compare the newest React jobs')
+      stream.send('tool', { id: 'c1', name: 'score_fit', arguments: { job_id: 'j1' } })
+      stream.send('tool_result', { id: 'c1', name: 'score_fit', ok: true })
+      expect(await screen.findByText('Reading the results…')).toBeInTheDocument()
+
+      stream.send('wait', { seconds: 34 })
+      expect(await screen.findByText(/The free AI model is busy: waiting (34|33) s…/)).toBeInTheDocument()
+      expect(screen.queryByText('Reading the results…')).not.toBeInTheDocument()
+
+      // The wait is over once anything else comes
+      stream.send('text', { text: 'Acme fits best.' })
+      expect(await screen.findByText('Acme fits best.')).toBeInTheDocument()
+      expect(screen.queryByText(/waiting/)).not.toBeInTheDocument()
+    })
+
     test('Stop keeps what had arrived, marked as stopped, and aborts the request', async () => {
       const stream = liveStream()
       let signal: AbortSignal | undefined
