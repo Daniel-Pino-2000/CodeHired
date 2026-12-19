@@ -1,14 +1,17 @@
 """The hosted demo's daily limits (#127), below the model provider's own.
 
-Groq's free plan gives about 200,000 tokens a day for everyone who uses the demo, and a chat costs
-about 9,000 to 10,000. So the agent keeps its own count, per UTC day, in its database (db.py), and
-every instance of the hosted function shares it:
+Groq's free plan gives 100 requests a day (a rolling 24 hours, measured 2026-12-16) for everyone
+who uses the demo and for the evaluations, and a chat costs about three of them and 9,000 to 10,000
+tokens. So the agent keeps its own count, per UTC day, in its database (db.py), and every instance
+of the hosted function shares it:
 
 - `AGENT_DAILY_TOKEN_BUDGET`: model tokens a day, chats and fit checks together (cached fit checks
   cost nothing). A request starts only while at least `AGENT_MIN_TOKENS_TO_START` are left, and
   runs with what is left as its own token budget, which the loop checks before each model call
   (loop.py). Requests running at the same moment can each take what is left, so the day can end a
-  few thousand tokens past the budget: the budget sits 20% under the provider's limit for that.
+  few thousand tokens past the budget. The hosted 160,000 is about 30 to 60 model calls, which
+  leaves room under the provider's 100 requests for that and for the evaluations
+  (docs/deploy.md).
 - `AGENT_CHATS_PER_USER_PER_DAY`: chat messages one account may send a day.
 
 Zero turns a limit off, the default outside the hosted demo.

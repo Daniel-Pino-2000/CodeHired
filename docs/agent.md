@@ -72,10 +72,15 @@ Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](http
   still 8,000 tokens a minute. At about three model calls a chat message, that is roughly 30
   messages a day for the whole site, before the token budget. Groq doesn't announce free-plan
   changes, so read the headers again before planning around them.
-- **The budget (as of 2026-12-08; with 100 requests a day, requests now run out first).** A chat request is about 9,000 to 10,000 tokens (the
-  system prompt and tool schemas alone are about 2,700 per call), so 200K tokens a day is about
-  20 chats, and one evaluation run (30 tasks, about 270K tokens) spans two days. At 8K tokens a
-  minute, run the evaluation with `--rpm 2`. A 429 carries `retry-after`, which the evaluation
+- **The budget (since 2026-12-16).** A chat request is about 9,000 to 10,000 tokens in about
+  three model calls (the system prompt and tool schemas alone are about 2,700 per call), so 100
+  requests a day is about 30 chat messages for the site and the evaluations together. One
+  evaluation run (30 tasks, about three calls each) needs most of a day's requests, so pause the
+  site's AI features while it runs ([#220](#pausing-the-ai-features-220)). The site's own daily
+  budget (160,000 tokens) is sized against the 100 requests:
+  [deploy.md](deploy.md#the-agent-demo). On 2026-12-08, with 1,000 requests and 200K tokens a
+  day, tokens ran out first and a run spanned two days. At 8K tokens a minute, run the
+  evaluation with `--rpm 2`. A 429 carries `retry-after`, which the evaluation
   runner honours; when the daily budget runs out mid-run the runner stops without recording the
   task, and `--resume` continues the next day (see `docs/agent_eval.md`). The service waits out
   a per-minute 429 too, as often as needed, up to 60 seconds for one request
@@ -638,7 +643,8 @@ the header lines don't say (a year a degree line doesn't give, a headline taken 
 title). One resume got an extra role made from its headline, with no bullets, for the user to
 remove. 1,500 to 6,900 tokens a read (median 3,350), 18 to 155 seconds on this machine: a long
 resume can pass the provider's 90-second timeout locally; Groq answers in seconds. The scored
-evaluation set for parsing is still to do (#135).
+evaluation for parsing has since been run on Groq (#135): its cases and results are in
+[agent_eval.md](agent_eval.md).
 
 ## The hosted demo (#127)
 
@@ -752,8 +758,8 @@ and the oldest past 100,000, also while the AI features are paused.
 
 **The admin page** is `/admin/ai`, from `GET /api/admin/ai?days=7|30|90`: calls per day by
 feature, the error and rate-limit share and p50/p95 latency per feature, tokens per day against the
-model's daily limit (`AI_MODEL_TOKENS_PER_DAY`, default 200,000, Groq's free plan for
-gpt-oss-120b), and the lines removed per tailored or strengthened document by prompt version.
+reference line `AI_MODEL_TOKENS_PER_DAY` (default 200,000, the daily token cap Groq published
+for gpt-oss-120b when the page was built; the free plan now limits requests, 100 a day, #261), and the lines removed per tailored or strengthened document by prompt version.
 There is no admin role: `ADMIN_USER_IDS` (Vercel, user ids, comma-separated) lists who may see it,
 and the API answers 404 to anyone else, signed in or not, as the page does. Nothing links to it.
 
