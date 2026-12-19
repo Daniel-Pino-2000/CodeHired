@@ -50,10 +50,27 @@ def test_tagger_uses_the_shared_dictionary() -> None:
 
 
 def test_go_is_tagged_at_the_end_of_a_sentence_and_not_as_a_word() -> None:
-    for text in ("Python or Go", "experience with Go.", "Go; Kubernetes", "Languages: Go: expert", "Skills\nGo\nRust",
-                 "Python, Go", "Go or Rust", "Go\r\nAWS"):
+    for text in (
+        "Python or Go",
+        "experience with Go.",
+        "Go; Kubernetes",
+        "Languages: Go: expert",
+        "Skills\nGo\nRust",
+        "Python, Go",
+        "Go or Rust",
+        "Go\r\nAWS",
+    ):
         assert "go" in tag_technologies(text), text
-    for text in ("go-to-market", "Go live", "Go to market", "Let's go", "Let's go.", "Go-getter", "Go.js", "Go far"):
+    for text in (
+        "go-to-market",
+        "Go live",
+        "Go to market",
+        "Let's go",
+        "Let's go.",
+        "Go-getter",
+        "Go.js",
+        "Go far",
+    ):
         assert "go" not in tag_technologies(text), text
 
 
