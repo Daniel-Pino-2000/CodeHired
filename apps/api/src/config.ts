@@ -51,9 +51,12 @@ export const CONFIG = {
   // The admin pages (#232): user ids, comma-separated, never email addresses. There is no admin
   // role; anyone else gets 404 there. Unset means no admins.
   ADMIN_USER_IDS: parseUserIds(process.env.ADMIN_USER_IDS),
-  // The agent's model provider's tokens a day (Groq's free plan for gpt-oss-120b: 200,000), drawn
-  // on the admin page's tokens chart
-  AI_MODEL_TOKENS_PER_DAY: Number(process.env.AI_MODEL_TOKENS_PER_DAY || 200_000),
+  // The admin page's reference lines (#261). The agent's model provider's requests in any 24
+  // hours (Groq's free plan for gpt-oss-120b: 100, over a rolling window), drawn on the calls
+  // chart; and the site's own token budget per UTC day, which the agent enforces and reads from the
+  // same variable (every function of the Vercel project sees the same ones), on the tokens chart.
+  AI_MODEL_REQUESTS_PER_DAY: Number(process.env.AI_MODEL_REQUESTS_PER_DAY || 100),
+  AGENT_DAILY_TOKEN_BUDGET: Number(process.env.AGENT_DAILY_TOKEN_BUDGET || 160_000),
   // Job alert emails (#22), sent by `pnpm alerts` through Gmail or Resend. Without a sender and
   // the site's address, the digest is skipped. The API reads the same settings to email
   // verification links (#182).

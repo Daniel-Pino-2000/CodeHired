@@ -7,8 +7,10 @@ import { ModelCallModel } from '../models/model-calls.js'
 export interface AdminRouterOptions {
   // User ids allowed to see the admin pages (ADMIN_USER_IDS); anyone else gets 404
   adminIds?: ReadonlySet<number>
-  // The model provider's tokens a day, drawn on the tokens chart (AI_MODEL_TOKENS_PER_DAY)
-  modelTokensPerDay?: number
+  // The model provider's requests in any 24 hours, drawn on the calls chart (AI_MODEL_REQUESTS_PER_DAY)
+  modelRequestsPerDay?: number
+  // The site's own token budget per UTC day, drawn on the tokens chart (AGENT_DAILY_TOKEN_BUDGET)
+  siteTokensPerDay?: number
 }
 
 const MAX_DAYS = 90
@@ -18,7 +20,8 @@ const DEFAULT_DAYS = 30
 // else, signed in or not, exactly as a route that doesn't exist would (#232)
 export function createAdminRouter ({
   adminIds = CONFIG.ADMIN_USER_IDS,
-  modelTokensPerDay = CONFIG.AI_MODEL_TOKENS_PER_DAY
+  modelRequestsPerDay = CONFIG.AI_MODEL_REQUESTS_PER_DAY,
+  siteTokensPerDay = CONFIG.AGENT_DAILY_TOKEN_BUDGET
 }: AdminRouterOptions = {}) {
   const router = Router()
 
@@ -34,7 +37,7 @@ export function createAdminRouter ({
     const asked = Number(req.query.days)
     const days = Number.isInteger(asked) && asked >= 1 ? Math.min(asked, MAX_DAYS) : DEFAULT_DAYS
     const stats = await ModelCallModel.stats(days)
-    res.set('Cache-Control', 'no-store').json({ ...stats, modelTokensPerDay })
+    res.set('Cache-Control', 'no-store').json({ ...stats, modelRequestsPerDay, siteTokensPerDay })
   })
 
   return router

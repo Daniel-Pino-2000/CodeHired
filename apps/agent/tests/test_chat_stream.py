@@ -19,7 +19,6 @@ from codehired_agent.chat_stream import STREAM_ERROR_MESSAGE, chat_events
 from codehired_agent.config import Settings
 from codehired_agent.db import SqliteDatabase
 from codehired_agent.loop import (
-    MODEL_DAILY_LIMIT_MESSAGE,
     PROVIDER_ERROR_MESSAGE,
     AgentEvent,
     StepFinished,
@@ -27,6 +26,7 @@ from codehired_agent.loop import (
     TextReset,
     ToolFinished,
     ToolStarted,
+    model_daily_limit_message,
     run_agent,
 )
 from codehired_agent.mcp_server import build_server
@@ -285,7 +285,7 @@ async def test_a_daily_limit_at_the_start_ends_with_its_message(
     )
 
     assert [name for name, _ in found] == ["start", "done"]
-    assert found[-1][1]["answer"] == MODEL_DAILY_LIMIT_MESSAGE
+    assert found[-1][1]["answer"] == model_daily_limit_message()
     assert [row[6] for row in await rows(db)] == ["daily-limit"]
 
 

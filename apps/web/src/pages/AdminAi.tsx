@@ -41,7 +41,7 @@ interface DayBarsProps {
   label: string
   days: string[]
   values: Map<string, number>
-  // A reference line (the model's daily limit), drawn when given
+  // A reference line (a limit or a budget), drawn when given
   limit?: { value: number, label: string }
   // The top of the scale, when several charts share one
   max?: number
@@ -262,6 +262,7 @@ export default function AdminAiPage () {
   const range = stats ? rangeDays(stats.since, stats.days) : []
   const features = stats ? [...stats.features].sort((a, b) => b.calls - a.calls) : []
   const tokens = new Map(stats?.tokensPerDay.map((d) => [d.day, d.tokens]) ?? [])
+  const requests = new Map(stats?.tokensPerDay.map((d) => [d.day, d.calls]) ?? [])
   const calls = stats?.features.reduce((sum, f) => sum + f.calls, 0) ?? 0
   // One scale for every feature's chart, so their heights compare
   const callsMax = Math.max(1, ...(stats?.perDay.map((d) => d.calls) ?? []))
@@ -304,15 +305,35 @@ export default function AdminAiPage () {
             <div><dt>Calls</dt><dd>{count(calls)}</dd></div>
             <div><dt>Errors</dt><dd>{calls ? percent(errors / calls) : '–'}</dd></div>
             <div><dt>Rate-limited</dt><dd>{calls ? percent(limited / calls) : '–'}</dd></div>
+            <div>
+              <dt>Requests, last 24 hours</dt>
+              <dd>{count(stats.last24Hours.calls)} of {count(stats.modelRequestsPerDay)}</dd>
+            </div>
           </dl>
 
-          <h2>Tokens per day</h2>
-          <p className={styles.note}>Input and output tokens of every call, against the model's daily limit.</p>
+          <h2>Requests per day</h2>
+          <p className={styles.note}>
+            Model calls the provider counted (429s and paused requests left out). Groq's free plan allows{' '}
+            {count(stats.modelRequestsPerDay)} in any 24 hours: the window rolls instead of resetting at midnight, so
+            two days under the line can still reach it between them.
+          </p>
           <DayBars
-            label={`Tokens per day over ${stats.days} days, against a limit of ${count(stats.modelTokensPerDay)}`}
+            label={`Requests per day over ${stats.days} days, against Groq's limit of ${count(stats.modelRequestsPerDay)} in any 24 hours`}
+            days={range}
+            values={requests}
+            limit={{ value: stats.modelRequestsPerDay, label: `Groq's limit, ${count(stats.modelRequestsPerDay)} in any 24 hours` }}
+          />
+
+          <h2>Tokens per day</h2>
+          <p className={styles.note}>
+            Input and output tokens of every call, against the site's own budget (<code>AGENT_DAILY_TOKEN_BUDGET</code>),
+            which resets at 00:00 UTC.
+          </p>
+          <DayBars
+            label={`Tokens per day over ${stats.days} days, against the site's budget of ${count(stats.siteTokensPerDay)}`}
             days={range}
             values={tokens}
-            limit={{ value: stats.modelTokensPerDay, label: `Model limit, ${count(stats.modelTokensPerDay)} a day` }}
+            limit={{ value: stats.siteTokensPerDay, label: `Site budget, ${count(stats.siteTokensPerDay)} a day` }}
           />
 
           <h2>Calls per day by feature</h2>

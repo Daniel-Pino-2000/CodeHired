@@ -5,12 +5,13 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 import respx
 from mcp import Client
 from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
 from codehired_agent.api_client import ApiClient
-from codehired_agent.loop import Guards, run_agent
+from codehired_agent.loop import Guards, model_daily_limit_message, run_agent
 from codehired_agent.mcp_server import TOOLS_VERSION, build_server
 from codehired_agent.pending import PendingActionStore
 from codehired_agent.prompts import SYSTEM_PROMPT_VERSION
@@ -176,6 +177,30 @@ async def test_a_provider_error_ends_the_request_with_a_readable_answer(
     assert result.stop_reason == "provider_error"
     assert result.answer.startswith("I could not reach the language model")
     assert result.trajectory.error
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "wait"),
+    [
+        # No retry-after, or Groq's few seconds or 864 s until the next token or request frees up:
+        # a chat needs about three requests, about an hour of refill
+        (None, "about an hour"),
+        (3.0, "about an hour"),
+        (864.0, "about an hour"),
+        (3600.0, "about an hour"),
+        # A longer retry-after is said as it is, in whole hours
+        (3601.0, "about 2 hours"),
+        (7 * 3600.0, "about 7 hours"),
+    ],
+)
+def test_the_daily_limit_message_says_the_window_rolls_and_how_long_to_wait(
+    retry_after: float | None, wait: str
+) -> None:
+    message = model_daily_limit_message(retry_after)
+
+    assert message.endswith(f"try again in {wait}.")
+    assert "last 24 hours" in message
+    assert "00:00" not in message
 
 
 async def test_save_application_returns_a_pending_action_and_writes_nothing(
