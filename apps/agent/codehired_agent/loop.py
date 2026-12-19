@@ -41,6 +41,7 @@ from codehired_agent.providers.base import (
     ToolCall,
     ToolSpec,
 )
+from codehired_agent.providers.retry import wait_listener
 from codehired_agent.tools.applications import PendingActionInfo
 from codehired_agent.trajectory import (
     ModelCallRecord,
@@ -127,6 +128,14 @@ class ToolFinished:
 
 
 @dataclass(frozen=True)
+class ModelWaiting:
+    """The model's per-minute limit ran out: the next call waits this many seconds first
+    (providers/retry.py)."""
+
+    seconds: float
+
+
+@dataclass(frozen=True)
 class StepFinished:
     """A model call finished, with these tokens: what a stopped run has used so far."""
 
@@ -134,7 +143,7 @@ class StepFinished:
     output_tokens: int
 
 
-AgentEvent = TextDelta | TextReset | ToolStarted | ToolFinished | StepFinished
+AgentEvent = TextDelta | TextReset | ToolStarted | ToolFinished | ModelWaiting | StepFinished
 OnEvent = Callable[[AgentEvent], None]
 
 
@@ -193,6 +202,11 @@ async def run_agent(
             return finish("token_budget", TOKEN_BUDGET_MESSAGE.format(budget=guards.token_budget))
 
         call_started = time.perf_counter()
+        listening = (
+            wait_listener.set(lambda seconds: on_event(ModelWaiting(seconds)))
+            if on_event is not None
+            else None
+        )
         try:
             if on_event is not None and hasattr(provider, "stream"):
                 streaming = cast(StreamingChatProvider, provider)
@@ -207,6 +221,9 @@ async def run_agent(
         except ProviderError as exc:
             trajectory.error = str(exc)
             return finish("provider_error", PROVIDER_ERROR_MESSAGE.format(error=exc))
+        finally:
+            if listening is not None:
+                wait_listener.reset(listening)
         trajectory.input_tokens += response.usage.input_tokens
         trajectory.output_tokens += response.usage.output_tokens
         step = StepRecord(

@@ -29,6 +29,11 @@ from codehired_agent.providers.base import (
 # The waits of the call in progress, for the call record (monitoring.py): whoever wants the count
 # sets a fresh list, and each wait appends to it
 retry_waits: ContextVar[list[float] | None] = ContextVar("retry_waits", default=None)
+# Told of each wait, in seconds, before it starts: the streamed chat shows it (#235), since a wait
+# of half a minute with nothing on screen looks like a hang
+wait_listener: ContextVar[Callable[[float], None] | None] = ContextVar(
+    "wait_listener", default=None
+)
 
 DEFAULT_MAX_TOTAL_WAIT_SECONDS = 60.0
 # From the request's first model call; leaves the last call and the answer time before 120 s
@@ -111,6 +116,9 @@ class RetryOnRateLimit:
         ends_at = self._clock() - budget.started + wait
         if budget.waited + wait > self._max_total_wait or ends_at > self._deadline:
             raise exc
+        listener = wait_listener.get()
+        if listener is not None:
+            listener(wait)
         await self._sleep(wait)
         budget.waited += wait
         waits = retry_waits.get()
