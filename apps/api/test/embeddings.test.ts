@@ -121,6 +121,17 @@ describe('job vectors', () => {
     assert.equal((await syncJobVectors(embedder, { logger: { info: () => {} } })).embedded, 1)
   })
 
+  test('a time budget stops between batches, keeps what was written and leaves the rest', async () => {
+    const other = fakeEmbedder('fake-timed-model@1')
+    // Every look at the clock is a minute later: the first batch starts, the second doesn't
+    let clock = 0
+    const summary = await syncJobVectors(other, { writeSize: 2, maxMs: 90_000, now: () => (clock += 60_000), logger: { info: () => {} } })
+    assert.equal(summary.embedded, 2)
+    assert.equal(summary.total, 2)
+    assert.equal(summary.remaining, (await listedCount()) - 2)
+    assert.equal((await syncJobVectors(embedder, { logger: { info: () => {} } })).embedded, await listedCount())
+  })
+
   test('a limit leaves the rest for the next run', async () => {
     const other = fakeEmbedder('fake-other-model@1')
     const summary = await syncJobVectors(other, { limit: 3, logger: { info: () => {} } })

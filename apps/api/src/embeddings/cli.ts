@@ -4,6 +4,7 @@
 //
 //   pnpm embed              every job that is due
 //   pnpm embed --limit=500  at most 500 jobs this run
+//   pnpm embed --max-minutes=10  no new batch after 10 minutes (the rest waits for the next run)
 import { appendFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import { db } from '../db/database.js'
@@ -13,12 +14,18 @@ import { modelFilesPresent, modelsRoot } from './files.js'
 import { EMBEDDING_MODEL } from './models.js'
 import { syncJobVectors } from './sync.js'
 
-const limitArg = process.argv.slice(2).find((arg) => arg.startsWith('--limit='))
-const limit = limitArg ? Number(limitArg.slice('--limit='.length)) : undefined
-if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) {
-  console.error('--limit must be a positive whole number')
-  process.exit(2)
+function positiveArg (name: string): number | undefined {
+  const arg = process.argv.slice(2).find((value) => value.startsWith(`--${name}=`))
+  if (!arg) return undefined
+  const value = Number(arg.slice(name.length + 3))
+  if (!(Number.isInteger(value) && value > 0)) {
+    console.error(`--${name} must be a positive whole number`)
+    process.exit(2)
+  }
+  return value
 }
+const limit = positiveArg('limit')
+const maxMinutes = positiveArg('max-minutes')
 
 if (!modelFilesPresent(EMBEDDING_MODEL)) {
   console.error(`No ${EMBEDDING_MODEL.id} files in ${modelsRoot()}: run \`pnpm --filter @codehired/api models:fetch\` first`)
@@ -31,7 +38,7 @@ if (applied.length > 0) console.log(`Applied migrations: ${applied.join(', ')}`)
 const embedder = await createOnnxEmbedder(EMBEDDING_MODEL, { threads: availableParallelism() })
 console.log(`Loaded ${embedder.model} in ${embedder.load.importMs + embedder.load.loadMs} ms (${availableParallelism()} threads)`)
 
-const summary = await syncJobVectors(embedder, { limit })
+const summary = await syncJobVectors(embedder, { limit, maxMs: maxMinutes === undefined ? undefined : maxMinutes * 60_000 })
 const line = `Embeddings: ${summary.embedded} jobs embedded, ${summary.deleted} vectors of unlisted jobs deleted, ` +
   `${summary.total} listed jobs have a vector, ${summary.remaining} still to do (${summary.model}, ${(summary.durationMs / 1000).toFixed(1)}s)`
 console.log(line)
