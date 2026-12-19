@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { ModelCallStats } from '@codehired/shared/api'
+import type { FeedbackOutcomeDay, FeedbackPart, FeedbackStats, ModelCallStats } from '@codehired/shared/api'
 import { PageMeta } from '../components/PageMeta.tsx'
 import { asError, errorStatus, getJson } from '../services/api.ts'
 import { rangeDays } from '../utils/days.ts'
@@ -22,6 +22,16 @@ const FEATURE_LABELS: Record<string, string> = {
   'digest-read': 'Digest reading'
 }
 const featureLabel = (feature: string) => FEATURE_LABELS[feature] ?? feature
+
+const PART_LABELS: Record<FeedbackPart, string> = {
+  replace: 'Reworded lines',
+  add: 'New lines',
+  skills: 'Skills lists',
+  paragraph: 'Letter paragraphs',
+  letter: 'Whole letters'
+}
+// The suggestions of the resume: what "acceptance" is about
+const SUGGESTION_PARTS = new Set<FeedbackPart>(['replace', 'add', 'skills'])
 
 const percent = (share: number) => `${Math.round(share * 1000) / 10}%`
 const seconds = (ms: number | null) => (ms === null ? '–' : `${(ms / 1000).toFixed(1)} s`)
@@ -79,6 +89,158 @@ function DayBars ({ label, days, values, limit, max: sharedMax, format = count }
         <span>{days[days.length - 1]}</span>
       </figcaption>
     </figure>
+  )
+}
+
+interface Tally {
+  feature: string
+  promptVersion: string
+  part: FeedbackPart
+  kept: number
+  edited: number
+  rejected: number
+  regenerated: number
+  editDistance: number
+}
+
+// The days' rows summed by `key`, in the order first seen
+function tally (rows: FeedbackOutcomeDay[], key: (row: FeedbackOutcomeDay) => string): Map<string, Tally> {
+  const sums = new Map<string, Tally>()
+  for (const row of rows) {
+    const k = key(row)
+    const sum = sums.get(k) ?? { feature: row.feature, promptVersion: row.promptVersion, part: row.part, kept: 0, edited: 0, rejected: 0, regenerated: 0, editDistance: 0 }
+    sums.set(k, sum)
+    sum.kept += row.kept
+    sum.edited += row.edited
+    sum.rejected += row.rejected
+    sum.regenerated += row.regenerated
+    sum.editDistance += row.editDistance
+  }
+  return sums
+}
+
+// Kept as written or edited, of every suggestion the users downloaded
+const acceptance = (t: Tally) => {
+  const all = t.kept + t.edited + t.rejected
+  return all ? (t.kept + t.edited) / all : null
+}
+
+const byVersion = (a: { feature: string, promptVersion: string }, b: { feature: string, promptVersion: string }) =>
+  a.feature.localeCompare(b.feature) || a.promptVersion.localeCompare(b.promptVersion, 'en', { numeric: true })
+
+// How users treat the suggestions (#234): acceptance by prompt version over time, every part's
+// outcomes, and the thumbs with their reasons
+function Feedback ({ feedback, range }: { feedback: FeedbackStats, range: string[] }) {
+  const suggestions = feedback.outcomes.filter((row) => SUGGESTION_PARTS.has(row.part))
+  const versions = [...tally(suggestions, (r) => `${r.feature} ${r.promptVersion}`).values()].sort(byVersion)
+  const parts = [...tally(feedback.outcomes, (r) => `${r.feature} ${r.promptVersion} ${r.part}`).values()].sort(byVersion)
+  const ratings = new Map<string, { feature: string, promptVersion: string, up: number, down: number, invented: number, generic: number, tone: number }>()
+  for (const r of feedback.ratings) {
+    const key = `${r.feature} ${r.promptVersion}`
+    const sum = ratings.get(key) ?? { feature: r.feature, promptVersion: r.promptVersion, up: 0, down: 0, invented: 0, generic: 0, tone: 0 }
+    ratings.set(key, sum)
+    sum.up += r.up
+    sum.down += r.down
+    sum.invented += r.reasons.invented
+    sum.generic += r.reasons.generic
+    sum.tone += r.reasons.tone
+  }
+
+  return (
+    <>
+      <h2>How users treat the suggestions</h2>
+      <p className={styles.note}>
+        Recorded when a user downloads or copies a tailored or strengthened document: each suggestion kept as
+        written, edited (by how many characters) or turned down. Acceptance is kept plus edited, of all of them.
+        No text and no user; kept for a year.
+      </p>
+      {versions.length === 0 && <p className={styles.note}>No suggestions downloaded in these days.</p>}
+      {versions.map(({ feature, promptVersion }) => {
+        const perDay = new Map([...tally(suggestions.filter((r) => r.feature === feature && r.promptVersion === promptVersion), (r) => r.day)]
+          .flatMap(([day, t]) => { const share = acceptance(t); return share === null ? [] : [[day, share] as const] }))
+        const label = `${featureLabel(feature)}, prompt v${promptVersion}: suggestions accepted per day`
+        return (
+          <div key={`${feature} ${promptVersion}`} className={styles.multiple}>
+            <h3>{featureLabel(feature)}, prompt v{promptVersion}: accepted</h3>
+            <DayBars label={label} days={range} values={perDay} max={1} format={percent} />
+          </div>
+        )
+      })}
+      {parts.length > 0 && (
+        <table className={styles.table}>
+          <caption className='visually-hidden'>Outcomes by prompt version and kind of suggestion</caption>
+          <thead>
+            <tr>
+              <th scope='col'>Feature</th>
+              <th scope='col'>Prompt</th>
+              <th scope='col'>Kind</th>
+              <th scope='col'>Kept</th>
+              <th scope='col'>Edited</th>
+              <th scope='col'>Turned down</th>
+              <th scope='col'>Written again</th>
+              <th scope='col'>Accepted</th>
+              <th scope='col'>Mean edit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {parts.map((t) => {
+              const share = acceptance(t)
+              return (
+                <tr key={`${t.feature} ${t.promptVersion} ${t.part}`}>
+                  <th scope='row'>{featureLabel(t.feature)}</th>
+                  <td>v{t.promptVersion}</td>
+                  <td>{PART_LABELS[t.part] ?? t.part}</td>
+                  <td>{count(t.kept)}</td>
+                  <td>{count(t.edited)}</td>
+                  <td>{count(t.rejected)}</td>
+                  <td>{count(t.regenerated)}</td>
+                  <td>{share === null ? '–' : percent(share)}</td>
+                  <td>{t.edited ? `${Math.round(t.editDistance / t.edited)} chars` : '–'}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      )}
+
+      <h2>Thumbs up and down</h2>
+      <p className={styles.note}>On tailored and strengthened results and fit checks, with the reason picked for a thumb down.</p>
+      {ratings.size === 0
+        ? <p className={styles.note}>No thumbs in these days.</p>
+        : (
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th scope='col'>Feature</th>
+                <th scope='col'>Prompt</th>
+                <th scope='col'>Up</th>
+                <th scope='col'>Down</th>
+                <th scope='col'>Invented something</th>
+                <th scope='col'>Too generic</th>
+                <th scope='col'>Wrong tone</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...ratings.values()].sort(byVersion).map((r) => (
+                <tr key={`${r.feature} ${r.promptVersion}`}>
+                  <th scope='row'>{featureLabel(r.feature)}</th>
+                  <td>v{r.promptVersion}</td>
+                  <td>{count(r.up)}</td>
+                  <td>{count(r.down)}</td>
+                  <td>{count(r.invented)}</td>
+                  <td>{count(r.generic)}</td>
+                  <td>{count(r.tone)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          )}
+      {ratings.size > 0 && (
+        <p className={styles.note}>
+          Turn the "invented something" reports into eval cases with <code>uv run feedback-candidates</code> (docs/agent_eval.md).
+        </p>
+      )}
+    </>
   )
 }
 
@@ -243,6 +405,8 @@ export default function AdminAiPage () {
               </table>
             </details>
           )}
+
+          <Feedback feedback={stats.feedback} range={range} />
         </>
       )}
     </section>

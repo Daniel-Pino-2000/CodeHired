@@ -23,6 +23,7 @@ strengthen-eval = "codehired_agent.evals.strengthen_eval:main"
 parse-eval = "codehired_agent.evals.parse_eval:main"
 digest-read = "codehired_agent.digest_reader:main"
 digest-eval = "codehired_agent.evals.digest_eval:main"
+feedback-candidates = "codehired_agent.evals.feedback_candidates:main"
 
 [dependency-groups]
 dev = [

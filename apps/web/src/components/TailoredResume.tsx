@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import type { GapQuestion, ResumeChanges, TailorSource } from '../services/agent.ts'
 import { ApiError } from '../services/api.ts'
+import { recordOutcomes, resumeOutcomes, type FeedbackTarget } from '../services/feedback.ts'
 import { getResumeText, getReviewedResume } from '../services/resume.ts'
 import { signOutOn401 } from '../store/authStore.ts'
 import { buildDocument, saveFile, type DocumentFormat, type PlainDocument } from '../utils/documents.ts'
@@ -187,15 +188,19 @@ interface TailoredResumeProps {
   label?: string
   // The draft, when the page has it already; otherwise it's loaded from the user's resume
   draft?: ResumeDraft
+  // Where a download records what the user did with each suggestion (#234); none in the sample demo
+  feedback?: FeedbackTarget
 }
 
 // The full rewritten resume, to edit and download
-export function TailoredResume ({ result, title, fileName, changed, label, draft: ready }: TailoredResumeProps) {
+export function TailoredResume ({ result, title, fileName, changed, label, draft: ready, feedback }: TailoredResumeProps) {
   const [draft, setDraft] = useResumeDraft(result, changed, ready)
   const sources = sourceMap(result)
 
   const resume = async (): Promise<PlainDocument> => {
     if (draft.status !== 'ready') throw new Error(changed)
+    // The suggestions as the user takes them, anonymously; never waited for
+    if (feedback) recordOutcomes(feedback, 'resume', resumeOutcomes(draft.draft))
     return { title: 'Resume', paragraphs: draftParagraphs(draft.draft) }
   }
   const renderSources = (ids: string[]) => <Sources ids={ids} sources={sources} />

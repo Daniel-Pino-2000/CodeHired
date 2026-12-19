@@ -516,5 +516,7 @@ async def test_digest_read_prunes_even_while_paused(capsys: pytest.CaptureFixtur
         assert await run(settings) is None
 
     assert "AI features are paused" in capsys.readouterr().out
-    assert len(sent) == 2
-    assert all(sql.startswith("DELETE FROM agent_model_calls") for sql in sent)
+    # The model call rows and the feedback rows (#234)
+    assert len(sent) == 4
+    assert all(sql.startswith("DELETE FROM agent_model_calls") for sql in sent[:2])
+    assert all(sql.startswith("DELETE FROM agent_feedback") for sql in sent[2:])

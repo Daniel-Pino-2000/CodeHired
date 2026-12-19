@@ -1,12 +1,14 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import type { Tailoring } from '../services/agent.ts'
 import type { TailorState } from '../hooks/useFromState.ts'
+import { feedbackTarget, letterOutcomes, recordOutcomes, recordRegenerated, type FeedbackTarget } from '../services/feedback.ts'
 import { useTailoring } from '../hooks/useTailoring.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
 import type { ResumeDraft } from '../utils/resumeDraft.ts'
 import { letterParagraphs, sourceMap } from '../utils/tailorExport.ts'
+import { RateResult } from './RateResult.tsx'
 import { Downloads, GapQuestionsForm, RemovedByChecks, Sources, TailoredResume } from './TailoredResume.tsx'
 import styles from './TailorApplication.module.css'
 
@@ -26,10 +28,12 @@ interface TailoringResultProps {
   onEdit?: () => void
   // The tailored resume, when the page has it already (the sample demo); otherwise it's loaded
   draft?: ResumeDraft
+  // Where what the user does with the result is recorded, anonymously (#234); none in the demo
+  feedback?: FeedbackTarget
 }
 
 // The cover letter, the tailored resume and what the checks removed
-export function TailoringResult ({ result, onEdit, draft }: TailoringResultProps) {
+export function TailoringResult ({ result, onEdit, draft, feedback }: TailoringResultProps) {
   const sources = sourceMap(result)
   const [copied, setCopied] = useState(false)
   const [paragraphs, setParagraphs] = useState<LetterPart[]>(() =>
@@ -39,9 +43,13 @@ export function TailoringResult ({ result, onEdit, draft }: TailoringResultProps
   const letterText = () => letterParagraphs({ ...result, cover_letter: paragraphs })
   const editedParagraphs = paragraphs.filter((p) => p.text.trim() !== p.original.trim()).length
 
+  // The letter's paragraphs as the user takes them, anonymously; never waited for
+  const recordLetter = () => { if (feedback) recordOutcomes(feedback, 'letter', letterOutcomes(paragraphs)) }
+
   async function copy () {
     await navigator.clipboard.writeText(letterText().join('\n\n'))
     setCopied(true)
+    recordLetter()
   }
 
   function editParagraph (index: number, text: string) {
@@ -49,7 +57,10 @@ export function TailoringResult ({ result, onEdit, draft }: TailoringResultProps
     setCopied(false)
   }
 
-  const letter = async () => ({ title: 'Cover letter', paragraphs: letterText() })
+  const letter = async () => {
+    recordLetter()
+    return { title: 'Cover letter', paragraphs: letterText() }
+  }
 
   return (
     <div className={styles.result}>
@@ -107,14 +118,16 @@ export function TailoringResult ({ result, onEdit, draft }: TailoringResultProps
         )}
       </section>
 
-      <TailoredResume result={result} title='Your tailored resume' fileName='resume-tailored' changed={RESUME_CHANGED} draft={draft} />
+      <TailoredResume result={result} title='Your tailored resume' fileName='resume-tailored' changed={RESUME_CHANGED} draft={draft} feedback={feedback} />
 
       <RemovedByChecks result={result} />
 
+      {feedback && <RateResult target={feedback} />}
+
       <p className={styles.hint}>
         Written by AI from your resume and your answers only; every part shows the lines it came from, and two checks
-        removed anything they couldn't trace. Your own edits aren't checked. Nothing is saved or sent: copy or download
-        what you want to keep, and read it before you use it.
+        removed anything they couldn't trace. Your own edits aren't checked. What you write isn't saved or sent: copy or
+        download what you want to keep, and read it before you use it.{feedback && <>{' '}When you download or copy, CodeHired counts which suggestions you kept, edited or turned down, without your name or any text.</>}
         {onEdit && <>{' '}<button type='button' className={styles.link} onClick={onEdit}>Change my answers</button></>}
       </p>
     </div>
@@ -130,6 +143,8 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
   const location = useLocation()
   const navigate = useNavigate()
   const { step, questions, result, error, start, write, edit } = useTailoring(jobId)
+  // A new key for each result, so its feedback is its own
+  const feedback = useMemo(() => (result ? feedbackTarget('tailor', result) : undefined), [result])
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const titleId = useId()
   const panel = useRef<HTMLElement>(null)
@@ -207,7 +222,14 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
           />
         )}
 
-        {step === 'done' && result && <TailoringResult result={result} onEdit={edit} />}
+        {step === 'done' && result && (
+          <TailoringResult
+            result={result}
+            // Changing the answers asks for a new letter: this one was regenerated
+            onEdit={() => { if (feedback) recordRegenerated(feedback); edit() }}
+            feedback={feedback}
+          />
+        )}
       </div>
 
       {error && <p role='alert' className={styles.error}>{error}</p>}
