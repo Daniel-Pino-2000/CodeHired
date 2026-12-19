@@ -57,7 +57,7 @@ from codehired_agent.fitcheck import (
     compare,
     extract_requirements,
 )
-from codehired_agent.loop import MODEL_DAILY_LIMIT_MESSAGE, Guards, OnEvent, run_agent
+from codehired_agent.loop import Guards, OnEvent, model_daily_limit_message, run_agent
 from codehired_agent.mcp_server import build_server
 from codehired_agent.models import Application, Job, JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.monitoring import CallRecorder, FeatureTagMiddleware, MonitoredProvider
@@ -913,7 +913,7 @@ def create_app(
 
 def model_busy(exc: ProviderRateLimited) -> HTTPException:
     if exc.daily:
-        return HTTPException(429, MODEL_DAILY_LIMIT_MESSAGE)
+        return HTTPException(429, model_daily_limit_message(exc.retry_after))
     headers = {"Retry-After": str(math.ceil(exc.retry_after))} if exc.retry_after else None
     return HTTPException(
         429, "The AI model is busy right now. Try again in a minute.", headers=headers

@@ -18,9 +18,11 @@ const STATS: ModelCallStats = {
     { feature: 'tailor', calls: 4, errorShare: 0, rateLimitShare: 0, p50Ms: 4200, p95Ms: 9100 },
     { feature: 'chat', calls: 8, errorShare: 0.125, rateLimitShare: 0.125, p50Ms: 1500, p95Ms: 6000 }
   ],
-  tokensPerDay: [{ day: '2026-12-17', tokens: 9600, calls: 8 }, { day: '2026-12-18', tokens: 6900, calls: 4 }],
+  tokensPerDay: [{ day: '2026-12-17', tokens: 9600, calls: 7 }, { day: '2026-12-18', tokens: 6900, calls: 4 }],
+  last24Hours: { calls: 37, tokens: 52_000 },
   removals: [{ day: '2026-12-18', feature: 'tailor', promptVersion: '5', documents: 2, claimsRemoved: 1, verifierRemoved: 3 }],
-  modelTokensPerDay: 200_000,
+  modelRequestsPerDay: 100,
+  siteTokensPerDay: 160_000,
   feedback: {
     outcomes: [
       { day: '2026-12-17', feature: 'tailor', promptVersion: '5', part: 'replace', kept: 2, edited: 1, rejected: 1, regenerated: 0, editDistance: 12 },
@@ -50,12 +52,16 @@ const renderPage = () => render(<MemoryRouter initialEntries={['/admin/ai']}><Ad
 describe('AdminAiPage', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  test('shows the calls, shares, latencies, token chart and removals', async () => {
+  test('shows the calls, shares, latencies, request and token charts and removals', async () => {
     stubApi()
     renderPage()
 
     // The heading shows before the data: wait for the chart the data draws
-    expect(await screen.findByRole('img', { name: /Tokens per day over 30 days, against a limit of 200,000/ })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: /Tokens per day over 30 days, against the site's budget of 160,000/ })).toBeInTheDocument()
+    // Groq's limit is on requests, over a rolling 24 hours (#261)
+    expect(screen.getByRole('img', { name: "Requests per day over 30 days, against Groq's limit of 100 in any 24 hours" })).toBeInTheDocument()
+    expect(screen.getByText('Requests, last 24 hours').nextSibling).toHaveTextContent('37 of 100')
+    expect(screen.queryByText(/a limit of 200,000/)).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Model calls' })).toBeInTheDocument()
     expect(screen.queryByRole('status', { name: 'Loading the calls' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: 'Chat' })).toBeInTheDocument()

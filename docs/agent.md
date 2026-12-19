@@ -69,7 +69,9 @@ Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](http
   tokens a minute for `gpt-oss-120b`, the same as the Developer table. The daily token cap is not
   in the headers; a spent one shows as a 429 with a long `retry-after`. **Measured again
   2026-12-16: 100 requests a day** (`x-ratelimit-limit-requests: 100`, resetting over 24 hours),
-  still 8,000 tokens a minute. At about three model calls a chat message, that is roughly 30
+  still 8,000 tokens a minute. **2026-12-19:** the #135 evaluation's 429s also named a token
+  limit, `TPD: Limit 200000`, with a `retry-after` of 3 or 4 seconds: it rolls over 24 hours too,
+  so its `retry-after` says when a few tokens free up, not when a whole chat fits. At about three model calls a chat message, that is roughly 30
   messages a day for the whole site, before the token budget. Groq doesn't announce free-plan
   changes, so read the headers again before planning around them.
 - **The budget (since 2026-12-16).** A chat request is about 9,000 to 10,000 tokens in about
@@ -84,7 +86,11 @@ Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](http
   runner honours; when the daily budget runs out mid-run the runner stops without recording the
   task, and `--resume` continues the next day (see `docs/agent_eval.md`). The service waits out
   a per-minute 429 too, as often as needed, up to 60 seconds for one request
-  (`providers/retry.py`); a daily-limit 429 ends the chat at once with the daily message.
+  (`providers/retry.py`); a daily-limit 429 ends the chat at once with the daily message
+  (`model_daily_limit_message` in `loop.py`, #261): the limit covers the last 24 hours and frees
+  up gradually, so try again in about an hour, or after the 429's `retry-after` when that is
+  longer. The `retry-after` alone is too short: 864 seconds frees one request of 100, and a chat
+  needs about three.
 - **Tool calling:** `gpt-oss-120b` supports tools but not parallel tool calls, so it scores three
   jobs in three steps where a model with parallel calls uses one. The loop handles both.
 - **Reasoning:** `gpt-oss` returns its reasoning in a separate `reasoning` field. The provider
@@ -757,14 +763,17 @@ logged by its exception's type only.
 and the oldest past 100,000, also while the AI features are paused.
 
 **The admin page** is `/admin/ai`, from `GET /api/admin/ai?days=7|30|90`: calls per day by
-feature, the error and rate-limit share and p50/p95 latency per feature, tokens per day against the
-reference line `AI_MODEL_TOKENS_PER_DAY` (default 200,000, the daily token cap Groq published
-for gpt-oss-120b when the page was built; the free plan now limits requests, 100 a day, #261), and the lines removed per tailored or strengthened document by prompt version.
+feature, the error and rate-limit share and p50/p95 latency per feature, the requests of the
+last 24 hours and per day against `AI_MODEL_REQUESTS_PER_DAY` (default 100, Groq's free plan,
+counted over a rolling 24 hours, so per-day bars only approximate it; 429s and paused requests
+are not requests, #261), tokens per day against the site's own budget `AGENT_DAILY_TOKEN_BUDGET`
+(160,000 per UTC day), and the lines removed per tailored or strengthened document by prompt
+version.
 There is no admin role: `ADMIN_USER_IDS` (Vercel, user ids, comma-separated) lists who may see it,
 and the API answers 404 to anyone else, signed in or not, as the page does. Nothing links to it.
 
 Reading it: a rising `rate-limited` share means the per-minute limit is tight for the traffic; any
-`daily-limit` means the day's quota ran out; a p95 far above p50 usually means 429 waits (check
+`daily-limit` means Groq's 24-hour quota ran out; a p95 far above p50 usually means 429 waits (check
 `retries`); and more verifier removals per document after a prompt change is the regression the
 evals should have caught.
 

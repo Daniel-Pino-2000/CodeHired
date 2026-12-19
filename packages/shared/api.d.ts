@@ -489,6 +489,7 @@ export interface ModelCallFeature {
   p95Ms: number | null
 }
 
+// The calls the provider counted as requests (not paused, not refused with a 429), and their tokens
 export interface ModelCallTokenDay {
   day: string
   tokens: number
@@ -548,6 +549,10 @@ export interface ModelCallStats {
   tokensPerDay: ModelCallTokenDay[]
   removals: ModelCallRemovalDay[]
   feedback: FeedbackStats
-  // The model provider's tokens a day, for scale
-  modelTokensPerDay: number
+  // The same count over the last 24 hours, the window Groq's free plan counts in (#261)
+  last24Hours: { calls: number, tokens: number }
+  // The model provider's requests in any 24 hours (AI_MODEL_REQUESTS_PER_DAY, Groq's free plan: 100)
+  modelRequestsPerDay: number
+  // The site's own token budget per UTC day (AGENT_DAILY_TOKEN_BUDGET), which the agent enforces
+  siteTokensPerDay: number
 }

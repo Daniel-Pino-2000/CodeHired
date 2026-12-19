@@ -16,7 +16,7 @@ from codehired_agent.app import create_app
 from codehired_agent.config import Settings
 from codehired_agent.db import SqliteDatabase
 from codehired_agent.hosted import GROQ_BASE_URL, GROQ_MODEL, create_hosted_app, hosted_settings
-from codehired_agent.loop import MODEL_BUSY_MESSAGE, MODEL_DAILY_LIMIT_MESSAGE
+from codehired_agent.loop import MODEL_BUSY_MESSAGE, model_daily_limit_message
 from codehired_agent.providers.base import ChatResponse, Message, ProviderRateLimited
 from codehired_agent.providers.retry import RetryOnRateLimit
 from codehired_agent.providers.scripted import ScriptedProvider, answer, call, tools
@@ -292,8 +292,10 @@ async def test_a_daily_limit_ends_the_chat_at_once_with_the_daily_message(
         await make_agent(provider).post("/agent/chat", json={"message": "hi"}, headers=COOKIE)
     ).json()
 
-    assert reply["answer"] == MODEL_DAILY_LIMIT_MESSAGE
-    assert "00:00 UTC" in reply["answer"]
+    assert reply["answer"] == model_daily_limit_message()
+    # Groq's window rolls (#261): no reset at midnight is promised
+    assert "00:00" not in reply["answer"]
+    assert "24 hours" in reply["answer"]
     assert reply["stop_reason"] == "provider_error"
 
 

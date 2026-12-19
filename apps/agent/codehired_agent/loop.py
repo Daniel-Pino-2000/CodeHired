@@ -18,6 +18,7 @@ every step is recorded in a `Trajectory`.
 """
 
 import asyncio
+import math
 import time
 import uuid
 from collections.abc import Callable
@@ -67,7 +68,26 @@ TOKEN_BUDGET_MESSAGE = (
 PROVIDER_ERROR_MESSAGE = "I could not reach the language model: {error}"
 # The provider's 429 that the waits didn't cure (providers/retry.py): per minute, or per day
 MODEL_BUSY_MESSAGE = "The model is busy; try again in a minute."
-MODEL_DAILY_LIMIT_MESSAGE = "The free model budget for today is used up; it resets at 00:00 UTC."
+# Groq's free plan counts requests (100) and tokens over a rolling 24 hours (#261): they free up a
+# little at a time, not at midnight. Its 429's `retry-after` is when the next request or the next
+# few tokens free up (864 s, or a few seconds), while a chat needs about three requests and 10,000
+# tokens: about an hour of refill. So the wait said is an hour, or the 429's when that is longer.
+DAILY_LIMIT_WAIT_SECONDS = 3600
+MODEL_DAILY_LIMIT_MESSAGE = (
+    "The free model's limit for the last 24 hours is used up. It frees up gradually: try again "
+    "in {wait}."
+)
+
+
+def model_daily_limit_message(retry_after: float | None = None) -> str:
+    """What the user reads when the provider's 24-hour limit is spent, with the 429's
+    `retry-after` when it asks for more than an hour."""
+    hours = math.ceil(max(retry_after or 0, DAILY_LIMIT_WAIT_SECONDS) / 3600)
+    return MODEL_DAILY_LIMIT_MESSAGE.format(
+        wait="about an hour" if hours == 1 else f"about {hours} hours"
+    )
+
+
 EMPTY_ANSWER_MESSAGE = "I have no answer to that. Could you rephrase the request?"
 
 
@@ -216,7 +236,8 @@ async def run_agent(
         except ProviderRateLimited as exc:
             trajectory.error = str(exc)
             return finish(
-                "provider_error", MODEL_DAILY_LIMIT_MESSAGE if exc.daily else MODEL_BUSY_MESSAGE
+                "provider_error",
+                model_daily_limit_message(exc.retry_after) if exc.daily else MODEL_BUSY_MESSAGE,
             )
         except ProviderError as exc:
             trajectory.error = str(exc)
