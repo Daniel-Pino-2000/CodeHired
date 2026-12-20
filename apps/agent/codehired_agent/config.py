@@ -70,6 +70,10 @@ class Settings(BaseSettings):
     ai_features: str = ""
     ai_features_allowlist: str = ""
     ai_features_back_by: str = ""
+    # The live site (`digest-read` only, #268): its `GET /agent/status` says whether the AI
+    # features are paused there, so the digest also skips its readings when the repository
+    # variable `AI_FEATURES` was left unset. Empty: not asked
+    site_url: str = ""
 
 
 def get_settings() -> Settings:

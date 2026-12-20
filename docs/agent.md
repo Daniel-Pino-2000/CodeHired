@@ -715,6 +715,13 @@ errors, and the owner can still test on the live site.
 | `AI_FEATURES_BACK_BY` | Vercel | Optional text the notice ends with: "It should be back by December 20." |
 | `AI_FEATURES` | GitHub repository variable | `paused`: `digest-read` skips its model readings; the digest lists those jobs as not checked yet |
 
+Pausing means setting **both** `AI_FEATURES`: the Ingest workflow, where `digest-read` runs, can't
+read Vercel's settings. Because the second one is easy to forget (#268), `digest-read` also asks the
+live site (`GET <SITE_URL>/agent/status`, which calls no model) when the variable isn't `paused`. If
+the site says paused, it skips its readings anyway and prints a GitHub warning, "AI_FEATURES
+repository variable not set", on the run's page. A site that can't answer (down, or no agent
+deployed) changes nothing.
+
 Vercel reads a changed variable only in a new deployment, so pausing or resuming the site needs a
 redeploy; the GitHub variable takes effect on the next workflow run. A user finds their id at
 `/api/auth/me` while signed in (`user.id`).

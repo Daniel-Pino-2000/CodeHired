@@ -8,7 +8,14 @@ import respx
 from codehired_agent.api_client import ApiClient
 from codehired_agent.config import Settings
 from codehired_agent.db import SqliteDatabase
-from codehired_agent.digest_reader import ReadSummary, read_shortlisted, run, shortlisted_job_ids
+from codehired_agent.digest_reader import (
+    UNSET_VARIABLE_WARNING,
+    ReadSummary,
+    read_shortlisted,
+    run,
+    shortlisted_job_ids,
+    site_says_paused,
+)
 from codehired_agent.fitcheck import RequirementsStore
 from codehired_agent.models import JobDetail
 from codehired_agent.providers.base import ChatProvider, Message, ProviderRateLimited
@@ -197,3 +204,89 @@ async def test_the_api_down_counts_as_failed(api: respx.MockRouter) -> None:
     summary, _ = await read(db, ScriptedProvider([]))
 
     assert summary.failed == 1
+
+
+SITE_URL = "https://site.test"
+TURSO_URL = "https://codehired.turso.io/v2/pipeline"
+
+
+def turso_ok(request: httpx.Request) -> httpx.Response:
+    result = {"cols": [], "rows": [], "affected_row_count": 0}
+    return httpx.Response(
+        200, json={"results": [{"type": "ok", "response": {"type": "execute", "result": result}}]}
+    )
+
+
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
+        (httpx.Response(200, json={"ai_paused": True, "message": "Paused."}), True),
+        (httpx.Response(200, json={"ai_paused": False}), False),
+        # No agent deployed at that site, or something else answers there: it can't say
+        (httpx.Response(404, json={"detail": "Not Found"}), None),
+        (httpx.Response(200, text="<!doctype html>"), None),
+        (httpx.Response(200, json=["paused"]), None),
+        (httpx.Response(200, json={"ai_paused": "yes"}), None),
+    ],
+)
+async def test_asks_the_site_whether_the_ai_features_are_paused(
+    response: httpx.Response, expected: bool | None
+) -> None:
+    with respx.mock(assert_all_mocked=True) as router:
+        router.get(f"{SITE_URL}/agent/status").mock(return_value=response)
+        # A trailing slash on SITE_URL changes nothing
+        assert await site_says_paused(f"{SITE_URL}/") is expected
+
+
+async def test_a_site_that_cant_be_reached_cant_say() -> None:
+    with respx.mock(assert_all_mocked=True) as router:
+        router.get(f"{SITE_URL}/agent/status").mock(side_effect=httpx.ConnectError("down"))
+        assert await site_says_paused(SITE_URL) is None
+
+
+async def test_a_paused_site_skips_the_readings_when_the_variable_is_unset(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # #268: Vercel paused, the repository variable AI_FEATURES forgotten. The model and the API
+    # aren't mocked, so a reading would fail the test
+    with respx.mock(assert_all_mocked=True) as router:
+        router.post(TURSO_URL).mock(side_effect=turso_ok)
+        status = router.get(f"{SITE_URL}/agent/status").respond(json={"ai_paused": True})
+        settings = Settings(
+            agent_base_url="http://model.test",
+            agent_model="m",
+            database_url="libsql://codehired.turso.io",
+            site_url=SITE_URL,
+            _env_file=None,  # pyright: ignore[reportCallIssue]
+        )
+        assert await run(settings) is None
+
+    assert status.called
+    out = capsys.readouterr().out
+    # One GitHub warning on the run's page, naming the variable, then the skip line
+    assert UNSET_VARIABLE_WARNING in out
+    assert UNSET_VARIABLE_WARNING.startswith("::warning title=")
+    assert "AI_FEATURES" in UNSET_VARIABLE_WARNING
+    assert "Digest readings skipped: the AI features are paused on the site" in out
+
+
+async def test_the_variable_alone_skips_without_asking_the_site(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as router:
+        router.post(TURSO_URL).mock(side_effect=turso_ok)
+        status = router.get(f"{SITE_URL}/agent/status").respond(json={"ai_paused": True})
+        settings = Settings(
+            agent_base_url="http://model.test",
+            agent_model="m",
+            database_url="libsql://codehired.turso.io",
+            ai_features="paused",
+            site_url=SITE_URL,
+            _env_file=None,  # pyright: ignore[reportCallIssue]
+        )
+        assert await run(settings) is None
+
+    assert not status.called
+    out = capsys.readouterr().out
+    assert "::warning" not in out
+    assert "Digest readings skipped: the AI features are paused (AI_FEATURES=paused)" in out

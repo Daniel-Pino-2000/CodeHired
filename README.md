@@ -180,12 +180,14 @@ Its aside "both descriptions included embedded text trying to instruct tool beha
 
 While the agent is being worked on or a long eval uses the free model quota, the AI features can be paused for visitors, with a short notice instead of random "budget used" errors (#220). Everything else (search, job pages and their AI summaries, applications, alerts, profile, resume upload, recommendations) keeps working.
 
+Pausing takes **two** settings with the same name, `AI_FEATURES` = `paused`: one on Vercel for the site, and one GitHub repository variable for the daily digest, which runs in the Ingest workflow and can't read Vercel's settings (#268). Set both, and remove both to resume.
+
 | To | Where | Set |
 | --- | --- | --- |
-| Pause the site's AI features | Vercel project, Settings, Environment Variables (Production) | `AI_FEATURES` = `paused`, then redeploy (Deployments, the latest one, Redeploy): Vercel reads a changed variable only in a new deployment |
+| Pause the site's AI features | Vercel project, Settings, Environment Variables (Production) | `AI_FEATURES` = `paused`, then redeploy (Deployments, the latest one, Redeploy): Vercel reads a changed variable only in a new deployment. Then set the repository variable too (two rows down) |
 | Keep them for yourself and testers | the same place | `AI_FEATURES_ALLOWLIST` = user ids, comma-separated (never email addresses). Your id: sign in, open `/api/auth/me` on the site, and read `user.id` |
 | Add a date to the notice | the same place | `AI_FEATURES_BACK_BY`, such as `December 20`: "It should be back by December 20." |
-| Pause the daily digest's model readings | GitHub repository, Settings, Secrets and variables, Actions, **Variables** tab | `AI_FEATURES` = `paused`; the next workflow run reads it, no redeploy |
+| Pause the daily digest's model readings | GitHub repository, Settings, Secrets and variables, Actions, **Variables** tab (not Secrets) | `AI_FEATURES` = `paused`; the next workflow run reads it, no redeploy. If you forget it, the digest still skips its readings when the site says it is paused, and the run shows a warning: "AI_FEATURES repository variable not set" |
 | Resume | both places | delete `AI_FEATURES` (or set anything but `paused`); redeploy on Vercel |
 
 While paused, the agent refuses every request that would call the model (chat, "Am I a good fit?", tailoring, strengthening, reading a resume) with `503` and the code `ai_paused`, before any model call, for everyone outside the allowlist; a direct API call gets the same answer. Each AI entry point (the assistant page, the job page's fit check, "Ask the assistant about this job" and tailoring, "Tailor my application" on applications, strengthening, "Read my resume") shows "The AI assistant is paused while we test a new version. Everything else works as usual." instead of its buttons, and every page stays reachable. Unset, nothing changes. How it works: [docs/agent.md](docs/agent.md#pausing-the-ai-features-220).
