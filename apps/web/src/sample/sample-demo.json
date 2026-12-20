@@ -132,11 +132,12 @@
   },
   "fitCheck": {
     "job_id": "05aa11c0-b3ef-4436-8473-8655dffcc559",
-    "verdict": "stretch",
-    "verdict_label": "Stretch",
+    "verdict": "not_a_fit",
+    "verdict_label": "Not a fit",
     "score": 50,
     "reasons": [
-      "Fit score 50/100: Stretch."
+      "Fit score 50/100: Stretch.",
+      "Not a fit: the posting requires Onsite in Boston, MA 5 days a week."
     ],
     "findings": [
       {
@@ -144,7 +145,7 @@
         "requirement": "Onsite in Boston, MA 5 days a week",
         "quote": "Onsite in Boston, MA 5 days a week",
         "required": true,
-        "candidate": "meets",
+        "candidate": "gap",
         "deal_breaker": true
       },
       {
@@ -192,7 +193,7 @@
         "requirement": "AWS, Terraform, and modern observability and CI/CD tooling",
         "quote": "AWS, Terraform, and modern observability and CI/CD tooling",
         "required": true,
-        "candidate": "meets",
+        "candidate": "gap",
         "deal_breaker": false
       }
     ],
@@ -233,7 +234,7 @@
     "unquoted_findings": 0,
     "input_tokens": 2839,
     "output_tokens": 1793,
-    "checked_at": "2026-12-18T18:33:22+00:00",
+    "checked_at": "2026-12-20T19:30:07+00:00",
     "cached": false
   },
   "questions": [
