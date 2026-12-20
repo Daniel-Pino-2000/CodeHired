@@ -245,7 +245,7 @@ This starts both apps:
 | `pnpm test:agent` | Agent checks: pytest (no model calls) |
 | `uv run --project apps/agent codehired-mcp` | Serve the job tools over MCP (stdio) for Claude Desktop or Claude Code ([Job tools over MCP](#job-tools-over-mcp)) |
 | `pnpm demo:video` | Record the sample demo as `docs/img/sample-demo.gif` (`--url`, default `http://localhost:5173`; needs `pnpm test:e2e:install`, no ffmpeg) |
-| `uv run --project apps/agent sample-demo` | Save the sample demo's results (`apps/web/src/sample/sample-demo.json`) from one real run: 4 model calls, inputs in `apps/agent/evals/sample_demo.json` |
+| `uv run --project apps/agent sample-demo` | Save the sample demo's results (`apps/web/src/sample/sample-demo.json`) from one real run: 4 model calls, inputs in `apps/agent/evals/sample_demo.json`. `--rejudge` makes the saved fit check and gap questions again with today's code, with no model call (after a fix to those rules) |
 | `pnpm --filter @codehired/web og-image` | Redraw the link preview image (`apps/web/public/og-image.png`) from `apps/web/scripts/og-image.html` (needs `pnpm test:e2e:install`) |
 | `pnpm build` | Production build of both apps |
 | `pnpm lint` / `pnpm typecheck` | Static checks |

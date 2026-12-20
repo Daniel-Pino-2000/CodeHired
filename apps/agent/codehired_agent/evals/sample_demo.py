@@ -14,6 +14,11 @@ script makes that file. It runs what the endpoints run, without a session:
 Four model calls in all, when none is retried. A rate-limited call waits for the provider's
 `retry-after` (up to `--max-wait`) and is sent again: Groq's free plan frees one request at a time.
 
+`--rejudge` sends no model call (#265): it runs the code steps again (the comparison of the saved
+requirements with the profile, the verdict and the gap questions) over the saved file, so a fix to
+those rules reaches the demo without a new run. The model's findings, the resume and the tailoring
+stay as they were saved.
+
 The input is `evals/sample_demo.json` (which case, which job, the profile and the answers); the
 output is `apps/web/src/sample/sample-demo.json`, committed. The job is read from the public API
 (`--api`, production by default): only its listing fields are saved, not the description.
@@ -27,6 +32,7 @@ import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
@@ -37,8 +43,14 @@ from codehired_agent.evals.fit_eval import POSTED_AT
 from codehired_agent.evals.fixtures import AGENT_ROOT
 from codehired_agent.evals.runner import build_provider, public_endpoint
 from codehired_agent.evals.tailor_eval import load_cases
-from codehired_agent.fitcheck import check_fit
-from codehired_agent.models import JobDetail, Level, ResumeFact, ReviewedResume, Workplace
+from codehired_agent.fitcheck import FitCheck, JobRequirements, Requirement, check_fit, compare
+from codehired_agent.models import (
+    JobDetail,
+    Level,
+    ResumeFact,
+    ReviewedResume,
+    Workplace,
+)
 from codehired_agent.providers.base import (
     ChatProvider,
     ChatResponse,
@@ -48,7 +60,7 @@ from codehired_agent.providers.base import (
     ToolSpec,
 )
 from codehired_agent.resume_parse import parse_resume
-from codehired_agent.tailor import gap_questions, tailor
+from codehired_agent.tailor import GapQuestion, gap_questions, tailor
 from codehired_agent.tools.fit import Candidate
 from codehired_agent.tools.technologies import tag_technologies, technology_label
 
@@ -141,6 +153,119 @@ def job_listing(job: JobDetail) -> dict[str, object]:
     }
 
 
+def sample_candidate(skills: list[str], profile: SampleProfile) -> Candidate:
+    return Candidate(
+        skills=skills, levels=profile.levels, workplaces=profile.workplaces, source="profile"
+    )
+
+
+def sample_questions(
+    job: JobDetail, resume_text: str, fit: FitCheck, sample: SampleInput
+) -> tuple[list[ResumeFact], list[GapQuestion]]:
+    """The sample answers as saved facts, and the gap questions with those answers filled in."""
+    asked = gap_questions(job, resume_text, fit, [])
+    given = {a.topic: a.answer for a in sample.answers}
+    unknown = sorted(set(given) - {q.topic for q in asked})
+    if unknown:
+        raise SystemExit(f"Answers to questions the posting doesn't ask: {', '.join(unknown)}")
+    facts = [
+        ResumeFact(topic=q.topic, question=q.question, answer=given[q.topic])
+        for q in asked
+        if q.topic in given
+    ]
+    return facts, gap_questions(job, resume_text, fit, facts)
+
+
+def job_from_listing(listing: dict[str, Any]) -> JobDetail:
+    """The saved listing as a job. The comparison and the gap questions read only these fields
+    (title, workplace, level, salary, technologies), never the description or the source, which
+    aren't saved."""
+    return JobDetail(
+        id=listing["id"],
+        title=listing["title"],
+        company=listing["company"],
+        location=listing["location"],
+        workplace=listing["workplace"],
+        level=listing["level"],
+        employment_type="full-time",
+        salary_min=listing["salaryMin"],
+        salary_max=listing["salaryMax"],
+        currency=listing["currency"],
+        technologies=listing["technologies"],
+        description="",
+        created_at=listing["postedAt"] or "",
+        posted_at=listing["postedAt"],
+    )
+
+
+def rejudge(saved: dict[str, Any], sample: SampleInput, checked_at: datetime) -> dict[str, Any]:
+    """The saved sample with its fit check and gap questions made again by the current code, from
+    the requirements the model read in the saved run: no model call."""
+    job = job_from_listing(saved["job"])
+    old = saved["fitCheck"]
+    requirements = JobRequirements(
+        job_id=old["job_id"],
+        description_hash="",
+        # Missing from a run saved before #234: unknown, so it stays out
+        prompt_version=old.get("prompt_version", ""),
+        model=old["model"],
+        requirements=[
+            Requirement(
+                category=f["category"],
+                requirement=f["requirement"],
+                quote=f["quote"],
+                required=f["required"],
+            )
+            for f in old["findings"]
+        ],
+        not_stated=old["not_stated"],
+        unquoted_findings=old["unquoted_findings"],
+        input_tokens=old["input_tokens"],
+        output_tokens=old["output_tokens"],
+        extracted_at=old["checked_at"],
+    )
+    profile = saved["profile"]
+    candidate = sample_candidate(
+        profile["skills"],
+        SampleProfile(levels=profile["levels"], workplaces=profile["workplaces"]),
+    )
+    fit = compare(job, candidate, requirements, checked_at=checked_at)
+    resume_text = saved["resume"]["text"]
+    _, questions = sample_questions(job, resume_text, fit, sample)
+    exclude = None if "prompt_version" in old else {"prompt_version"}
+    return {
+        **saved,
+        "fitCheck": fit.model_dump(mode="json", exclude=exclude),
+        "questions": [q.model_dump(mode="json") for q in questions],
+    }
+
+
+def rejudge_file(args: argparse.Namespace) -> int:
+    sample = SampleInput.model_validate_json(args.input.read_text(encoding="utf-8"))
+    saved = json.loads(args.out.read_text(encoding="utf-8"))
+    out = rejudge(saved, sample, datetime.now(UTC))
+    write_sample(args.out, out)
+    changed = [
+        f"{new['requirement']}: {old['candidate']} -> {new['candidate']}"
+        for old, new in zip(saved["fitCheck"]["findings"], out["fitCheck"]["findings"], strict=True)
+        if old["candidate"] != new["candidate"]
+    ]
+    print(
+        f"Saved {args.out} with no model call: verdict {saved['fitCheck']['verdict']} -> "
+        f"{out['fitCheck']['verdict']}; {len(changed)} findings changed"
+        + "".join(f"\n  {line}" for line in changed),
+        file=sys.stderr,
+    )
+    return 0
+
+
+def write_sample(path: Path, out: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
+    )
+
+
 async def make_sample(args: argparse.Namespace) -> int:
     settings = get_settings()
     sample = SampleInput.model_validate_json(args.input.read_text(encoding="utf-8"))
@@ -154,28 +279,13 @@ async def make_sample(args: argparse.Namespace) -> int:
     provider = CountingProvider(build_provider(args, settings), args.max_wait)
     started = time.perf_counter()
     skills = tag_technologies(resume_text)
-    candidate = Candidate(
-        skills=skills,
-        levels=sample.profile.levels,
-        workplaces=sample.profile.workplaces,
-        source="profile",
-    )
+    candidate = sample_candidate(skills, sample.profile)
 
     print("fit check", file=sys.stderr, flush=True)
     fit = await check_fit(
         provider, job, candidate, token_budget=settings.agent_fit_check_token_budget
     )
-    asked = gap_questions(job, resume_text, fit, [])
-    given = {a.topic: a.answer for a in sample.answers}
-    unknown = sorted(set(given) - {q.topic for q in asked})
-    if unknown:
-        raise SystemExit(f"Answers to questions the posting doesn't ask: {', '.join(unknown)}")
-    facts = [
-        ResumeFact(topic=q.topic, question=q.question, answer=given[q.topic])
-        for q in asked
-        if q.topic in given
-    ]
-    questions = gap_questions(job, resume_text, fit, facts)
+    facts, questions = sample_questions(job, resume_text, fit, sample)
 
     print("resume parse", file=sys.stderr, flush=True)
     parsed = await parse_resume(
@@ -232,10 +342,7 @@ async def make_sample(args: argparse.Namespace) -> int:
         "questions": [q.model_dump(mode="json") for q in questions],
         "tailoring": result.model_dump(mode="json"),
     }
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(
-        json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
-    )
+    write_sample(args.out, out)
     print(
         f"Saved {args.out}: {provider.requests} model requests "
         f"({provider.rate_limited} rate-limited answers), {tokens} tokens, {seconds} s",
@@ -263,11 +370,19 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         default=3600,
         help="Seconds a rate-limited call may wait in all before the run stops",
     )
+    parser.add_argument(
+        "--rejudge",
+        action="store_true",
+        help="No model call: make the saved fit check and gap questions again with today's code",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    return asyncio.run(make_sample(parse_args(argv)))
+    args = parse_args(argv)
+    if args.rejudge:
+        return rejudge_file(args)
+    return asyncio.run(make_sample(args))
 
 
 if __name__ == "__main__":
