@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import request from 'supertest'
-import { fingerprint, fingerprintCompany, fingerprintTitle, SOURCE_PRIORITY } from '../src/ingest/dedupe.js'
+import { fingerprint, fingerprintCompany, fingerprintTitle, MIN_STATES_FOR_REMOTE, SOURCE_PRIORITY } from '../src/ingest/dedupe.js'
 import { runIngestion, type Logger } from '../src/ingest/runner.js'
 import { normalizeFixtureJob, type FixtureJob } from '../src/ingest/sources/fixture.js'
 import type { Source } from '../src/ingest/types.js'
@@ -24,12 +24,13 @@ function posting (overrides: Partial<FixtureJob> & Pick<FixtureJob, 'id' | 'comp
   }
 }
 
-function source (id: string, priority: number, jobs: FixtureJob[]): Source<FixtureJob> {
+function source (id: string, priority: number, jobs: FixtureJob[], extra: Partial<Source<FixtureJob>> = {}): Source<FixtureJob> {
   return {
     id,
     name: id,
     attribution: { label: id, url: 'https://example.com' },
     priority,
+    ...extra,
     async * fetchJobs () { yield * jobs },
     normalize: normalizeFixtureJob
   }
@@ -58,12 +59,14 @@ describe('fingerprint', () => {
     assert.equal(fingerprintTitle('Jr Dev - US'), 'junior developer')
   })
 
-  test('treats spellings of the same city as one place, and remote jobs without a city as "remote"', () => {
+  test('treats spellings of the same city as one place, and every remote job as "remote"', () => {
     const job = { company: 'Acme', title: 'Engineer', state: 'NY', remote: false, location: 'New York, NY' }
     assert.equal(fingerprint({ ...job, city: 'NYC' }), fingerprint({ ...job, city: 'New York City' }))
     assert.equal(fingerprint({ ...job, city: 'New York' }), 'acme|engineer|new york ny')
     assert.equal(fingerprint({ ...job, city: null, state: null, remote: true, location: 'Remote (US)' }), 'acme|engineer|remote')
     assert.notEqual(fingerprint({ ...job, city: 'Austin', state: 'TX' }), fingerprint({ ...job, city: 'Dallas', state: 'TX' }))
+    // Where an aggregator filed a remote job says nothing (#266)
+    assert.equal(fingerprint({ ...job, city: 'Pierre', state: 'SD', remote: true, location: 'Remote (US)' }), 'acme|engineer|remote')
   })
 })
 
@@ -154,4 +157,54 @@ test('stats per source: listed, hidden as duplicates and inserted in the last 24
   // A day later the runs no longer count as new, but the jobs are still listed
   const later = await JobModel.stats({ now: new Date(now.getTime() + 25 * 3600_000) })
   assert.deepEqual(later.sources.find((s) => s.source === 'metrics-board'), { source: 'metrics-board', listed: 1, duplicates: 0, newToday: 0 })
+})
+
+// One opening that an aggregator lists once per state, each copy with its own id and city (#266)
+describe('one job listed once per place by an aggregator', () => {
+  const STATES: Array<[string, string]> = [
+    ['Pierre', 'SD'], ['Bismarck', 'ND'], ['Helena', 'MT'], ['Augusta', 'ME'], ['Concord', 'NH'],
+    ['Providence', 'RI'], ['Dover', 'DE'], ['Cheyenne', 'WY'], ['Juneau', 'AK'], ['Montpelier', 'VT']
+  ]
+  const perPlace = { copiesRemoteJobsPerPlace: true }
+  const copies = (prefix: string, company: string, count: number, remote = false) =>
+    STATES.slice(0, count).map(([city, state], index) => posting({
+      id: `${prefix}-${index}`,
+      company,
+      title: 'Workflow Platform Product Manager / Business Systems Analyst',
+      location: { city, state, country: 'US', remote }
+    }))
+
+  test('copies spread over many states are one remote job', async () => {
+    assert.ok(STATES.length >= MIN_STATES_FOR_REMOTE)
+    const aggregator = source('spread-aggregator', SOURCE_PRIORITY.adzuna, copies('spread', 'Spread Staffing', STATES.length), perPlace)
+    await runIngestion([aggregator], { logger: silent })
+    // A later run that sees the same copies only touches them, and they stay folded
+    await runIngestion([aggregator], { logger: silent })
+
+    const jobs = await listed('Spread Staffing')
+    assert.equal(jobs.length, 1)
+    assert.equal(jobs[0].workplace, 'remote')
+    assert.equal(jobs[0].location, 'Remote (US)')
+    const { rows } = await db.execute("SELECT duplicate_of FROM jobs WHERE source = 'spread-aggregator'")
+    assert.equal(rows.filter((row) => row.duplicate_of === jobs[0].id).length, STATES.length - 1)
+  })
+
+  test('copies of a remote job are one opening, however few states they span', async () => {
+    await runIngestion([source('remote-aggregator', SOURCE_PRIORITY.adzuna, copies('remote', 'Remote Copies Group', 3, true), perPlace)], { logger: silent })
+    assert.equal((await listed('Remote Copies Group')).length, 1)
+  })
+
+  test('copies in a few states stay on-site and listed', async () => {
+    await runIngestion([source('few-aggregator', SOURCE_PRIORITY.adzuna, copies('few', 'Few Places Staffing', 3), perPlace)], { logger: silent })
+    const jobs = await listed('Few Places Staffing')
+    assert.equal(jobs.length, 3)
+    assert.ok(jobs.every((job) => job.workplace === 'onsite'))
+  })
+
+  test('a company board that posts one title in many states keeps every posting', async () => {
+    await runIngestion([source('spread-board', SOURCE_PRIORITY.companyAts, copies('board', 'Many Offices Corp', STATES.length))], { logger: silent })
+    const jobs = await listed('Many Offices Corp')
+    assert.equal(jobs.length, STATES.length)
+    assert.ok(jobs.every((job) => job.workplace === 'onsite'))
+  })
 })
