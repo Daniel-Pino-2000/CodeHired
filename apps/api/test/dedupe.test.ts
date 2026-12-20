@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { describe, test } from 'node:test'
+import { once } from 'node:events'
+import type { AddressInfo } from 'node:net'
+import { after, describe, test } from 'node:test'
 import request from 'supertest'
 import { fingerprint, fingerprintCompany, fingerprintTitle, MIN_STATES_FOR_REMOTE, SOURCE_PRIORITY } from '../src/ingest/dedupe.js'
 import { runIngestion, type Logger } from '../src/ingest/runner.js'
@@ -10,7 +12,16 @@ import { JobModel } from '../src/models/job.js'
 import type { Job, Paginated } from '../src/types.js'
 import { createTestApp } from './helpers.js'
 
-const app = await createTestApp()
+// One server for the whole file, closed with the database when its tests end (#274), instead of
+// the server supertest opens and closes around each request
+const server = (await createTestApp()).listen(0, '127.0.0.1')
+await once(server, 'listening')
+const app = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+after(async () => {
+  server.closeAllConnections()
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  db.close()
+})
 
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {} }
 
