@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { InStatement, InValue, Row } from '@libsql/client'
 import { CONFIG } from '../config.js'
 import { db } from '../db/database.js'
+import { REMOTE_PLACE } from '../ingest/dedupe.js'
 import type { NormalizedJob } from '../ingest/schema.js'
 import { getSource } from '../ingest/sources/index.js'
 import { POSTED_WITHIN_HOURS, type Job, type JobDetail, type JobFilters, type JobSort, type JobSource, type Paginated } from '../types.js'
@@ -459,15 +460,52 @@ export class JobModel {
     return rowsAffected
   }
 
+  // Open jobs of `sources` (sources that list one remote opening once per place) whose copies of
+  // the same opening (company and title) are spread over at least `minStates` states: each copy
+  // becomes remote, shown as "Remote (US)", with a remote fingerprint so that rebuildDuplicates
+  // lists it once. City and state are kept, so the spread is still seen on the next run. The
+  // content hash is kept too: a later run that sees the same copy only touches it (#266).
+  static async markSpreadAsRemote (sources: readonly string[], minStates: number): Promise<number> {
+    if (sources.length === 0) return 0
+    // The fingerprint up to its second "|": "company|title" (see `fingerprint` in ingest/dedupe.ts)
+    const opening = "substr(fingerprint, 1, instr(fingerprint, '|') + instr(substr(fingerprint, instr(fingerprint, '|') + 1), '|') - 1)"
+    const { rowsAffected } = await db.execute({
+      sql: `
+        WITH copies AS (
+          SELECT id, source, state, ${opening} AS opening
+          FROM jobs
+          WHERE closed_at IS NULL AND fingerprint IS NOT NULL AND source IN (${sources.map(() => '?').join(', ')})
+        ),
+        spread AS (
+          SELECT source, opening FROM copies
+          GROUP BY source, opening
+          HAVING COUNT(DISTINCT state) >= ?
+        )
+        UPDATE jobs
+        SET remote = 1, workplace = 'remote', location = 'Remote (US)', fingerprint = copies.opening || '|' || ?
+        FROM copies JOIN spread ON spread.source = copies.source AND spread.opening = copies.opening
+        WHERE copies.id = jobs.id AND jobs.fingerprint <> copies.opening || '|' || ?
+      `,
+      args: [...sources, minStates, REMOTE_PLACE, REMOTE_PLACE]
+    })
+    return rowsAffected
+  }
+
   // Groups the open jobs by fingerprint and keeps one listed per group: the one from the source
   // with the lowest priority number, then the oldest. Copies from other sources point to it with
   // `duplicate_of`; copies from the canonical job's own source stay listed, since one board
   // posting the same title twice in a city usually means two openings. Then rebuilds
   // `job_sources`. Everything is recomputed, so a canonical job that closes hands over to the next.
-  static async rebuildDuplicates (priorities: ReadonlyMap<string, number>, defaultPriority: number) {
+  // The exception is a remote job from a source that lists one remote opening once per place
+  // (`perPlaceSources`): its copies are one opening (#266).
+  static async rebuildDuplicates (priorities: ReadonlyMap<string, number>, defaultPriority: number, perPlaceSources: readonly string[] = []) {
     const cases = [...priorities].map(() => 'WHEN ? THEN ?').join(' ')
     const priority = cases ? `CASE source ${cases} ELSE ? END` : '?'
     const priorityArgs = [...[...priorities].flat(), defaultPriority]
+    const perPlace = perPlaceSources.length > 0
+      ? `OR (ranked.source IN (${perPlaceSources.map(() => '?').join(', ')}) AND jobs.fingerprint LIKE ?)`
+      : ''
+    const perPlaceArgs = perPlaceSources.length > 0 ? [...perPlaceSources, `%|${REMOTE_PLACE}`] : []
 
     await db.batch([
       'UPDATE jobs SET duplicate_of = NULL WHERE duplicate_of IS NOT NULL',
@@ -483,9 +521,10 @@ export class JobModel {
           )
           UPDATE jobs SET duplicate_of = ranked.canonical_id
           FROM ranked
-          WHERE ranked.id = jobs.id AND ranked.source <> ranked.canonical_source
+          WHERE ranked.id = jobs.id AND ranked.id <> ranked.canonical_id
+            AND (ranked.source <> ranked.canonical_source ${perPlace})
         `,
-        args: priorityArgs
+        args: [...priorityArgs, ...perPlaceArgs]
       },
       'DELETE FROM job_sources',
       `

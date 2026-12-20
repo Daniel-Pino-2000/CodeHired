@@ -59,6 +59,10 @@ export interface Source<RawJob = unknown> {
   // A run fetches only the newest postings (a quota-limited search API), so a job a run did not
   // see may well still be open: such jobs are closed for their age only, never for missed runs
   seesOnlyRecentJobs?: boolean
+  // The source lists one remote opening once per place, each copy under its own id and city
+  // (Adzuna, #266). Its remote copies of a job are then one opening, and copies of a job spread
+  // over many states (`MIN_STATES_FOR_REMOTE`) are taken for one remote job.
+  copiesRemoteJobsPerPlace?: boolean
   // Environment variables the source needs, like an API key. A full run skips the source while
   // any is unset; naming it with `--source=` is then an error.
   requiredEnv?: readonly string[]
