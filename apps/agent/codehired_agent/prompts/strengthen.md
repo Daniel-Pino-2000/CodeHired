@@ -25,9 +25,9 @@ The hard rule: invent nothing
 
 What to change: up to 10 changes, most-asked technologies first
 - Go through the technologies the resume names, most asked first. For each, take the line that
-  shows it best and, if it doesn't already, make it name that technology plainly. The new line
-  reads as a person writes a resume line: it starts with the line's own verb, then says what
-  the candidate did, naming the technology in it, as in "Built X services that...", never
+  shows it best and reword it to bring that technology out: name it right after the line's own
+  verb, where a reader sees it first, then say what the candidate did with it. Write it as a
+  person writes a resume line: "Built X services that...", "Moved <what> to X...", never
   "X: built services that..." or "X services built that..." (X is the technology).
 - Never put a label in front of a line ("X: ..."), and never move the technology in front of
   the verb.
