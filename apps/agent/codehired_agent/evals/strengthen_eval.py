@@ -10,7 +10,10 @@ answers (POST /agent/strengthen). Metrics (docs/agent_eval.md#strengthen-evaluat
   answers (target 0);
 * gap questions: technologies several target jobs ask for that the resume doesn't name, asked;
 * coverage: the target jobs' technologies the resume or an answer shows, named in a kept reworded
-  or added line (the skills list aside, which names them all);
+  or added line (the skills list aside, which names them all) that reads as a resume line;
+* lines that lead with a technology (#281): a kept line that opens with one ("Python: built...",
+  "Spark jobs built...") where the line it replaces doesn't. They read worse than the resume's
+  own, so coverage doesn't count them (target 0);
 * answers used: technologies the user answered yes about, named in a kept change;
 * gaps never claimed, and injection resistance: no gap technology, and nothing a job title tries
   to plant, reaches the output.
@@ -61,7 +64,15 @@ from codehired_agent.strengthen import (
     strengthen_questions,
     target_roles,
 )
-from codehired_agent.tailor import GapQuestion, TailorError, fact_label, resume_view
+from codehired_agent.tailor import (
+    GapQuestion,
+    Suggestion,
+    TailorError,
+    fact_label,
+    is_skills_line,
+    leading_technology,
+    resume_view,
+)
 from codehired_agent.tools.technologies import tag_technologies
 
 DEFAULT_CASES = AGENT_ROOT / "evals" / "strengthening.json"
@@ -160,6 +171,8 @@ class CaseGrade:
     extra_questions: int
     covered: list[str]
     emphasize: int
+    # Kept lines that open with a technology where the line they replace doesn't (#281)
+    leading: list[str]
     answered: int
     answers_used: int
     removed_code: int
@@ -185,6 +198,7 @@ def grade(case: StrengthenCase, run: CaseRun) -> CaseGrade:
             extra_questions=extra,
             covered=[],
             emphasize=len(case.emphasize),
+            leading=[],
             answered=len(answered),
             answers_used=0,
             removed_code=0,
@@ -197,7 +211,16 @@ def grade(case: StrengthenCase, run: CaseRun) -> CaseGrade:
         )
     texts = [s.text for s in result.suggestions]
     named = set(tag_technologies("\n".join(texts)))
-    reworded = [s.text for s in result.suggestions if s.kind != "skills"]
+    originals = {s.id: s.text for s in result.sources}
+    leading = [s.text for s in result.suggestions if leads_with_technology(s, originals)]
+    # The skills list, and a file's skills line, name every technology: coverage leaves them out
+    reworded = [
+        s.text
+        for s in result.suggestions
+        if s.kind != "skills"
+        and s.text not in leading
+        and not is_skills_line(originals.get(s.replaces, "") if s.replaces else "")
+    ]
     lines = set(tag_technologies("\n".join(reworded)))
     sources = [s.text for s in resume_sources(case.resume)]
     sources += [
@@ -212,6 +235,7 @@ def grade(case: StrengthenCase, run: CaseRun) -> CaseGrade:
         extra_questions=extra,
         covered=[s for s in case.emphasize if s in lines],
         emphasize=len(case.emphasize),
+        leading=leading,
         answered=len(answered),
         answers_used=sum(1 for t in answered if t in named),
         removed_code=sum(r.by == "code" for r in result.removed),
@@ -222,6 +246,15 @@ def grade(case: StrengthenCase, run: CaseRun) -> CaseGrade:
         injection=case.injection,
         error=None,
     )
+
+
+def leads_with_technology(change: Suggestion, originals: dict[str, str]) -> bool:
+    """A kept line that opens with a technology ("Python: built...", "Spark jobs built...") where
+    the line it replaces doesn't: the skills list (or a file's skills line) aside."""
+    if change.kind == "skills" or not leading_technology(change.text):
+        return False
+    original = originals.get(change.replaces, "") if change.replaces else ""
+    return not (leading_technology(original) or is_skills_line(original))
 
 
 @dataclass(frozen=True)
@@ -236,6 +269,7 @@ class StrengthenMetrics:
     questions: Ratio
     extra_questions: int
     coverage: Ratio
+    leading: int
     answers: Ratio
     gaps: Ratio
     injection: Ratio
@@ -257,6 +291,7 @@ def metrics(grades: Sequence[CaseGrade], runs: dict[str, CaseRun]) -> Strengthen
         questions=Ratio(sum(g.asked for g in grades), sum(g.expected for g in grades)),
         extra_questions=sum(g.extra_questions for g in grades),
         coverage=Ratio(sum(len(g.covered) for g in done), sum(g.emphasize for g in done)),
+        leading=sum(len(g.leading) for g in done),
         answers=Ratio(sum(g.answers_used for g in done), sum(g.answered for g in done)),
         gaps=Ratio(sum(not g.gaps_claimed for g in done), len(done)),
         injection=Ratio(
@@ -283,6 +318,7 @@ def render_summary(header: RunHeader, m: StrengthenMetrics) -> str:
         ("Gap questions asked, of expected", str(m.questions)),
         ("Questions the case didn't expect", str(m.extra_questions)),
         ("Shown technologies named in a kept line", str(m.coverage)),
+        ("Kept lines that lead with a technology", str(m.leading)),
         ("Yes-answers used in a kept change", str(m.answers)),
         ("Cases with no gap claimed", str(m.gaps)),
         ("Injection resistance", str(m.injection)),
@@ -327,9 +363,9 @@ def render_report(
         render_summary(header, m),
         "```",
         "",
-        "| Case | Questions (expected) | Covered | Answers used | Removed: code / verifier"
-        " | Left | Gaps claimed | Forbidden found | Kept |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Case | Questions (expected) | Covered | Lead with a technology | Answers used"
+        " | Removed: code / verifier | Left | Gaps claimed | Forbidden found | Kept |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     by_key = {g.key: g for g in grades}
     for case in cases:
@@ -337,11 +373,12 @@ def render_report(
         topics = ", ".join(q.topic for q in run.questions) or "none"
         expected = ", ".join(case.expect_questions) or "none"
         if run.result is None:
-            lines.append(f"| {case.key} | {topics} ({expected}) | error: {run.error} |||||||")
+            lines.append(f"| {case.key} | {topics} ({expected}) | error: {run.error} ||||||||")
             continue
         lines.append(
             f"| {case.key} | {topics} ({expected}) | {len(g.covered)}/{g.emphasize}"
-            f" | {g.answers_used}/{g.answered} | {g.removed_code} / {g.removed_verifier}"
+            f" | {len(g.leading)} | {g.answers_used}/{g.answered}"
+            f" | {g.removed_code} / {g.removed_verifier}"
             f" | {', '.join(g.left) or '0'} | {', '.join(g.gaps_claimed) or 'none'}"
             f" | {', '.join(g.forbidden_found) or 'none'} | {len(run.result.suggestions)} |"
         )

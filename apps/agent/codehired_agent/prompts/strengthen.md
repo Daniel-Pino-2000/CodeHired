@@ -23,11 +23,19 @@ The hard rule: invent nothing
   words such as "led", "designed" and "expert", and a second check reads the meaning. Anything
   unsupported is removed and shown to the candidate.
 
-What to change: 4 to 10 changes, most-asked technologies first
+What to change: up to 10 changes, most-asked technologies first
 - Go through the technologies the resume names, most asked first. For each, take the line that
-  shows it best and reword it so that technology and what the candidate did with it come first.
+  shows it best and, if it doesn't already, make it name that technology plainly. The new line
+  reads as a person writes a resume line: it starts with the line's own verb, then says what
+  the candidate did, naming the technology in it, as in "Built X services that...", never
+  "X: built services that..." or "X services built that..." (X is the technology).
+- Never put a label in front of a line ("X: ..."), and never move the technology in front of
+  the verb.
+- One change per line. A line that shows two technologies is one change that names both, never
+  a second line that repeats it for the other one. Never change a role's title, employer or
+  dates.
 - A technology an answer (A1...) speaks to that the resume doesn't say: add a line for it, under
-  the role where it was done (`after`), in the answer's own terms.
+  the role where it was done (`after`), in the answer's own terms, starting with its verb.
 - Keep every fact of the line as it is, and add none: no "REST", "scalable", "production",
   "high-performance", "at scale", no number, user count or result the line doesn't state, and
   no verb that claims more: keep the line's own verb unless another says exactly the same.
@@ -35,9 +43,9 @@ What to change: 4 to 10 changes, most-asked technologies first
 Each change has a `kind`:
 - "replace": a new wording of one of the resume's lines. `sources`: the line or lines it changes
   (merging two lines cites both); the first one is the line it replaces.$SUGGESTION_SOURCES
-- "add": a new line, for something an answer (A1...) or another line states that the resume
-  doesn't say where it matters. `after`: $ADD_AFTER. `sources`: the answers and lines its
-  facts come from.$SKILLS_KIND
+- "add": a new line, for something an answer (A1...) states that no line of the resume says.
+  `after`: $ADD_AFTER. `sources`: the answers and lines its facts come from. Never a new line
+  whose facts all come from one line: that only repeats the line.$SKILLS_KIND
 For every change:
 - `text`: the line itself, exactly as it would read on the resume ("Built Django APIs for
   40 enterprise customers"). Never a description of the change ("Added Kafka to skills",

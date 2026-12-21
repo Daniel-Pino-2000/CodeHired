@@ -224,6 +224,97 @@ async def test_a_new_line_from_an_answer_that_names_the_employer_goes_under_that
     assert result.removed == []
 
 
+async def test_a_technology_label_and_a_new_line_that_repeats_one_line_are_removed() -> None:
+    # #281: "Python: built..." and a second line that only names another technology
+    facts = [ResumeFact(topic="kubernetes", question="Kubernetes?", answer="Yes, EKS at Initech")]
+    provider = ScriptedProvider(
+        [
+            answer(
+                suggestions(
+                    {
+                        "kind": "replace",
+                        "sources": ["b1"],
+                        "text": "Python: built services for 40 clients",
+                        "why": "3 of 3 jobs ask for Python.",
+                    },
+                    {
+                        "kind": "add",
+                        "sources": ["A1"],
+                        "after": "r1",
+                        "text": "Kubernetes: ran services on EKS",
+                        "why": "3 of 3 jobs ask for Kubernetes.",
+                    },
+                    {
+                        "kind": "add",
+                        "sources": ["b2", "r1"],
+                        "after": "b2",
+                        "text": "Helped move the Initech APIs to AWS",
+                        "why": "2 of 3 jobs ask for AWS.",
+                    },
+                    {
+                        "kind": "replace",
+                        "sources": ["b2"],
+                        "text": "Helped move the APIs to AWS cloud",
+                        "why": "2 of 3 jobs ask for AWS.",
+                    },
+                    {
+                        "kind": "add",
+                        "sources": ["b1", "b2"],
+                        "after": "b2",
+                        "text": "Built Python services for 40 clients; helped move APIs to AWS",
+                        "why": "Python and AWS.",
+                    },
+                )
+            ),
+            answer(verdicts(("S1", True, ""), ("S2", True, ""))),
+        ]
+    )
+
+    result = await strengthen(
+        provider, JOBS, RESUME, facts, reviewed=REVIEWED, token_budget=100_000
+    )
+
+    assert [(s.kind, s.text) for s in result.suggestions] == [
+        ("replace", "Helped move the APIs to AWS cloud"),
+        ("add", "Built Python services for 40 clients; helped move APIs to AWS"),
+    ]
+    reasons = {r.text: r.reason for r in result.removed}
+    assert '("Python:")' in reasons["Python: built services for 40 clients"]
+    assert '("Kubernetes:")' in reasons["Kubernetes: ran services on EKS"]
+    assert "repeat" in reasons["Helped move the Initech APIs to AWS"]
+    assert all(r.by == "code" for r in result.removed)
+
+
+async def test_a_line_that_already_opens_with_that_label_may_keep_it() -> None:
+    resume = "Ana Smith\nBackend Engineer, Initech, 2020 - 2024\n- Python: Django and Flask APIs"
+    provider = ScriptedProvider(
+        [
+            answer(
+                suggestions(
+                    {
+                        "kind": "replace",
+                        "sources": ["L3"],
+                        "text": "Python: Flask and Django APIs",
+                        "why": "3 of 3 jobs ask for Python.",
+                    },
+                    {
+                        "kind": "replace",
+                        "sources": ["L2"],
+                        "text": "Python: Backend Engineer at Initech, 2020 - 2024",
+                        "why": "3 of 3 jobs ask for Python.",
+                    },
+                )
+            ),
+            answer(verdicts(("S1", True, ""))),
+        ]
+    )
+
+    result = await strengthen(provider, JOBS, resume, token_budget=100_000)
+
+    assert [s.text for s in result.suggestions] == ["Python: Flask and Django APIs"]
+    assert [r.text for r in result.removed] == ["Python: Backend Engineer at Initech, 2020 - 2024"]
+
+
 async def test_the_model_reads_counts_and_titles_never_a_posting_or_contact_details() -> None:
     facts = [ResumeFact(topic="kubernetes", question="Kubernetes?", answer="Yes, EKS at Initech")]
     jobs = [

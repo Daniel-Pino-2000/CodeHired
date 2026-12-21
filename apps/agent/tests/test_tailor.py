@@ -607,6 +607,38 @@ async def test_from_the_file_lines_a_line_can_be_added_but_there_is_no_skills_li
     assert [r.reason for r in result.removed] == [SKILLS_NEED_REVIEW]
 
 
+async def test_tailoring_keeps_a_new_line_from_one_line_but_not_a_technology_label() -> None:
+    # #281: only strengthening removes a new line from one line; a label goes in both
+    provider = ScriptedProvider(
+        [
+            letter(
+                suggestions=[
+                    {
+                        "kind": "add",
+                        "after": "L3",
+                        "sources": ["L3"],
+                        "text": "Built Python APIs at Initech",
+                        "why": "Python",
+                    },
+                    {
+                        "kind": "add",
+                        "after": "L3",
+                        "sources": ["A1"],
+                        "text": "Kafka: ran consumers at Initech",
+                        "why": "Kafka",
+                    },
+                ],
+            ),
+            verdicts(("S1", True, "")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, [KAFKA], token_budget=50_000)
+
+    assert [s.text for s in result.suggestions] == ["Built Python APIs at Initech"]
+    assert [r.text for r in result.removed] == ["Kafka: ran consumers at Initech"]
+
+
 async def test_a_sentence_that_leans_on_the_one_before_is_checked_with_it() -> None:
     provider = ScriptedProvider(
         [
