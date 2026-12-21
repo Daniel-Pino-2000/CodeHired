@@ -36,6 +36,9 @@ export interface FetchContext {
   logger: Logger
   // Where board sources count their skipped and retried boards (absent when called by a test)
   boards?: BoardTally
+  // A partial result: part of the source could not be read but the rest was (one search of
+  // several failed). Shown in the run's summary without failing the run (absent in tests).
+  warnings?: string[]
 }
 
 // One external job source: an ATS board, a jobs API, a remote board... Adapters only fetch and

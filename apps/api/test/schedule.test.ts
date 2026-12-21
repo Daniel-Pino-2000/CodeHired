@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { runMigrations } from '../src/db/migrations.js'
-import { formatMarkdownReport, formatSourceLines, FREE_STORAGE_BYTES, type DatabaseStats } from '../src/ingest/report.js'
+import { formatMarkdownReport, formatSourceLines, formatSummaryLine, FREE_STORAGE_BYTES, type DatabaseStats } from '../src/ingest/report.js'
 import type { RunSummary } from '../src/ingest/runner.js'
 import { splitDueSources } from '../src/ingest/schedule.js'
 import { getSource } from '../src/ingest/sources/index.js'
@@ -28,6 +28,7 @@ const summary = (overrides: Partial<RunSummary>): RunSummary => ({
   runId: 1,
   boardsSkipped: 0,
   boardsRetried: 0,
+  warnings: [],
   fetched: 120,
   inserted: 10,
   updated: 3,
@@ -125,6 +126,14 @@ describe('formatMarkdownReport', () => {
     assert.match(markdown, /\| Source \| Listed \| New in 24h \| Duplicates \|\n\| --- \| ---: \| ---: \| ---: \|\n\| `greenhouse` \| 700 \| 10 \| 0 \|\n\| `adzuna` \| 100 \| 25 \| 60 \|/)
     assert.doesNotMatch(markdown, /WARNING/)
     assert.match(markdown, /Done in 4\.2s\./)
+  })
+
+  test('#278: a partial run is a warning, not a failure, in the table and the log line', () => {
+    const partial = summary({ source: 'jsearch', warnings: ['1 of 6 searches failed: "data analyst": GET x | y failed after 1 attempt: timed out after 15000ms'] })
+    const markdown = formatMarkdownReport({ summaries: [partial], notDue: [], database: null, dryRun: false, durationMs: 10 })
+    assert.match(markdown, /\| `jsearch` \| ⚠️ partial: 1 of 6 searches failed: "data analyst": GET x \\\| y failed after 1 attempt: timed out after 15000ms \| 120 \|/)
+    assert.match(formatSummaryLine(partial), /^jsearch: fetched 120, .* WARNING \(partial\): 1 of 6 searches failed: .*timed out after 15000ms$/)
+    assert.doesNotMatch(formatSummaryLine(partial), /FAILED/)
   })
 
   test('says when nothing was due, marks dry runs and warns near the storage limit', () => {
