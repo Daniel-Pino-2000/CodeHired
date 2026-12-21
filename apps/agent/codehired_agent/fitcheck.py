@@ -353,7 +353,8 @@ def _short_errors(exc: ValidationError) -> str:
 
 def _correction(response: ChatResponse, error: ValueError) -> list[Message]:
     return [
-        Message(role="assistant", content=response.text[:4000]),
+        # No empty assistant turn: a refused answer (#279) can come back with no text
+        *([Message(role="assistant", content=response.text[:4000])] if response.text else []),
         Message(
             role="user",
             content=f"That answer is not valid ({error}). Answer again with the JSON object only, "

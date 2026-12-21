@@ -2,13 +2,17 @@
 
 import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 import respx
+from pydantic import BaseModel
 
 from codehired_agent.config import Settings
+from codehired_agent.fitcheck import FitCheckError, extract_requirements
+from codehired_agent.models import JobDetail
 from codehired_agent.providers import OpenAICompatProvider, provider_from_settings
 from codehired_agent.providers.base import (
     JsonSchema,
@@ -18,7 +22,10 @@ from codehired_agent.providers.base import (
     ProviderUnavailable,
     ToolCall,
     ToolSpec,
+    Usage,
 )
+from codehired_agent.tailor import ask_json
+from tests.conftest import job_detail_json
 
 BASE_URL = "http://llm.test/v1/"
 SEARCH = ToolSpec(
@@ -445,3 +452,146 @@ async def test_a_stream_cut_off_midway_is_unavailable_after_its_pieces(
         async for item in OpenAICompatProvider(BASE_URL, "m").stream([], [SEARCH]):
             pieces.append(item)
     assert pieces == ["One remote"]
+
+
+# Groq's 400 for a structured answer that didn't parse against `response_format` (#279), in the
+# shape its API documents: the model's answer comes back in `failed_generation`
+JSON_VALIDATE_FAILED: dict[str, Any] = json.loads(
+    (Path(__file__).parent / "fixtures" / "groq_json_validate_failed.json").read_text("utf-8")
+)
+COUNT_SCHEMA = JsonSchema(
+    "answer",
+    {"type": "object", "properties": {"count": {"type": "integer"}}, "required": ["count"]},
+)
+
+
+JOB = JobDetail.model_validate(job_detail_json(description="Python and SQL, 3 years."))
+
+
+class Count(BaseModel):
+    count: int
+
+
+def json_validate_failed(failed_generation: Any) -> dict[str, Any]:
+    error = {**JSON_VALIDATE_FAILED["error"], "failed_generation": failed_generation}
+    return {"error": error}
+
+
+async def test_an_answer_the_server_refused_goes_back_to_the_caller_to_check(
+    llm: respx.MockRouter, caplog: pytest.LogCaptureFixture
+) -> None:
+    llm.post("chat/completions").respond(400, json=JSON_VALIDATE_FAILED)
+
+    response = await OpenAICompatProvider(BASE_URL, "m").complete(
+        [Message(role="user", content="How many?")], [], response_schema=COUNT_SCHEMA
+    )
+
+    assert response.text == JSON_VALIDATE_FAILED["error"]["failed_generation"]
+    assert response.tool_calls == ()
+    assert response.usage.total == 0
+    # The log says which error it was, and nothing the body could have echoed
+    assert "answered 400 (code json_validate_failed, type invalid_request_error)" in caplog.text
+    assert "seven years" not in caplog.text
+    assert "schema" not in caplog.text
+
+
+@pytest.mark.parametrize("generated", [None, 7, ""])
+async def test_a_refused_answer_without_text_comes_back_empty(
+    llm: respx.MockRouter, generated: Any
+) -> None:
+    llm.post("chat/completions").respond(400, json=json_validate_failed(generated))
+    response = await OpenAICompatProvider(BASE_URL, "m").complete(
+        [], [], response_schema=COUNT_SCHEMA
+    )
+    assert response.text == ""
+
+
+@pytest.mark.parametrize(
+    ("body", "logged"),
+    [
+        (
+            {"error": {"code": "model_not_found", "type": "invalid_request_error", "message": "x"}},
+            "(code model_not_found, type invalid_request_error)",
+        ),
+        # Only short identifiers are logged: text in their place could echo the request
+        (
+            {"error": {"code": "the resume says: Jane Doe", "type": ["a"], "message": "x"}},
+            "(code -, type -)",
+        ),
+        ({"error": "not an object"}, "(code -, type -)"),
+        ("not json", "(code -, type -)"),
+    ],
+)
+async def test_any_other_400_is_logged_by_its_code_and_type_only(
+    llm: respx.MockRouter, caplog: pytest.LogCaptureFixture, body: Any, logged: str
+) -> None:
+    if isinstance(body, str):
+        llm.post("chat/completions").respond(400, text=body)
+    else:
+        llm.post("chat/completions").respond(400, json=body)
+    with pytest.raises(ProviderError, match="answered 400"):
+        await OpenAICompatProvider(BASE_URL, "m").complete([], [], response_schema=COUNT_SCHEMA)
+    assert f"answered 400 {logged}" in caplog.text
+    assert "Jane Doe" not in caplog.text
+
+
+async def test_a_refused_answer_that_is_valid_needs_no_second_call(llm: respx.MockRouter) -> None:
+    route = llm.post("chat/completions").respond(400, json=json_validate_failed('{"count": 7}'))
+
+    answer, usage = await ask_json(
+        OpenAICompatProvider(BASE_URL, "m"),
+        [Message(role="user", content="How many?")],
+        COUNT_SCHEMA,
+        Count,
+        Usage(),
+        token_budget=10_000,
+    )
+
+    assert answer.count == 7
+    assert usage.total == 0
+    assert route.call_count == 1
+
+
+@pytest.mark.parametrize("generated", ['{"count": "seven"', ""])
+async def test_a_refused_answer_that_is_not_valid_is_asked_for_once_more(
+    llm: respx.MockRouter, generated: str
+) -> None:
+    route = llm.post("chat/completions").mock(
+        side_effect=[
+            httpx.Response(400, json=json_validate_failed(generated)),
+            httpx.Response(200, json=completion({"role": "assistant", "content": '{"count": 7}'})),
+        ]
+    )
+
+    answer, _ = await ask_json(
+        OpenAICompatProvider(BASE_URL, "m"),
+        [Message(role="user", content="How many?")],
+        COUNT_SCHEMA,
+        Count,
+        Usage(),
+        token_budget=10_000,
+    )
+
+    assert answer.count == 7
+    retry = json.loads(route.calls.last.request.content)["messages"]
+    # The refused answer goes back with the correction; an empty one isn't sent as a turn
+    roles = [m["role"] for m in retry]
+    assert roles == (["user", "assistant", "user"] if generated else ["user", "user"])
+    assert "not valid" in retry[-1]["content"]
+
+
+async def test_the_fit_check_asks_once_more_after_a_refused_answer(llm: respx.MockRouter) -> None:
+    route = llm.post("chat/completions").mock(
+        side_effect=[
+            httpx.Response(400, json=json_validate_failed("")),
+            httpx.Response(400, json=json_validate_failed("")),
+        ]
+    )
+    with pytest.raises(FitCheckError, match="could not be read"):
+        await extract_requirements(OpenAICompatProvider(BASE_URL, "m"), JOB, token_budget=100_000)
+    assert route.call_count == 2
+    assert [m["role"] for m in json.loads(route.calls.last.request.content)["messages"]] == [
+        "system",
+        "user",
+        "user",
+    ]

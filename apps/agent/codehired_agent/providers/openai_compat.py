@@ -6,6 +6,8 @@ request and response shapes are the part worth seeing.
 """
 
 import json
+import logging
+import re
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any, cast
@@ -24,6 +26,8 @@ from codehired_agent.providers.base import (
     ToolSpec,
     Usage,
 )
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT = httpx.Timeout(90.0, connect=10.0)
 
@@ -165,14 +169,55 @@ def _refused(response: httpx.Response) -> ChatResponse | None:
             _retry_after(response),
             _rate_limits(response),
         )
-    if response.status_code == 400:
-        rejected = _rejected_tool_call(response)
-        if rejected:
-            return rejected
     if response.status_code >= 400:
-        # The status only: error bodies can echo the request, and the request is not a log
+        error = _error_object(response)
+        # The error's code and type only (#279): its message and `failed_generation` can echo
+        # the request, and the request is not a log
+        logger.warning(
+            "The model's API answered %s (code %s, type %s)",
+            response.status_code,
+            _error_field(error, "code"),
+            _error_field(error, "type"),
+        )
+        if response.status_code == 400:
+            rejected = _rejected_from_error(error) or _rejected_answer(error)
+            if rejected:
+                return rejected
         raise ProviderError(f"The model's API answered {response.status_code}.")
     return None
+
+
+def _error_object(response: httpx.Response) -> dict[str, Any] | None:
+    """The `error` object of an error response's body, if it has one."""
+    try:
+        error: Any = response.json().get("error")
+    except (ValueError, AttributeError):
+        return None
+    return cast(dict[str, Any], error) if isinstance(error, dict) else None
+
+
+_ERROR_WORD = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
+
+def _error_field(error: dict[str, Any] | None, name: str) -> str:
+    """An error's `code` or `type`, for the log: a short identifier such as
+    `json_validate_failed`, or "-". Anything else is left out, so no text from the body gets in."""
+    value = (error or {}).get(name)
+    return value if isinstance(value, str) and _ERROR_WORD.fullmatch(value) else "-"
+
+
+def _rejected_answer(error: dict[str, Any] | None) -> ChatResponse | None:
+    """The answer a server refused because it didn't parse against `response_format` (#279).
+
+    Groq checks a structured answer itself and answers 400 `json_validate_failed`, with the model's
+    answer in `failed_generation`; other servers pass such an answer through. Handing it back as
+    the answer keeps every server the same: the caller validates it as it validates any answer and,
+    when it isn't valid, asks once more (`tailor.ask_json`, `fitcheck.extract_requirements`). The
+    answer carries no usage, so the tokens of these calls are not counted."""
+    if error is None or error.get("code") != "json_validate_failed":
+        return None
+    generated = error.get("failed_generation")
+    return ChatResponse(text=generated if isinstance(generated, str) else "")
 
 
 def _chunk_json(data: str) -> dict[str, Any]:
@@ -204,6 +249,12 @@ class _StreamAssembler:
             # tool's schema, `tool_use_failed`)
             self.rejected = _rejected_from_error(error)
             if self.rejected is None:
+                fields = cast(dict[str, Any], error) if isinstance(error, dict) else None
+                logger.warning(
+                    "The model's API stopped with an error (code %s, type %s)",
+                    _error_field(fields, "code"),
+                    _error_field(fields, "type"),
+                )
                 raise ProviderError("The model's API stopped with an error.")
             return ""
         usage = chunk.get("usage") or cast(dict[str, Any], chunk.get("x_groq") or {}).get("usage")
@@ -329,23 +380,15 @@ def _parse_response(data: Any) -> ChatResponse:
     )
 
 
-def _rejected_tool_call(response: httpx.Response) -> ChatResponse | None:
+def _rejected_from_error(error: Any) -> ChatResponse | None:
     """The tool call a server refused because its arguments broke the tool's schema.
 
     Groq checks tool arguments itself and answers 400 `tool_use_failed`, with the model's call in
     `failed_generation`. Other servers pass such a call through, and the MCP server answers it with
     a validation error that the model can correct. Handing the call back keeps that path the same
     on every server: the bad arguments count against the model, not as an outage. The answer
-    carries no usage, so the tokens of these calls are not counted."""
-    try:
-        error: Any = response.json().get("error")
-    except (ValueError, AttributeError):
-        return None
-    return _rejected_from_error(error)
-
-
-def _rejected_from_error(error: Any) -> ChatResponse | None:
-    """`_rejected_tool_call` for the `error` object itself, which a stream sends as a chunk."""
+    carries no usage, so the tokens of these calls are not counted. The `error` object comes from
+    the 400's body or, in a stream, as a chunk."""
     try:
         if not isinstance(error, dict):
             return None
@@ -397,13 +440,7 @@ def _is_daily_limit(response: httpx.Response, limits: dict[str, str]) -> bool:
     requests per day, so none left means the day's requests are used up."""
     if limits.get("x-ratelimit-remaining-requests") == "0":
         return True
-    try:
-        error: Any = response.json().get("error")
-        message = (
-            str(cast(dict[str, Any], error).get("message", "")) if isinstance(error, dict) else ""
-        )
-    except (ValueError, AttributeError):
-        return False
+    message = str((_error_object(response) or {}).get("message", ""))
     return "per day" in message.lower()
 
 
