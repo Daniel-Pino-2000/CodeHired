@@ -76,6 +76,7 @@ from codehired_agent.tools.job import format_job
 from codehired_agent.tools.technologies import (
     tag_technologies,
     technology_label,
+    technology_spans,
     without_technologies,
 )
 
@@ -97,8 +98,12 @@ CLOSING = "Sincerely,"
 
 # A suggestion that says what to change instead of giving the new line ("Rephrased to mention
 # Spring Boot", "Added Kafka to skills list"): the model was asked for the line itself
+# "Moved the order service to AWS" and "Rewrote the billing jobs in Go" are lines; "Moved the
+# Spark line up" is a note (#281)
 _EDIT_NOTE = re.compile(
-    r"^(?:rephrased|reworded|reordered|renamed|rewrote the|merged the|moved the)\b"
+    r"^(?:rephrased|reworded|reordered|renamed)\b"
+    r"|^(?:rewrote|merged|moved) the (?:[\w.+#-]+ ){0,3}(?:lines?|bullets?|points?|sections?"
+    r"|skills?|headings?|summary)\b"
     r"|\bskills? (?:list|section)\b"
     r"|\bto (?:explicitly |better )?(?:emphasi[sz]e|mention|highlight)\b",
     re.I,
@@ -111,6 +116,20 @@ NOT_A_LINE_CHANGE = (
     "role or a heading), so it can't be placed in your resume."
 )
 EDIT_NOTE = "It describes a change instead of giving the new line."
+# A line that opens with a technology as a label ("Python: built services that..."), where the
+# line it replaces has no such label (#281): no one writes a resume line that way
+TECHNOLOGY_LABEL = (
+    'It starts with a label ("{label}:") instead of reading as a line of your resume, so it is '
+    "left out. Your own line stays."
+)
+# A new line whose facts all come from one line of the resume (#281): it says that line again,
+# often only to name another technology
+REPEATS_A_LINE = (
+    "It says again what one line of your resume already says, so it would only repeat that line."
+)
+# "Python: ", "AWS (EC2, S3, RDS): ", "Java, Spring, SQL: ": a short label before a colon
+_LABEL = re.compile(r"^([^:\n]{1,40}):\s")
+_BULLET = re.compile(r"^[\s\-•*·]+")
 # A skills list change without a reviewed resume: the file's lines have no list to change
 SKILLS_NEED_REVIEW = (
     "It changes your skills list, which CodeHired knows only once you review how it reads your "
@@ -566,6 +585,29 @@ def _place(
     return roles[0] if len(roles) == 1 else ""
 
 
+def is_skills_line(text: str) -> bool:
+    """A line that lists skills ("Skills: Python, AWS", "Technical skills: ...")."""
+    return bool(_SKILLS_LINE.match(_BULLET.sub("", text)))
+
+
+def leading_technology(text: str) -> str:
+    """The technology a line opens with, as written ("Python" in "Python: built services",
+    "Spark" in "Spark jobs built..."), or "" when it opens with anything else ("Built Python
+    services...")."""
+    text = _BULLET.sub("", text)
+    return next((text[start:end] for start, end in technology_spans(text) if start == 0), "")
+
+
+def leading_label(text: str) -> str:
+    """The label a line opens with when it names a technology ("Python" in "Python: built
+    services", "Java, Spring, SQL" in "Java, Spring, SQL: skills"), else ""."""
+    text = _BULLET.sub("", text)
+    label = _LABEL.match(text)
+    if label is None or len(label.group(1).split()) > 4 or not leading_technology(text):
+        return ""
+    return label.group(1).strip()
+
+
 def _skill_names(text: str) -> list[str]:
     seen: set[str] = set()
     found: list[str] = []
@@ -769,6 +811,7 @@ async def check_and_verify(
     letter_extra: Sequence[str] = (),
     job: Sequence[str] = (),
     verify_intro: Sequence[str] = (),
+    one_line_adds: bool = True,
     usage: Usage,
     token_budget: int,
 ) -> Checked:
@@ -777,7 +820,8 @@ async def check_and_verify(
     for target roles (strengthen.py) both run it. `letter_extra`: words a letter may name that are
     no claim (the company); `job`: the job's title and company, so a sentence that only says the
     candidate applies for it is kept without the verifier (#205); `verify_intro`: what the
-    verifier is told first."""
+    verifier is told first; `one_line_adds`: False removes a new line whose facts all come from
+    one line of the resume (strengthening, #281: it only repeats that line)."""
     every = [*view.sources, *answers]
     by_id = {s.id.casefold(): s for s in every}
     order = {source_id: n for n, source_id in enumerate(view.replaceable)}
@@ -880,6 +924,19 @@ async def check_and_verify(
                 )
             )
             continue
+        # "Python: built services..." (#281), unless the line it replaces opens with that label
+        label = leading_label(text)
+        replaced = "" if kind == "add" else leading_label(by_id[lines[0].casefold()].text)
+        if label and label.casefold() != replaced.casefold():
+            removed.append(
+                Removed(
+                    part="suggestion",
+                    text=text,
+                    reason=TECHNOLOGY_LABEL.format(label=label),
+                    by="code",
+                )
+            )
+            continue
         linked, problems = relink(text, cited, every)
         if not problems:
             problems = overstatements(text, linked)
@@ -887,6 +944,8 @@ async def check_and_verify(
             removed.append(
                 Removed(part="suggestion", text=text, reason=_reason(problems), by="code")
             )
+        elif kind == "add" and not one_line_adds and _repeats_a_line(direct, linked, cited, view):
+            removed.append(Removed(part="suggestion", text=text, reason=REPEATS_A_LINE, by="code"))
         elif kind == "add":
             changes.append(_Change("add", text, why, linked, after=after))
         else:
@@ -1004,6 +1063,18 @@ def _cited(
             if one is not None and one not in found:
                 found.append(one)
     return direct, found
+
+
+def _repeats_a_line(
+    direct: Sequence[Source], linked: Sequence[Source], cited: Sequence[Source], view: ResumeView
+) -> bool:
+    """A new line whose facts come from no answer and at most one line of the resume (a role,
+    entry or section header aside): all it can say is what that line says. Read from the sources
+    it names and those the checks had to add (an answer it forgot to name counts)."""
+    used = [*direct, *(s for s in linked if s not in cited)]
+    if any(s.kind == "answer" for s in used):
+        return False
+    return len({s.id for s in used if s.id not in view.headers}) <= 1
 
 
 def background_skills(skills: Sequence[str]) -> list[str]:

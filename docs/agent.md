@@ -465,14 +465,19 @@ issue asks for a structured workflow, not free chat. Its code is `codehired_agen
    most asked first, at most 8. An answer is saved under the technology's slug, the same topic
    tailoring for one job uses, so one answer serves both modes. The page shows the counts as soon
    as it opens.
-2. **Generate** (`POST /agent/strengthen`): one model call (prompt `strengthen.md`, v1) reads the
+2. **Generate** (`POST /agent/strengthen`): one model call (prompt `strengthen.md`, v4) reads the
    resume and the answers as tailoring's does, and instead of a posting, the jobs' titles and the
    counts, each marked "the resume names it", "answer A2 speaks to it" or "a gap: leave it out".
    **No posting's description reaches the model**: the tags are what the jobs ask for, and ten
    descriptions would be ten times the tokens and ten third-party texts. It answers with up to 10
    changes of the same three kinds (`replace`, `add`, `skills`).
 3. **Code checks and verifier**: the same ones, in the same function (`check_and_verify` in
-   `tailor.py`). The verifier is told no role, since there is none.
+   `tailor.py`). The verifier is told no role, since there is none. Two code checks are about how
+   a line reads, not what it claims (#281). A change that opens with a technology as a label
+   ("Python: built services that...") is removed unless the line it replaces opens with that
+   label; tailoring gets this check too. A new line that cites no answer and at most one line of
+   the resume (a role's header aside) is removed for strengthening only: all it can do is say that
+   line again, often just to name a second technology.
 
 The answer has tailoring's resume part (`suggestions`, `removed`, `sources`,
 `resume_reviewed_at`) plus `targets` (the jobs and the counts), so the page opens the result in
