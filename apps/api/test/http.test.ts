@@ -72,8 +72,17 @@ describe('createHttpClient', () => {
     const { fetch, calls } = fakeFetch(new TypeError('fetch failed'))
     const { sleep } = fakeSleep()
 
-    await assert.rejects(createHttpClient({ fetch, sleep, retries: 2 }).getJson(URL), /failed after 3 attempts/)
+    await assert.rejects(createHttpClient({ fetch, sleep, retries: 2 }).getJson(URL), /failed after 3 attempts: fetch failed$/)
     assert.equal(calls.length, 3)
+  })
+
+  test('names the socket error behind a failed fetch (#278)', async () => {
+    const reset = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })
+    const { fetch } = fakeFetch(new TypeError('fetch failed', { cause: reset }))
+    await assert.rejects(
+      createHttpClient({ fetch, retries: 0 }).getJson(URL),
+      /^Error: GET https:\/\/boards\.example\.com\/jobs failed after 1 attempt: fetch failed \(ECONNRESET\)$/
+    )
   })
 
   test('honors Retry-After on 429 responses', async () => {
@@ -130,7 +139,7 @@ describe('createHttpClient', () => {
     await assert.rejects(
       createHttpClient({ fetch: hanging, timeoutMs: 20, retries: 0 }).getText(URL),
       (error: Error) => {
-        assert.match(error.message, /failed after 1 attempts/)
+        assert.match(error.message, /failed after 1 attempt: timed out after 20ms$/)
         assert.equal((error.cause as Error).name, 'TimeoutError')
         return true
       }

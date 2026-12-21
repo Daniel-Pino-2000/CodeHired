@@ -39,6 +39,17 @@ export interface HttpClientOptions {
   now?: () => number
 }
 
+// Why a request got no response, for the log: "timed out after 15000ms", "fetch failed (ECONNRESET)"
+export function describeFailure (error: unknown, timeoutMs: number) {
+  if (!(error instanceof Error)) return String(error)
+  if (error.name === 'TimeoutError') return `timed out after ${timeoutMs}ms`
+  if (error.name === 'AbortError') return 'aborted'
+  // Node's fetch says only "fetch failed" and keeps the socket error, with its code, as the cause
+  const cause = error.cause as { code?: unknown, message?: unknown } | undefined
+  const detail = typeof cause?.code === 'string' ? cause.code : typeof cause?.message === 'string' ? cause.message : ''
+  return detail && !error.message.includes(detail) ? `${error.message} (${detail})` : error.message
+}
+
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 // Runs at most `concurrency` tasks at once; the rest wait in order
@@ -123,7 +134,8 @@ export function createHttpClient ({
       } catch (error) {
         // Network error, timeout or a body cut short
         if (attempt >= retries) {
-          throw new Error(`${method} ${url} failed after ${attempt + 1} attempts`, { cause: error })
+          const attempts = `${attempt + 1} attempt${attempt === 0 ? '' : 's'}`
+          throw new Error(`${method} ${url} failed after ${attempts}: ${describeFailure(error, timeoutMs)}`, { cause: error })
         }
         await sleep(backoff(attempt))
         continue
