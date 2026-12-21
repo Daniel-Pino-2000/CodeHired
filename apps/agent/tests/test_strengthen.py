@@ -285,6 +285,35 @@ async def test_a_technology_label_and_a_new_line_that_repeats_one_line_are_remov
     assert all(r.by == "code" for r in result.removed)
 
 
+async def test_a_new_line_from_an_answer_it_forgot_to_cite_is_no_repeat() -> None:
+    facts = [ResumeFact(topic="kubernetes", question="Kubernetes?", answer="Yes, EKS at Initech")]
+    provider = ScriptedProvider(
+        [
+            answer(
+                suggestions(
+                    {
+                        "kind": "add",
+                        "sources": ["b2"],
+                        "after": "b2",
+                        "text": "Ran services on Kubernetes (EKS)",
+                        "why": "3 of 3 jobs ask for Kubernetes.",
+                    }
+                )
+            ),
+            answer(verdicts(("S1", True, ""))),
+        ]
+    )
+
+    result = await strengthen(
+        provider, JOBS, RESUME, facts, reviewed=REVIEWED, token_budget=100_000
+    )
+
+    assert [(s.kind, s.text) for s in result.suggestions] == [
+        ("add", "Ran services on Kubernetes (EKS)")
+    ]
+    assert "A1" in result.suggestions[0].sources
+
+
 async def test_a_line_that_already_opens_with_that_label_may_keep_it() -> None:
     resume = "Ana Smith\nBackend Engineer, Initech, 2020 - 2024\n- Python: Django and Flask APIs"
     provider = ScriptedProvider(

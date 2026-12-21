@@ -933,9 +933,6 @@ async def check_and_verify(
                 )
             )
             continue
-        if kind == "add" and not one_line_adds and _repeats_a_line(direct, view):
-            removed.append(Removed(part="suggestion", text=text, reason=REPEATS_A_LINE, by="code"))
-            continue
         linked, problems = relink(text, cited, every)
         if not problems:
             problems = overstatements(text, linked)
@@ -943,6 +940,8 @@ async def check_and_verify(
             removed.append(
                 Removed(part="suggestion", text=text, reason=_reason(problems), by="code")
             )
+        elif kind == "add" and not one_line_adds and _repeats_a_line(direct, linked, cited, view):
+            removed.append(Removed(part="suggestion", text=text, reason=REPEATS_A_LINE, by="code"))
         elif kind == "add":
             changes.append(_Change("add", text, why, linked, after=after))
         else:
@@ -1062,12 +1061,16 @@ def _cited(
     return direct, found
 
 
-def _repeats_a_line(direct: Sequence[Source], view: ResumeView) -> bool:
-    """A new line that cites no answer and at most one line of the resume (a role, entry or
-    section header aside): all it can say is what that line says."""
-    if any(s.kind == "answer" for s in direct):
+def _repeats_a_line(
+    direct: Sequence[Source], linked: Sequence[Source], cited: Sequence[Source], view: ResumeView
+) -> bool:
+    """A new line whose facts come from no answer and at most one line of the resume (a role,
+    entry or section header aside): all it can say is what that line says. Read from the sources
+    it names and those the checks had to add (an answer it forgot to name counts)."""
+    used = [*direct, *(s for s in linked if s not in cited)]
+    if any(s.kind == "answer" for s in used):
         return False
-    return sum(s.id not in view.headers for s in direct) <= 1
+    return len({s.id for s in used if s.id not in view.headers}) <= 1
 
 
 def background_skills(skills: Sequence[str]) -> list[str]:
