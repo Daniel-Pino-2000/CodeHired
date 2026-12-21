@@ -47,6 +47,8 @@ export interface RunSummary extends RunCounts {
   // sources that are not made of boards)
   boardsSkipped: number
   boardsRetried: number
+  // What the source could not read in a run that still succeeded (see `FetchContext.warnings`)
+  warnings: string[]
   // `ingestion_runs.id`; null for a dry run
   runId: number | null
 }
@@ -104,6 +106,7 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
   let pending: Array<{ statement: InStatement, change: Change }> = []
   let error: string | null = null
   const boards: BoardTally = { skipped: 0, retried: 0, unreadPrefixes: [] }
+  const warnings: string[] = []
 
   // Counted only once written, so a failed run reports what actually reached the database
   async function flush () {
@@ -118,7 +121,7 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
     const storedHashes = await JobModel.getContentHashes(source.id)
     const seen = new Set<string>()
 
-    for await (const raw of source.fetchJobs({ logger, boards })) {
+    for await (const raw of source.fetchJobs({ logger, boards, warnings })) {
       counts.fetched++
       const job = normalizeJob(source, raw, counts.fetched, logger)
       if (!job) {
@@ -179,7 +182,7 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
     })
   }
 
-  return { source: source.id, status, error, runId, boardsSkipped: boards.skipped, boardsRetried: boards.retried, ...counts }
+  return { source: source.id, status, error, warnings, runId, boardsSkipped: boards.skipped, boardsRetried: boards.retried, ...counts }
 }
 
 // One source after the other: a source that fails does not stop the next ones. Then the

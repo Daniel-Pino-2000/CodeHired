@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { createCallBudget, type BudgetLimits, type CallBudget } from '../budget.js'
 import { SOURCE_PRIORITY } from '../dedupe.js'
 import { formatUsLocation, isTechRole, isUsCountry, parseUsLocation, type UsPlace } from '../filters.js'
-import { createHttpClient, type HttpClient } from '../http.js'
+import { createHttpClient, HttpError, isTransientError, type HttpClient } from '../http.js'
 import { htmlToText, inferEmploymentType, inferLevel, inferWorkplace, refineWorkplace, usdYearlySalary } from '../normalize.js'
 import type { NormalizedJobInput } from '../schema.js'
 import type { Source } from '../types.js'
@@ -67,6 +67,9 @@ export const JSEARCH_RESULTS_PER_PAGE = 10
 // One run a day uses the whole daily budget, one query per call
 export const JSEARCH_QUERIES_PER_RUN = 6
 export const JSEARCH_MIN_HOURS_BETWEEN_RUNS = 20
+// After this many failed searches in a row the API is taken for down: the run sends no more, and
+// fails if no search worked (#278)
+export const JSEARCH_MAX_FAILURES_IN_A_ROW = 2
 
 // Rotated day by day, so every role is searched at least every other day
 export const JSEARCH_QUERIES = [
@@ -198,7 +201,8 @@ export function normalizeJSearchJob (job: JSearchJob): NormalizedJobInput {
 }
 
 export interface JSearchOptions {
-  // Retries would spend credits the budget never counted, so the default client makes none
+  // Retries would spend credits the budget never counted, so the default client makes none. A
+  // search that fails is not sent again either: the next query costs the same counted credit (#278)
   http?: HttpClient
   env?: NodeJS.ProcessEnv
   // Defaults to the `api_usage` table with JSEARCH_BUDGET
@@ -229,7 +233,7 @@ export function createJSearchSource ({
     seesOnlyRecentJobs: true,
     requiredEnv: JSEARCH_ENV,
     minHoursBetweenRuns: JSEARCH_MIN_HOURS_BETWEEN_RUNS,
-    async * fetchJobs ({ logger }) {
+    async * fetchJobs ({ logger, warnings }) {
       const key = env.JSEARCH_API_KEY?.trim()
       if (!key) throw new Error(`set ${JSEARCH_ENV.join(' and ')}`)
       const calls = budget ?? createCallBudget('jsearch', JSEARCH_BUDGET, { now })
@@ -237,17 +241,40 @@ export function createJSearchSource ({
       const seen = new Set<string>()
       let total = 0
       let kept = 0
-      for (const query of jsearchQueriesFor(now(), queries, queriesPerRun)) {
+      // One search that fails (a timeout, a 503) leaves the others' jobs good: the run goes on and
+      // ends as a partial result. It fails only when no search worked, or when the API refuses the
+      // key or the request, which every other search would hit too.
+      const failures: string[] = []
+      let answered = 0
+      let failuresInARow = 0
+      const planned = jsearchQueriesFor(now(), queries, queriesPerRun)
+      for (const [index, query] of planned.entries()) {
         if (!await calls.take()) {
           logger.warn(`[jsearch] call budget reached, skipping "${query}" and the queries after it`)
           break
         }
-        // The key travels in a header, never in the URL that error messages show
-        const body = await http.getJson<JSearchResponse>(jsearchUrl(query), { 'x-api-key': key })
-        const jobs = body?.data?.jobs
-        if (body?.status !== 'OK' || !Array.isArray(jobs)) {
-          throw new Error(`unexpected response for "${query}": status ${String(body?.status)}`)
+        let jobs: unknown[]
+        try {
+          // The key travels in a header, never in the URL that error messages show
+          const body = await http.getJson<JSearchResponse>(jsearchUrl(query), { 'x-api-key': key })
+          if (body?.status !== 'OK' || !Array.isArray(body?.data?.jobs)) {
+            throw new Error(`unexpected response for "${query}": status ${String(body?.status)}`)
+          }
+          jobs = body.data.jobs
+        } catch (error) {
+          // 401, 403, 400: the next searches would be refused the same way
+          if (error instanceof HttpError && !isTransientError(error)) throw error
+          failures.push(`"${query}": ${(error as Error).message}`)
+          failuresInARow++
+          const left = planned.length - index - 1
+          // Rate limited, or down for a while: the queries left would only spend credits
+          const stop = left > 0 && ((error instanceof HttpError && error.status === 429) || failuresInARow >= JSEARCH_MAX_FAILURES_IN_A_ROW)
+          logger.warn(`[jsearch] search failed: ${failures.at(-1)}${stop ? `; skipping the ${left} queries after it` : ''}`)
+          if (stop) break
+          continue
         }
+        answered++
+        failuresInARow = 0
 
         for (const job of jobs as JSearchJob[]) {
           total++
@@ -261,6 +288,13 @@ export function createJSearchSource ({
         }
       }
       logger.info(`[jsearch] kept ${kept} of ${total} jobs, ${await calls.remaining()} calls left in the budget`)
+      if (failures.length > 0) {
+        const sent = answered + failures.length
+        const unsent = planned.length - sent
+        const searches = `${failures.length} of ${sent} searches failed${unsent > 0 ? ` (${unsent} not sent)` : ''}: ${failures.join('; ')}`
+        if (answered === 0) throw new Error(searches)
+        warnings?.push(searches)
+      }
     },
     normalize: normalizeJSearchJob
   }

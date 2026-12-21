@@ -28,7 +28,9 @@ const describeBoards = ({ boardsSkipped, boardsRetried }: RunSummary) =>
 export function formatSummaryLine (summary: RunSummary) {
   const counts = `fetched ${summary.fetched}, inserted ${summary.inserted}, updated ${summary.updated}, ` +
     `unchanged ${summary.unchanged}, skipped ${summary.failed}, closed ${summary.closed}`
-  const outcome = summary.status === 'failed' ? ` FAILED: ${summary.error}` : ''
+  const outcome = summary.status === 'failed'
+    ? ` FAILED: ${summary.error}`
+    : summary.warnings.length > 0 ? ` WARNING (partial): ${summary.warnings.join('; ')}` : ''
   return `${summary.source}: ${counts}${describeBoards(summary)}${outcome}`
 }
 
@@ -66,7 +68,9 @@ export function formatMarkdownReport ({ summaries, notDue, database, dryRun, dur
       '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |'
     )
     for (const s of summaries) {
-      const status = s.status === 'failed' ? `❌ failed: ${cell(s.error ?? 'unknown error')}` : '✅ succeeded'
+      const status = s.status === 'failed'
+        ? `❌ failed: ${cell(s.error ?? 'unknown error')}`
+        : s.warnings.length > 0 ? `⚠️ partial: ${cell(s.warnings.join('; '))}` : '✅ succeeded'
       lines.push(`| \`${s.source}\` | ${status} | ${s.fetched} | ${s.inserted} | ${s.updated} | ${s.unchanged} | ${s.failed} | ${s.closed} |`)
     }
     for (const s of summaries) {
