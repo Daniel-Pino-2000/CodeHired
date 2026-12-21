@@ -1081,7 +1081,12 @@ async def ask_json[T: BaseModel](
                 raise error(failure) from exc
             messages = [
                 *messages,
-                Message(role="assistant", content=response.text[:4000]),
+                # No empty assistant turn: a refused answer (#279) can come back with no text
+                *(
+                    [Message(role="assistant", content=response.text[:4000])]
+                    if response.text
+                    else []
+                ),
                 Message(
                     role="user",
                     content=f"That answer is not valid ({exc}). Answer again with the JSON object "
