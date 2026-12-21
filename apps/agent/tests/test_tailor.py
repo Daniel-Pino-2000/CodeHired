@@ -639,6 +639,23 @@ async def test_tailoring_keeps_a_new_line_from_one_line_but_not_a_technology_lab
     assert [r.text for r in result.removed] == ["Kafka: ran consumers at Initech"]
 
 
+@pytest.mark.parametrize(
+    ("text", "note"),
+    [
+        ("Moved the order service to AWS (EC2, S3, RDS)", False),
+        ("Rewrote the billing jobs in Go", False),
+        ("Moved the Spark line to the top", True),
+        ("Merged the two AWS bullets", True),
+        ("Rephrased to mention Spring Boot", True),
+    ],
+)
+def test_a_line_that_starts_moved_the_is_a_line_not_an_edit_note(text: str, note: bool) -> None:
+    # #281: v4's "Moved <what> to X..." lines were removed as notes about the change
+    from codehired_agent.tailor import _EDIT_NOTE  # pyright: ignore[reportPrivateUsage]
+
+    assert bool(_EDIT_NOTE.search(text)) is note
+
+
 async def test_a_sentence_that_leans_on_the_one_before_is_checked_with_it() -> None:
     provider = ScriptedProvider(
         [

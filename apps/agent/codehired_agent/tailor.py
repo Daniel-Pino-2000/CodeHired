@@ -98,8 +98,12 @@ CLOSING = "Sincerely,"
 
 # A suggestion that says what to change instead of giving the new line ("Rephrased to mention
 # Spring Boot", "Added Kafka to skills list"): the model was asked for the line itself
+# "Moved the order service to AWS" and "Rewrote the billing jobs in Go" are lines; "Moved the
+# Spark line up" is a note (#281)
 _EDIT_NOTE = re.compile(
-    r"^(?:rephrased|reworded|reordered|renamed|rewrote the|merged the|moved the)\b"
+    r"^(?:rephrased|reworded|reordered|renamed)\b"
+    r"|^(?:rewrote|merged|moved) the (?:[\w.+#-]+ ){0,3}(?:lines?|bullets?|points?|sections?"
+    r"|skills?|headings?|summary)\b"
     r"|\bskills? (?:list|section)\b"
     r"|\bto (?:explicitly |better )?(?:emphasi[sz]e|mention|highlight)\b",
     re.I,
