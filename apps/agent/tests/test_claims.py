@@ -295,3 +295,50 @@ def test_a_sentence_that_adds_anything_is_left_to_the_checks() -> None:
         "I am applying for the Senior Backend Engineer role at Northwind's payments team.",
     ]:
         assert not names_only_the_job(sentence, JOB_NAMES, ["Chicago"]), sentence
+
+
+# U+2010 hyphen, U+2011 non-breaking hyphen, U+2212 minus: gpt-oss-120b writes them (#280)
+_HYPHENS = ("\u2010", "\u2011", "\u2212")
+
+
+def test_a_unicode_hyphen_is_a_hyphen_in_the_text_and_in_the_sources() -> None:
+    src = [
+        "Skills: Swift, SwiftUI, Objective-C, Xcode, Firebase",
+        "Full-Stack Web Development Bootcamp, CodeForge Academy, 2025",
+    ]
+    for h in _HYPHENS:
+        assert kinds(f"My work relies on Swift and Objective{h}C.", src) == []
+        assert (
+            kinds(
+                f"I completed the Full{h}Stack Web Development Bootcamp at CodeForge Academy.", src
+            )
+            == []
+        )
+        assert kinds(f"Skills: Swift, SwiftUI, Objective{h}C, Xcode, Firebase", src) == []
+        # And the other way round: the resume has the Unicode hyphen, the line a plain one
+        assert kinds("My work relies on Objective-C.", [f"Skills: Objective{h}C"]) == []
+    # A name no source has is still one
+    assert kinds("I used Objective\u2011C at Initech.", src) == [("name", "Initech")]
+
+
+def test_relink_finds_a_line_written_with_a_unicode_hyphen() -> None:
+    every = [
+        Source("L1", "resume", "iOS Developer, Acme"),
+        Source("L2", "resume", "Full\u2011Stack Web Development Bootcamp, CodeForge Academy"),
+    ]
+    linked, missing = relink("Finished the Full-Stack Bootcamp at CodeForge.", every[:1], every)
+    assert missing == []
+    assert [s.id for s in linked] == ["L1", "L2"]
+
+
+def test_a_compound_with_a_unicode_hyphen_claims_nothing() -> None:
+    sources = [Source("L1", "resume", "Built an event-driven billing service in Go")]
+    # "event‑driven" drives nothing, as "event-driven" doesn't
+    assert overstatements("Built an event\u2011driven billing service in Go.", sources) == []
+
+
+def test_a_job_title_with_a_unicode_hyphen_is_still_the_job() -> None:
+    job = ["Full-Stack Engineer", "Parcelpoint"]
+    assert names_only_the_job(
+        "I am applying for the Full\u2011Stack Engineer role at Parcelpoint.", job
+    )

@@ -631,6 +631,10 @@ _QUOTE_CHARS = str.maketrans(
         "”": '"',
         "–": "-",
         "—": "-",
+        # Hyphens a model writes inside a word: "full‑stack" (#280)
+        "\u2010": "-",
+        "\u2011": "-",
+        "\u2212": "-",
         "•": "-",
         "\u00a0": " ",
     }

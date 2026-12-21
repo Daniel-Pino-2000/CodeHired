@@ -237,6 +237,13 @@ def test_quotes_match_despite_typography_and_case() -> None:
     assert quote_in(clean_quote("- you'll need 5+ years - in go..."), description)
     assert quote_in("Remote (US).", description) is False  # too short to prove anything
     assert not quote_in("You'll need 10+ years", description)
+    # A Unicode hyphen in the quote or the description is a hyphen (#280)
+    stack = normalize_for_quotes("Experience with full-stack web development in Go")
+    assert quote_in("experience with full\u2011stack web development", stack)
+    assert quote_in(
+        "full-stack web development",
+        normalize_for_quotes("Experience with full\u2010stack web development"),
+    )
 
 
 def test_experience_compares_years_with_the_wanted_levels() -> None:

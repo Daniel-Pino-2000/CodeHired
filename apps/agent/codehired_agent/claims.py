@@ -52,6 +52,17 @@ _NO_ANSWERS = frozenset(
 
 MAX_LINE_CHARS = 500
 
+# The hyphen (U+2010), the non-breaking hyphen (U+2011) and the minus sign (U+2212) are read as
+# "-": gpt-oss-120b writes "Objective‑C" and "Full‑Stack" with one, and a check that split on it
+# read a word the resume has as two unknown names (#280)
+_HYPHENS = str.maketrans(dict.fromkeys("\u2010\u2011\u2212", "-"))
+
+
+def plain_hyphens(text: str) -> str:
+    """The text with every Unicode hyphen written as `-`. The checks compare text this way: the
+    line and its sources both."""
+    return text.translate(_HYPHENS)
+
 
 @dataclass(frozen=True)
 class Source:
@@ -318,7 +329,9 @@ class Problem:
 def problems(text: str, sources: Sequence[str], extra: Sequence[str] = ()) -> list[Problem]:
     """The facts in `text` that no text in `sources` states. `extra` is text whose names and
     numbers may be repeated but that is not a source of skills: the job's company and title."""
-    joined = "\n".join(sources)
+    text = plain_hyphens(text)
+    extra = [plain_hyphens(e) for e in extra]
+    joined = plain_hyphens("\n".join(sources))
     allowed = "\n".join([joined, *extra])
     # Naming the job ("the Mobile Engineer (iOS and Android) role") claims none of its skills
     for quoted in sorted((e for e in extra if len(e) > 3), key=len, reverse=True):
@@ -436,6 +449,9 @@ def overstatements(
     credit than any source gives. `extra` is the job's company, title and location (a letter may
     name "the Engineering Manager role"). `first_person`: the line speaks for the candidate (a
     resume line always does; a letter sentence when it says "I" or "my")."""
+    text = plain_hyphens(text)
+    sources = [Source(s.id, s.kind, plain_hyphens(s.text)) for s in sources]
+    extra = [plain_hyphens(e) for e in extra]
     for quoted in sorted((e for e in extra if len(e) > 3), key=len, reverse=True):
         text = re.sub(re.escape(quoted), " ", text, flags=re.I)
     texts = [s.text for s in sources]
@@ -516,7 +532,9 @@ def names_only_the_job(sentence: str, job: Sequence[str], extra: Sequence[str] =
     Backend Engineer role at Parcelpoint."). `extra`: more of the job's names, such as its
     location. Such a sentence claims nothing a source could support, so no check needs to read
     it. One that adds a word of its own ("..., where my 10 years of Kafka...") does not count."""
-    text = " ".join(sentence.split())
+    text = plain_hyphens(" ".join(sentence.split()))
+    job = [plain_hyphens(n) for n in job]
+    extra = [plain_hyphens(e) for e in extra]
     if not _APPLYING.search(text):
         return False
     named = False
@@ -540,6 +558,7 @@ def names_only_the_job(sentence: str, job: Sequence[str], extra: Sequence[str] =
 
 def problems_of_kind(problem: Problem, text: str) -> bool:
     """True when `text` does not state `problem`'s fact."""
+    text = plain_hyphens(text)
     if problem.kind == "number":
         return problem.value not in numbers(text)
     if problem.kind == "date":
