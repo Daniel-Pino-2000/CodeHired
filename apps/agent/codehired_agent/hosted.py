@@ -9,8 +9,9 @@ What differs from `uvicorn codehired_agent.app:app`:
   every function of the project sees the same variables, and the API reads `AGENT_API_KEY` as a
   Gemini key for its job summaries (apps/api/src/config.ts), so one name would send each key to
   the other's endpoint. Without `GROQ_API_KEY`, the endpoints say the agent isn't set up.
-- Only signed-in users may chat, within `AGENT_DAILY_TOKEN_BUDGET` (160,000: 80% of the free
-  plan's ~200,000 tokens a day) and `AGENT_CHATS_PER_USER_PER_DAY` (5) (usage.py).
+- Only signed-in users may chat, within `AGENT_DAILY_TOKEN_BUDGET` (160,000: about 30 to 60
+  model calls, inside the free plan's 100 requests a day; docs/deploy.md) and
+  `AGENT_CHATS_PER_USER_PER_DAY` (5) (usage.py).
 - State lives in CodeHired's Turso database (`DATABASE_URL`, `DATABASE_AUTH_TOKEN`, db.py).
 - The CodeHired API is this deployment's own `/api`, unless `CODEHIRED_API_URL` says otherwise.
 - Trajectories go to the function's log (one line per request), not to a file: the file system

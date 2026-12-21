@@ -2,8 +2,13 @@ import { Link } from 'react-router'
 import { PageMeta } from '../components/PageMeta.tsx'
 import styles from './Privacy.module.css'
 
-export const PRIVACY_UPDATED = '2026-12-11'
+export const PRIVACY_UPDATED = '2026-12-20'
 export const PRIVACY_CONTACT = 'codehired.alerts@gmail.com'
+
+// The date as the page shows it, "December 20, 2026", so the two can't disagree
+const updatedLabel = new Date(`${PRIVACY_UPDATED}T00:00:00Z`).toLocaleDateString('en-US', {
+  year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'
+})
 
 // The privacy policy (#165). Every line describes what the code does today: when a feature changes
 // what it stores or sends, change this page and the date with it.
@@ -18,7 +23,7 @@ export default function PrivacyPage () {
       <header className={styles.header}>
         <h1>Privacy</h1>
         <p className={styles.updated}>
-          Last updated <time dateTime={PRIVACY_UPDATED}>December 11, 2026</time>
+          Last updated <time dateTime={PRIVACY_UPDATED}>{updatedLabel}</time>
         </p>
         <p className={styles.lead}>
           CodeHired is a personal, non-commercial portfolio project by Daniel Pino. This page says what it
@@ -44,6 +49,11 @@ export default function PrivacyPage () {
             Your IP address is used to limit how many requests one visitor can make. Those counts are kept in
             server memory for at most 15 minutes, not in the database. Vercel, which hosts the site, keeps its usual
             request logs.
+          </li>
+          <li>
+            A search by <strong>Meaning</strong> turns what you typed into a list of numbers, on CodeHired's own
+            server with the same small model as your resume's numbers (below), to find the jobs closest to it. The
+            numbers aren't stored, and the text isn't sent to any outside service.
           </li>
         </ul>
       </section>
@@ -78,6 +88,15 @@ export default function PrivacyPage () {
             Only you can download it, through your account. CodeHired also stores the text it reads from the file,
             to suggest skills for your profile and for the AI features below. Uploading a new file deletes the
             old one.
+          </li>
+          <li>
+            <strong>Your resume's numbers:</strong> to rank jobs by your resume on{' '}
+            <Link to='/recommendations'>Recommendations</Link>, CodeHired turns the resume's text into a list of 384
+            numbers that describe what it's about. A small open model (all-MiniLM-L6-v2) does this on CodeHired's own
+            server, so the text isn't sent to any outside service for it. The numbers are stored with your account.
+            They're made when you upload a file (or, for a resume uploaded before this feature, the first time it's
+            used), made again when you upload a new one, and deleted when you remove your resume or delete your
+            account.
           </li>
           <li>
             <strong>Answers you give</strong> when tailoring an application or strengthening your resume ("Have
@@ -187,7 +206,7 @@ export default function PrivacyPage () {
           <li>Remove job alerts and turn off the digest on <Link to='/account'>Account</Link>.</li>
           <li>
             Delete your account on <Link to='/account'>Account</Link>. It deletes your resume file and every row
-            stored for you at once: profile, resume text, answers, saved jobs, applications, alerts and digests.
+            stored for you at once: profile, resume text and its numbers, answers, saved jobs, applications, alerts and digests.
             Emails already sent stay in your inbox, and the logs of the services above expire on their own.
           </li>
         </ul>

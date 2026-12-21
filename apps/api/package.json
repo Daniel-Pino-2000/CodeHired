@@ -21,7 +21,7 @@
     "digest": "tsx --env-file-if-exists=.env src/digest/cli.ts",
     "verification-emails": "tsx --env-file-if-exists=.env src/verification/cli.ts",
     "disposable:update": "node scripts/update-disposable-domains.mjs",
-    "test": "node --import tsx --import ./test/setup.ts --test \"test/**/*.test.ts\""
+    "test": "node --import tsx --import ./test/setup.ts --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/file-failures-reporter.mjs --test-reporter-destination=stderr \"test/**/*.test.ts\""
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.96",

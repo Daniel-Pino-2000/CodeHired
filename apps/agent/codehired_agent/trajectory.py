@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from codehired_agent.fit_scores import UnverifiedScore
+
 StopReason = Literal["answer", "step_limit", "token_budget", "provider_error"]
 
 logger = logging.getLogger(__name__)
@@ -38,6 +40,9 @@ class ToolCallRecord(BaseModel):
     # Not run: the model asked for it on the last allowed step
     skipped: bool = False
     error: str | None = None
+    # score_fit only: the score it returned per job id, which the answer's scores are checked
+    # against (#259)
+    scores: dict[str, int | None] | None = None
 
 
 class StepRecord(BaseModel):
@@ -63,6 +68,8 @@ class Trajectory(BaseModel):
     output_tokens: int = 0
     latency_ms: int = 0
     pending_action_ids: list[str] = Field(default_factory=lambda: [])
+    # Scores the model's answer gave that no score_fit result backs, corrected in `answer` (#259)
+    unverified_scores: list[UnverifiedScore] = Field(default_factory=lambda: [])
 
     @property
     def tool_names(self) -> list[str]:

@@ -7,6 +7,7 @@ request and response shapes are the part worth seeing.
 
 import json
 import uuid
+from collections.abc import AsyncGenerator
 from typing import Any, cast
 
 import httpx
@@ -18,6 +19,7 @@ from codehired_agent.providers.base import (
     ProviderError,
     ProviderRateLimited,
     ProviderUnavailable,
+    StreamItem,
     ToolCall,
     ToolSpec,
     Usage,
@@ -59,6 +61,71 @@ class OpenAICompatProvider:
         *,
         response_schema: JsonSchema | None = None,
     ) -> ChatResponse:
+        body = self._body(messages, tools, response_schema)
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as http:
+                response = await http.post(self._url, json=body, headers=self._headers())
+        except httpx.TimeoutException as exc:
+            raise ProviderUnavailable("The model took too long to answer.") from exc
+        except httpx.HTTPError as exc:
+            raise ProviderUnavailable("The model could not be reached.") from exc
+
+        rejected = _refused(response)
+        if rejected:
+            return rejected
+        try:
+            return _parse_response(response.json())
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise ProviderError("The model's API sent an answer in an unknown format.") from exc
+
+    async def stream(
+        self, messages: list[Message], tools: list[ToolSpec]
+    ) -> AsyncGenerator[StreamItem]:
+        """The same request with `stream: true` (#235): the server sends the answer as
+        server-sent events, one `data:` chunk per few tokens. Text pieces are yielded as they
+        come; tool calls come in fragments (by `index`) and are put together; the usage comes in
+        the last chunk (`stream_options.include_usage`, or Groq's `x_groq.usage`). A refusal (429,
+        5xx, 400) comes before any chunk, as the same errors `complete` raises."""
+        body = self._body(messages, tools, None)
+        body["stream"] = True
+        body["stream_options"] = {"include_usage": True}
+        try:
+            async with (
+                httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as http,
+                http.stream("POST", self._url, json=body, headers=self._headers()) as response,
+            ):
+                if response.status_code >= 400:
+                    await response.aread()
+                    rejected = _refused(response)
+                    if rejected:
+                        yield rejected
+                    return
+                assembler = _StreamAssembler()
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    if not data:
+                        continue
+                    text = assembler.add(_chunk_json(data))
+                    if text:
+                        yield text
+                    if assembler.rejected is not None:
+                        break
+                yield assembler.response(messages)
+        except httpx.TimeoutException as exc:
+            raise ProviderUnavailable("The model took too long to answer.") from exc
+        except httpx.HTTPError as exc:
+            raise ProviderUnavailable("The model's answer was cut off.") from exc
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+
+    def _body(
+        self, messages: list[Message], tools: list[ToolSpec], response_schema: JsonSchema | None
+    ) -> dict[str, Any]:
         body: dict[str, Any] = {
             "model": self._model,
             "messages": [_message_json(m) for m in messages],
@@ -78,40 +145,121 @@ class OpenAICompatProvider:
                     "strict": False,
                 },
             }
-        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
-        try:
-            async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as http:
-                response = await http.post(self._url, json=body, headers=headers)
-        except httpx.TimeoutException as exc:
-            raise ProviderUnavailable("The model took too long to answer.") from exc
-        except httpx.HTTPError as exc:
-            raise ProviderUnavailable("The model could not be reached.") from exc
+        return body
 
-        if response.status_code == 429:
-            limits = _rate_limits(response)
-            raise ProviderRateLimited(
-                "The model's rate limit was reached. Try again in a minute.",
-                _retry_after(response),
-                limits,
-                daily=_is_daily_limit(response, limits),
+
+def _refused(response: httpx.Response) -> ChatResponse | None:
+    """Raises the error a failed response stands for; a 400 that is a refused tool call comes back
+    as that call. None for a success."""
+    if response.status_code == 429:
+        limits = _rate_limits(response)
+        raise ProviderRateLimited(
+            "The model's rate limit was reached. Try again in a minute.",
+            _retry_after(response),
+            limits,
+            daily=_is_daily_limit(response, limits),
+        )
+    if response.status_code in _TRANSIENT_STATUSES:
+        raise ProviderUnavailable(
+            f"The model's API answered {response.status_code}.",
+            _retry_after(response),
+            _rate_limits(response),
+        )
+    if response.status_code == 400:
+        rejected = _rejected_tool_call(response)
+        if rejected:
+            return rejected
+    if response.status_code >= 400:
+        # The status only: error bodies can echo the request, and the request is not a log
+        raise ProviderError(f"The model's API answered {response.status_code}.")
+    return None
+
+
+def _chunk_json(data: str) -> dict[str, Any]:
+    try:
+        parsed: Any = json.loads(data)
+    except ValueError as exc:
+        raise ProviderError("The model's API sent an answer in an unknown format.") from exc
+    if not isinstance(parsed, dict):
+        raise ProviderError("The model's API sent an answer in an unknown format.")
+    return cast(dict[str, Any], parsed)
+
+
+class _StreamAssembler:
+    """Puts a streamed answer back together: its text, its tool calls (sent in fragments, keyed
+    by `index`) and its usage."""
+
+    def __init__(self) -> None:
+        self.text: list[str] = []
+        self.calls: dict[int, dict[str, Any]] = {}
+        self.usage: dict[str, Any] | None = None
+        self.chunks = 0
+        self.rejected: ChatResponse | None = None
+
+    def add(self, chunk: dict[str, Any]) -> str:
+        """Takes one chunk; returns its text, if any."""
+        error = chunk.get("error")
+        if error is not None:
+            # An error sent inside the stream (Groq does so for a tool call that broke the
+            # tool's schema, `tool_use_failed`)
+            self.rejected = _rejected_from_error(error)
+            if self.rejected is None:
+                raise ProviderError("The model's API stopped with an error.")
+            return ""
+        usage = chunk.get("usage") or cast(dict[str, Any], chunk.get("x_groq") or {}).get("usage")
+        if isinstance(usage, dict):
+            self.usage = cast(dict[str, Any], usage)
+        choices = cast(list[dict[str, Any]], chunk.get("choices") or [])
+        if not choices:
+            return ""
+        self.chunks += 1
+        delta = cast(dict[str, Any], choices[0].get("delta") or {})
+        for raw in cast(list[dict[str, Any]], delta.get("tool_calls") or []):
+            index = int(raw.get("index") or 0)
+            call = self.calls.setdefault(
+                index, {"id": "", "name": "", "arguments": [], "extra": {}}
             )
-        if response.status_code in _TRANSIENT_STATUSES:
-            raise ProviderUnavailable(
-                f"The model's API answered {response.status_code}.",
-                _retry_after(response),
-                _rate_limits(response),
+            if raw.get("id"):
+                call["id"] = str(raw["id"])
+            function = cast(dict[str, Any], raw.get("function") or {})
+            if function.get("name"):
+                call["name"] += str(function["name"])
+            arguments = function.get("arguments")
+            if isinstance(arguments, dict):
+                call["arguments"].append(json.dumps(arguments))
+            elif arguments:
+                call["arguments"].append(str(arguments))
+            call["extra"].update({k: v for k, v in raw.items() if k not in _CALL_FIELDS})
+        text = str(delta.get("content") or "")
+        if text:
+            self.text.append(text)
+        return text
+
+    def response(self, messages: list[Message]) -> ChatResponse:
+        if self.rejected is not None:
+            return self.rejected
+        calls = tuple(
+            ToolCall(
+                id=call["id"] or f"call_{index}",
+                name=call["name"],
+                arguments=_parse_arguments("".join(call["arguments"]) or "{}"),
+                raw_arguments="".join(call["arguments"]) or "{}",
+                extra=call["extra"],
             )
-        if response.status_code == 400:
-            rejected = _rejected_tool_call(response)
-            if rejected:
-                return rejected
-        if response.status_code >= 400:
-            # The status only: error bodies can echo the request, and the request is not a log
-            raise ProviderError(f"The model's API answered {response.status_code}.")
-        try:
-            return _parse_response(response.json())
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
-            raise ProviderError("The model's API sent an answer in an unknown format.") from exc
+            for index, call in sorted(self.calls.items())
+        )
+        if any(not call.name for call in calls):
+            raise ProviderError("The model's API sent an answer in an unknown format.")
+        if self.usage is not None:
+            usage = Usage(
+                input_tokens=int(self.usage.get("prompt_tokens") or 0),
+                output_tokens=int(self.usage.get("completion_tokens") or 0),
+            )
+        else:
+            # A server that sends no usage: about 4 characters a token in, a chunk a token out,
+            # so the token budget still counts something
+            usage = Usage(sum(len(m.content) for m in messages) // 4, self.chunks)
+        return ChatResponse(text="".join(self.text), tool_calls=calls, usage=usage)
 
 
 def _tool_json(tool: ToolSpec) -> dict[str, Any]:
@@ -191,6 +339,14 @@ def _rejected_tool_call(response: httpx.Response) -> ChatResponse | None:
     carries no usage, so the tokens of these calls are not counted."""
     try:
         error: Any = response.json().get("error")
+    except (ValueError, AttributeError):
+        return None
+    return _rejected_from_error(error)
+
+
+def _rejected_from_error(error: Any) -> ChatResponse | None:
+    """`_rejected_tool_call` for the `error` object itself, which a stream sends as a chunk."""
+    try:
         if not isinstance(error, dict):
             return None
         fields = cast(dict[str, Any], error)

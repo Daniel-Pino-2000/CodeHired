@@ -7,9 +7,9 @@
 // See docs/data-sources.md.
 import { createCallBudget, type BudgetLimits, type CallBudget } from '../budget.js'
 import { SOURCE_PRIORITY } from '../dedupe.js'
-import { formatUsLocation, isTechRole, parseUsLocation, type UsPlace } from '../filters.js'
+import { formatUsLocation, isTechRole, parseUsLocation, US_STATES, type UsPlace } from '../filters.js'
 import { createHttpClient, type HttpClient } from '../http.js'
-import { htmlToText, inferEmploymentType, inferLevel, usdYearlySalary } from '../normalize.js'
+import { htmlToText, inferEmploymentType, inferLevel, statesRemoteRole, usdYearlySalary } from '../normalize.js'
 import type { NormalizedJobInput } from '../schema.js'
 import type { Source } from '../types.js'
 
@@ -73,12 +73,22 @@ export function redactAdzunaKey (text: string) {
 
 const plain = (html: string | null | undefined) => html ? htmlToText(html) : ''
 
+const STATE_NAMES = new Set(Object.values(US_STATES).map((name) => name.toLowerCase()))
+
+// US territories and outlying islands, which Adzuna files under "US", even under a state: "Wake
+// Island" sits in Hawaii, Guam's "Mongmong" in Guam (#266). CodeHired lists the 50 states and DC.
+const TERRITORY = /\b(guam|puerto rico|virgin islands|american samoa|northern mariana|wake island|midway|johnston atoll|palmyra)\b/i
+
+// Adzuna lists a remote job once per state, each copy with a city of its own, so the title or the
+// snippet saying the role is remote wins over the place (#266)
 function adzunaPlace (job: AdzunaJob, title: string): UsPlace | null {
   const area = job.location?.area ?? []
   if (area.length > 0 && area[0] !== 'US') return null
-  const remote = /\bremote\b/i.test(title)
+  if (area.some((name) => TERRITORY.test(name))) return null
+  const remote = /\bremote\b/i.test(title) || statesRemoteRole(plain(job.description))
   const [, state, , city] = area
   if (!state) return { city: null, state: null, country: 'US', remote }
+  if (!STATE_NAMES.has(state.toLowerCase())) return null
   const place = parseUsLocation(city ? `${city}, ${state}` : state, { assumeUs: true })
   return place ? { ...place, remote } : { city: null, state: null, country: 'US', remote }
 }
@@ -87,9 +97,12 @@ export function keepAdzunaJob (job: AdzunaJob) {
   return isTechRole({ title: plain(job.title) }) && adzunaPlace(job, plain(job.title)) !== null
 }
 
+// Staffing firms' snippets start with a label: "Type: Contract", "Job Type: Contract to Hire"
+const CONTRACT_LABEL = /\btype\s*:\s*(contract|contractor|temporary|temp)\b/i
+
 function adzunaEmploymentType (job: AdzunaJob, title: string) {
   if (job.contract_time === 'part_time') return 'part-time'
-  if (job.contract_type === 'contract') return 'contract'
+  if (job.contract_type === 'contract' || CONTRACT_LABEL.test(plain(job.description))) return 'contract'
   return inferEmploymentType(title)
 }
 
@@ -107,7 +120,8 @@ export function normalizeAdzunaJob (job: AdzunaJob): NormalizedJobInput {
     publisher: null,
     title,
     company: plain(job.company?.display_name),
-    location: formatUsLocation(place),
+    // The city of a remote copy is just where Adzuna filed it
+    location: place.remote ? 'Remote (US)' : formatUsLocation(place),
     city: place.city,
     state: place.state,
     country: place.country,
@@ -155,6 +169,7 @@ export function createAdzunaSource ({
     priority: SOURCE_PRIORITY.adzuna,
     snippetOnly: true,
     seesOnlyRecentJobs: true,
+    copiesRemoteJobsPerPlace: true,
     requiredEnv: ADZUNA_ENV,
     async * fetchJobs ({ logger }) {
       const appId = env.ADZUNA_APP_ID?.trim()

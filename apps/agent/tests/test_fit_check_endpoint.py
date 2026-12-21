@@ -233,6 +233,21 @@ async def test_a_rate_limited_model_is_429_with_retry_after(
     assert "Try again" in response.json()["detail"]
 
 
+async def test_a_spent_daily_limit_is_429_saying_when_to_try_again(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    """#261: Groq's 24 hours roll, so the answer gives a wait, never a reset at midnight."""
+    mock_job_and_profile(api)
+
+    def spent(_: object) -> Any:
+        raise ProviderRateLimited("429", retry_after=3 * 3600, daily=True)
+
+    response = await check(make_agent(ScriptedProvider([spent])))
+
+    assert response.status_code == 429
+    assert response.json()["detail"].endswith("try again in about 3 hours.")
+
+
 async def test_an_unverified_account_gets_403_before_any_model_call(
     make_agent: AgentFactory, api: respx.MockRouter
 ) -> None:

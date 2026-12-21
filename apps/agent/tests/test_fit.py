@@ -1,4 +1,4 @@
-"""score_fit: the scoring rules, the resume fallback and the MCP tool."""
+"""score_fit: the scoring rules, the resume fallback, several jobs at once and the MCP tool."""
 
 from pathlib import Path
 from typing import Any
@@ -17,11 +17,14 @@ from codehired_agent.tools.fit import (
     load_candidate,
     score,
     score_fit,
+    score_fits,
 )
 from codehired_agent.tools.technologies import tag_technologies
 from tests.conftest import API_URL, job_detail_json, job_json
 
 JOB_ID = "5f0c6a9e-1b2c-4d3e-8f90-123456789abc"
+OTHER_ID = "6a1d7b0f-2c3d-4e5f-9a01-23456789abcd"
+MISSING_ID = "7b2e8c1a-3d4e-4f60-8b12-3456789abcde"
 RESUME = Path(__file__).parent / "fixtures" / "resume.md"
 
 
@@ -254,21 +257,69 @@ async def test_unreadable_resume_is_a_readable_error(
         await score_fit(client, JOB_ID, str(tmp_path / "missing.md"))
 
 
+async def test_several_jobs_score_against_one_reading_of_the_profile(
+    api: respx.MockRouter,
+) -> None:
+    api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json(id=JOB_ID))
+    api.get(f"/jobs/{OTHER_ID}").respond(
+        json=job_detail_json(id=OTHER_ID, technologies=["react"], title="React Developer")
+    )
+    profile = api.get("/me/profile").respond(json={"skills": ["python", "react"]})
+
+    result = await score_fits(
+        ApiClient(API_URL, session_token="t"), [JOB_ID, OTHER_ID, f" {JOB_ID} "]
+    )
+
+    # In the order asked, each job once
+    assert [r.job_id for r in result.results] == [JOB_ID, OTHER_ID]
+    assert result.results[1].score == 100
+    assert result.not_scored == []
+    assert profile.call_count == 1
+
+
+async def test_a_job_the_api_lacks_is_not_scored_and_the_rest_are(
+    api: respx.MockRouter, client: ApiClient
+) -> None:
+    api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json(id=JOB_ID))
+    api.get(f"/jobs/{MISSING_ID}").respond(404, json={"error": "Not found"})
+
+    result = await score_fits(client, [MISSING_ID, JOB_ID], str(RESUME))
+
+    assert [r.job_id for r in result.results] == [JOB_ID]
+    assert [n.job_id for n in result.not_scored] == [MISSING_ID]
+    assert MISSING_ID in result.not_scored[0].error
+
+
+async def test_no_job_scored_is_an_error(api: respx.MockRouter, client: ApiClient) -> None:
+    api.get(f"/jobs/{MISSING_ID}").respond(404, json={"error": "Not found"})
+    with pytest.raises(ApiError, match=MISSING_ID):
+        await score_fits(client, [MISSING_ID], str(RESUME))
+
+
 async def test_score_fit_over_mcp(api: respx.MockRouter) -> None:
-    api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json())
+    api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json(id=JOB_ID))
+    api.get(f"/jobs/{OTHER_ID}").respond(json=job_detail_json(id=OTHER_ID))
     async with Client(build_server(ApiClient(API_URL), str(RESUME))) as mcp:
         tools = {t.name: t for t in (await mcp.list_tools()).tools}
-        result = await mcp.call_tool("score_fit", {"job_id": JOB_ID})
+        result = await mcp.call_tool("score_fit", {"job_ids": [JOB_ID, OTHER_ID]})
+        # One id as a plain string, as before tools v16
+        single = await mcp.call_tool("score_fit", {"job_ids": JOB_ID})
 
-    assert tools["score_fit"].input_schema["required"] == ["job_id"]
+    schema = tools["score_fit"].input_schema
+    assert schema["required"] == ["job_ids"]
+    assert schema["properties"]["job_ids"]["maxItems"] == 10
     assert result.is_error is False
     assert result.structured_content is not None
-    assert result.structured_content["missing_skills"] == ["aws", "redis", "kafka"]
+    results = result.structured_content["results"]
+    assert [r["job_id"] for r in results] == [JOB_ID, OTHER_ID]
+    assert results[0]["missing_skills"] == ["aws", "redis", "kafka"]
     assert isinstance(result.content[0], TextContent)
+    assert single.structured_content is not None
+    assert len(single.structured_content["results"]) == 1
 
 
 async def test_score_fit_without_a_resume_is_an_error_result(api: respx.MockRouter) -> None:
     api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json())
     async with Client(build_server(ApiClient(API_URL))) as mcp:
-        result = await mcp.call_tool("score_fit", {"job_id": JOB_ID})
+        result = await mcp.call_tool("score_fit", {"job_ids": [JOB_ID]})
     assert result.is_error is True

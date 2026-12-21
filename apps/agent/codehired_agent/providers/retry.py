@@ -13,7 +13,7 @@ the service turns into a clear message. The evaluation runner has its own, patie
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextvars import ContextVar
 
 from codehired_agent.providers.base import (
@@ -22,12 +22,18 @@ from codehired_agent.providers.base import (
     JsonSchema,
     Message,
     ProviderRateLimited,
+    StreamItem,
     ToolSpec,
 )
 
 # The waits of the call in progress, for the call record (monitoring.py): whoever wants the count
 # sets a fresh list, and each wait appends to it
 retry_waits: ContextVar[list[float] | None] = ContextVar("retry_waits", default=None)
+# Told of each wait, in seconds, before it starts: the streamed chat shows it (#235), since a wait
+# of half a minute with nothing on screen looks like a hang
+wait_listener: ContextVar[Callable[[float], None] | None] = ContextVar(
+    "wait_listener", default=None
+)
 
 DEFAULT_MAX_TOTAL_WAIT_SECONDS = 60.0
 # From the request's first model call; leaves the last call and the answer time before 120 s
@@ -77,6 +83,48 @@ class RetryOnRateLimit:
             _WaitBudget(),
         )
 
+    async def stream(
+        self, messages: list[Message], tools: list[ToolSpec]
+    ) -> AsyncGenerator[StreamItem]:
+        """`complete`'s waits for a streamed call (#235). A 429 comes before the first item, so
+        the call starts again from nothing; once items have been yielded no retry is made. A
+        provider that can't stream is asked with `complete`, and its answer yielded whole."""
+        stream = getattr(self._provider, "stream", None)
+        if stream is None:
+            yield await self.complete(messages, tools)
+            return
+        budget = self._budget or _WaitBudget()
+        if budget.started is None:
+            budget.started = self._clock()
+        while True:
+            started = False
+            try:
+                async for item in stream(messages, tools):
+                    started = True
+                    yield item
+                return
+            except ProviderRateLimited as exc:
+                if started:
+                    raise
+                await self._wait_or_raise(exc, budget)
+
+    async def _wait_or_raise(self, exc: ProviderRateLimited, budget: _WaitBudget) -> None:
+        wait = exc.retry_after
+        if exc.daily or wait is None:
+            raise exc
+        assert budget.started is not None
+        ends_at = self._clock() - budget.started + wait
+        if budget.waited + wait > self._max_total_wait or ends_at > self._deadline:
+            raise exc
+        listener = wait_listener.get()
+        if listener is not None:
+            listener(wait)
+        await self._sleep(wait)
+        budget.waited += wait
+        waits = retry_waits.get()
+        if waits is not None:
+            waits.append(wait)
+
     async def complete(
         self,
         messages: list[Message],
@@ -93,14 +141,4 @@ class RetryOnRateLimit:
                     messages, tools, response_schema=response_schema
                 )
             except ProviderRateLimited as exc:
-                wait = exc.retry_after
-                if exc.daily or wait is None:
-                    raise
-                ends_at = self._clock() - budget.started + wait
-                if budget.waited + wait > self._max_total_wait or ends_at > self._deadline:
-                    raise
-                await self._sleep(wait)
-                budget.waited += wait
-                waits = retry_waits.get()
-                if waits is not None:
-                    waits.append(wait)
+                await self._wait_or_raise(exc, budget)

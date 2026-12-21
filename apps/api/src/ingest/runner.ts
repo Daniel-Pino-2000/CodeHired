@@ -6,7 +6,7 @@ import { IngestionRunModel, type RunCounts } from '../models/ingestion-run.js'
 import { COMPANIES } from './companies.js'
 import { JobModel } from '../models/job.js'
 import { toIsoSeconds } from '../utils/dates.js'
-import { fingerprint, SOURCE_PRIORITY } from './dedupe.js'
+import { fingerprint, MIN_STATES_FOR_REMOTE, SOURCE_PRIORITY } from './dedupe.js'
 import { contentHash, refineWorkplace } from './normalize.js'
 import { normalizedJobSchema, type NormalizedJob } from './schema.js'
 import { SOURCES } from './sources/index.js'
@@ -197,10 +197,15 @@ export async function runIngestion (sources: readonly Source[], options: IngestO
 
   // Every known source, so jobs of sources that did not run this time are ranked too
   const priorities = new Map<string, number>()
+  const perPlace = new Set<string>()
   for (const source of [...SOURCES, ...sources]) {
     priorities.set(source.id, source.priority ?? SOURCE_PRIORITY.unknown)
+    if (source.copiesRemoteJobsPerPlace) perPlace.add(source.id)
   }
-  await JobModel.rebuildDuplicates(priorities, SOURCE_PRIORITY.unknown)
+  // Every open job, not only this run's: copies stored before #266 are folded too
+  const remote = await JobModel.markSpreadAsRemote([...perPlace], MIN_STATES_FOR_REMOTE)
+  if (remote > 0) logger.info(`Marked ${remote} copies remote: one opening listed in ${MIN_STATES_FOR_REMOTE} states or more`)
+  await JobModel.rebuildDuplicates(priorities, SOURCE_PRIORITY.unknown, [...perPlace])
 
   // Company pages: the boards CodeHired reads, then a company for every new job
   await CompanyModel.syncKnown(COMPANIES)

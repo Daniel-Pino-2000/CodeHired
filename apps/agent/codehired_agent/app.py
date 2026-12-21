@@ -3,6 +3,8 @@ the fit check.
 
 `POST /agent/chat` builds an MCP server bound to the caller's own session (cookie forwarded to the
 CodeHired API), connects to it in process as an MCP client and runs the agent loop over it.
+`POST /agent/chat/stream` does the same and streams the answer as server-sent events (#235,
+chat_stream.py); the web app falls back to `/agent/chat` where the stream isn't served.
 `POST /agent/fit-check` runs a short fixed workflow instead (fitcheck.py) and answers with JSON, as
 do `POST /agent/tailor/questions` and `POST /agent/tailor` (tailor.py, #135),
 `POST /agent/strengthen/questions` and `POST /agent/strengthen` (strengthen.py, #135), and
@@ -27,7 +29,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from mcp import Client
 from pydantic import BaseModel, Field
 
@@ -39,6 +41,7 @@ from codehired_agent.api_client import (
     JobNotFoundError,
     NotSignedInError,
 )
+from codehired_agent.chat_stream import STREAM_HEADERS, chat_events
 from codehired_agent.config import Settings, get_settings
 from codehired_agent.db import Database, DatabaseError, database_from_url
 from codehired_agent.feedback import (
@@ -54,7 +57,7 @@ from codehired_agent.fitcheck import (
     compare,
     extract_requirements,
 )
-from codehired_agent.loop import MODEL_DAILY_LIMIT_MESSAGE, Guards, run_agent
+from codehired_agent.loop import Guards, OnEvent, model_daily_limit_message, run_agent
 from codehired_agent.mcp_server import build_server
 from codehired_agent.models import Application, Job, JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.monitoring import CallRecorder, FeatureTagMiddleware, MonitoredProvider
@@ -447,15 +450,12 @@ def create_app(
             await feedback.rating(body)
         return Response(status_code=204)
 
-    @app.post("/agent/chat")
-    async def chat(  # pyright: ignore[reportUnusedFunction]
-        body: ChatRequest,
-        request: Request,
-        session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
-    ) -> ChatReply:
-        """Run the agent on one message. Signed out (where `AGENT_REQUIRE_SIGN_IN` allows it),
-        the job tools still work; the tools that need the user's profile or applications say so
-        to the model."""
+    async def start_chat(
+        body: ChatRequest, request: Request, session: str | None
+    ) -> tuple[ApiClient, Guards, int | None]:
+        """Everything a chat checks before its first model call, as plain HTTP errors: the pause,
+        the setup, the rate limit, who is signed in, the day's budget and the user's messages
+        left. Gives the API client, the guards and the messages left today."""
         await stop_if_paused(session)
         if model is None:
             raise HTTPException(503, NOT_SET_UP_MESSAGE)
@@ -489,11 +489,22 @@ def create_app(
         budget = settings.agent_token_budget
         if tokens_left is not None:
             budget = min(budget, tokens_left)
-        guards = Guards(max_steps=settings.agent_max_steps, token_budget=budget)
+        return client, Guards(max_steps=settings.agent_max_steps, token_budget=budget), chats_left
+
+    async def run_chat(
+        body: ChatRequest,
+        client: ApiClient,
+        guards: Guards,
+        chats_left: int | None,
+        on_event: OnEvent | None = None,
+    ) -> ChatReply:
+        assert model is not None
         server = build_server(client, settings.agent_resume_path, pending=store)
         history = [Message(role=t.role, content=t.content) for t in body.history]
         async with Client(server) as tools:
-            result = await run_agent(model.for_request(), tools, body.message, history, guards)
+            result = await run_agent(
+                model.for_request(), tools, body.message, history, guards, on_event
+            )
         log.write(result.trajectory)
         await count_tokens("chat", result.trajectory.input_tokens + result.trajectory.output_tokens)
         return ChatReply(
@@ -504,6 +515,42 @@ def create_app(
             trajectory_id=result.trajectory.id,
             steps=len(result.trajectory.steps),
             chats_left_today=chats_left,
+        )
+
+    @app.post("/agent/chat")
+    async def chat(  # pyright: ignore[reportUnusedFunction]
+        body: ChatRequest,
+        request: Request,
+        session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> ChatReply:
+        """Run the agent on one message. Signed out (where `AGENT_REQUIRE_SIGN_IN` allows it),
+        the job tools still work; the tools that need the user's profile or applications say so
+        to the model. The web app's fallback when `/agent/chat/stream` can't be used."""
+        client, guards, chats_left = await start_chat(body, request, session)
+        return await run_chat(body, client, guards, chats_left)
+
+    @app.post("/agent/chat/stream")
+    async def chat_stream(  # pyright: ignore[reportUnusedFunction]
+        body: ChatRequest,
+        request: Request,
+        session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> StreamingResponse:
+        """`/agent/chat`, streamed as server-sent events (#235; the format is in chat_stream.py).
+        Every check runs first and refuses with the same HTTP errors as `/agent/chat`, so a paused
+        or used-up chat never opens a stream. A client that goes away stops the run: its model
+        call is cancelled and recorded as stopped."""
+        client, guards, chats_left = await start_chat(body, request, session)
+
+        async def run(on_event: OnEvent) -> ChatReply:
+            return await run_chat(body, client, guards, chats_left, on_event)
+
+        async def stopped(tokens: int) -> None:
+            await count_tokens("chat (stopped)", tokens)
+
+        return StreamingResponse(
+            chat_events(run, chats_left, stopped, request.is_disconnected),
+            media_type="text/event-stream",
+            headers=STREAM_HEADERS,
         )
 
     @app.post("/agent/actions/{action_id}/confirm")
@@ -866,7 +913,7 @@ def create_app(
 
 def model_busy(exc: ProviderRateLimited) -> HTTPException:
     if exc.daily:
-        return HTTPException(429, MODEL_DAILY_LIMIT_MESSAGE)
+        return HTTPException(429, model_daily_limit_message(exc.retry_after))
     headers = {"Retry-After": str(math.ceil(exc.retry_after))} if exc.retry_after else None
     return HTTPException(
         429, "The AI model is busy right now. Try again in a minute.", headers=headers

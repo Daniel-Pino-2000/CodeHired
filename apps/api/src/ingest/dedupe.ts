@@ -70,13 +70,23 @@ export function fingerprintTitle (title: string) {
   return collapse(text)
 }
 
+// A remote job is done from anywhere, so its city says nothing: aggregators like Adzuna even list
+// one remote opening once per state (#266)
+export const REMOTE_PLACE = 'remote'
+
 function fingerprintPlace ({ city, state, remote, location }: Pick<NormalizedJob, 'city' | 'state' | 'remote' | 'location'>) {
-  if (!city && !state) return remote ? 'remote' : simplify(location)
+  if (remote) return REMOTE_PLACE
+  if (!city && !state) return simplify(location)
   const simpleCity = city ? simplify(city) : ''
   return [CITY_ALIASES[simpleCity] ?? simpleCity, state ? simplify(state) : ''].join(' ').trim()
 }
 
-// "acme|senior backend engineer|austin tx"
+// A source that lists one remote opening once per place (`Source.copiesRemoteJobsPerPlace`) and
+// whose copies of one job span this many states: the job is remote, whatever each copy says (#266)
+export const MIN_STATES_FOR_REMOTE = 8
+
+// "acme|senior backend engineer|austin tx". None of the three parts holds a "|", so the part before
+// the second one is the opening wherever it is done (`JobModel.markSpreadAsRemote` reads it in SQL).
 export function fingerprint (job: Pick<NormalizedJob, 'company' | 'title' | 'city' | 'state' | 'remote' | 'location'>) {
   return [fingerprintCompany(job.company), fingerprintTitle(job.title), fingerprintPlace(job)].join('|')
 }

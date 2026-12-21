@@ -1,6 +1,7 @@
 """The OpenAI-compatible provider against a mocked chat-completions endpoint."""
 
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -288,3 +289,159 @@ def test_settings_choose_the_provider() -> None:
     )
     assert isinstance(provider, OpenAICompatProvider)
     assert provider.model == "qwen3"
+
+
+# Streaming (#235)
+
+
+def sse_body(*chunks: Any, done: bool = True) -> bytes:
+    lines = [f"data: {json.dumps(chunk)}\n\n" for chunk in chunks]
+    if done:
+        lines.append("data: [DONE]\n\n")
+    return "".join(lines).encode()
+
+
+def delta(**fields: Any) -> dict[str, Any]:
+    return {"choices": [{"index": 0, "delta": fields, "finish_reason": None}]}
+
+
+def streamed(body: bytes) -> httpx.Response:
+    return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, content=body)
+
+
+async def collect(provider: OpenAICompatProvider, messages: list[Message] | None = None) -> Any:
+    items = [item async for item in provider.stream(messages or [], [SEARCH])]
+    return [i for i in items if isinstance(i, str)], items[-1]
+
+
+async def test_streams_text_pieces_then_the_whole_answer(llm: respx.MockRouter) -> None:
+    route = llm.post("chat/completions").mock(
+        return_value=streamed(
+            sse_body(
+                delta(role="assistant", content=""),
+                delta(content="One remote"),
+                delta(content=" job."),
+                {"choices": [], "usage": {"prompt_tokens": 200, "completion_tokens": 4}},
+            )
+        )
+    )
+
+    pieces, response = await collect(OpenAICompatProvider(BASE_URL, "m", "key"))
+
+    assert pieces == ["One remote", " job."]
+    assert response.text == "One remote job."
+    assert response.tool_calls == ()
+    assert (response.usage.input_tokens, response.usage.output_tokens) == (200, 4)
+    sent = json.loads(route.calls.last.request.content)
+    assert sent["stream"] is True
+    assert sent["stream_options"] == {"include_usage": True}
+    assert sent["tools"][0]["function"]["name"] == "search_jobs"
+
+
+async def test_puts_streamed_tool_calls_together(llm: respx.MockRouter) -> None:
+    first = {"index": 0, "id": "call_a", "type": "function", **SIGNATURE}
+    llm.post("chat/completions").mock(
+        return_value=streamed(
+            sse_body(
+                delta(tool_calls=[{**first, "function": {"name": "search_jobs", "arguments": ""}}]),
+                delta(tool_calls=[{"index": 0, "function": {"arguments": '{"text": '}}]),
+                delta(tool_calls=[{"index": 0, "function": {"arguments": '"python"}'}}]),
+                delta(tool_calls=[{"index": 1, "id": "call_b", "function": {"name": "get_job"}}]),
+                # Groq sends the usage under `x_groq` in the last chunk
+                {**delta(), "x_groq": {"usage": {"prompt_tokens": 90, "completion_tokens": 12}}},
+            )
+        )
+    )
+
+    pieces, response = await collect(OpenAICompatProvider(BASE_URL, "m"))
+
+    assert pieces == []
+    search, get_job = response.tool_calls
+    assert (search.id, search.name, search.arguments) == (
+        "call_a",
+        "search_jobs",
+        {"text": "python"},
+    )
+    assert search.raw_arguments == '{"text": "python"}'
+    assert search.extra == SIGNATURE
+    assert (get_job.id, get_job.name, get_job.arguments) == ("call_b", "get_job", {})
+    assert (response.usage.input_tokens, response.usage.output_tokens) == (90, 12)
+
+
+async def test_a_stream_without_usage_estimates_it(llm: respx.MockRouter) -> None:
+    llm.post("chat/completions").mock(
+        return_value=streamed(sse_body(delta(content="Hi"), delta(content=" there"), done=False))
+    )
+
+    _, response = await collect(
+        OpenAICompatProvider(BASE_URL, "m"), [Message(role="user", content="x" * 400)]
+    )
+
+    assert response.text == "Hi there"
+    assert (response.usage.input_tokens, response.usage.output_tokens) == (100, 2)
+
+
+async def test_a_refused_stream_raises_before_any_piece(llm: respx.MockRouter) -> None:
+    llm.post("chat/completions").respond(
+        429, headers={"Retry-After": "14"}, json=groq_limit("day (TPD)")
+    )
+    with pytest.raises(ProviderRateLimited) as error:
+        await collect(OpenAICompatProvider(BASE_URL, "m"))
+    assert error.value.daily
+
+    llm.post("chat/completions").respond(503)
+    with pytest.raises(ProviderUnavailable, match="answered 503"):
+        await collect(OpenAICompatProvider(BASE_URL, "m"))
+
+
+async def test_a_refused_tool_call_in_a_stream_goes_back_to_the_loop(
+    llm: respx.MockRouter,
+) -> None:
+    generated = '{"name": "search_jobs", "arguments": {"state": "Texas"}}'
+    llm.post("chat/completions").mock(
+        return_value=streamed(sse_body(tool_use_failed(generated), done=False))
+    )
+
+    _, response = await collect(OpenAICompatProvider(BASE_URL, "m"))
+
+    (tool_call,) = response.tool_calls
+    assert (tool_call.name, tool_call.arguments) == ("search_jobs", {"state": "Texas"})
+
+    llm.post("chat/completions").respond(400, json=tool_use_failed(generated))
+    _, response = await collect(OpenAICompatProvider(BASE_URL, "m"))
+    assert response.tool_calls[0].name == "search_jobs"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        sse_body({"error": {"message": "overloaded"}}),
+        b"data: not json\n\n",
+        sse_body(delta(tool_calls=[{"index": 0, "function": {"arguments": "{}"}}])),
+    ],
+)
+async def test_a_stream_in_an_unknown_shape_is_an_error(llm: respx.MockRouter, body: bytes) -> None:
+    llm.post("chat/completions").mock(return_value=streamed(body))
+    with pytest.raises(ProviderError):
+        await collect(OpenAICompatProvider(BASE_URL, "m"))
+
+
+class _BreaksMidway(httpx.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield sse_body(delta(content="One remote"), done=False)
+        raise httpx.ReadError("connection reset")
+
+
+async def test_a_stream_cut_off_midway_is_unavailable_after_its_pieces(
+    llm: respx.MockRouter,
+) -> None:
+    llm.post("chat/completions").mock(
+        return_value=httpx.Response(
+            200, headers={"Content-Type": "text/event-stream"}, stream=_BreaksMidway()
+        )
+    )
+    pieces: list[Any] = []
+    with pytest.raises(ProviderUnavailable, match="cut off"):
+        async for item in OpenAICompatProvider(BASE_URL, "m").stream([], [SEARCH]):
+            pieces.append(item)
+    assert pieces == ["One remote"]

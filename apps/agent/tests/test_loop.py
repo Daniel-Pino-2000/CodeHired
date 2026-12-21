@@ -5,12 +5,13 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 import respx
 from mcp import Client
 from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
 from codehired_agent.api_client import ApiClient
-from codehired_agent.loop import Guards, run_agent
+from codehired_agent.loop import Guards, model_daily_limit_message, run_agent
 from codehired_agent.mcp_server import TOOLS_VERSION, build_server
 from codehired_agent.pending import PendingActionStore
 from codehired_agent.prompts import SYSTEM_PROMPT_VERSION
@@ -50,12 +51,12 @@ def last_tool_results(messages: list[Message]) -> list[str]:
 
 
 def score_every_job_found(messages: list[Message]) -> ChatResponse:
-    """Step 2 of the example: one score_fit per job search_jobs returned, all in one step."""
+    """Step 2 of the example: one score_fit call for every job search_jobs returned."""
     found = json.loads(last_tool_results(messages)[0])
-    return tools(*(call("score_fit", job_id=job["id"]) for job in found["jobs"]))
+    return tools(call("score_fit", job_ids=[job["id"] for job in found["jobs"]]))
 
 
-async def test_example_request_searches_then_scores_each_job_then_answers(
+async def test_example_request_searches_then_scores_the_jobs_then_answers(
     api: respx.MockRouter, tmp_path: Path
 ) -> None:
     mock_jobs_api(api)
@@ -72,14 +73,18 @@ async def test_example_request_searches_then_scores_each_job_then_answers(
     assert result.stop_reason == "answer"
     assert result.answer.startswith("Python Engineer job-a fits you best")
     trajectory = result.trajectory
-    assert trajectory.tool_names == ["search_jobs", "score_fit", "score_fit", "score_fit"]
-    assert [len(s.tools) for s in trajectory.steps] == [1, 3, 0]
+    assert trajectory.tool_names == ["search_jobs", "score_fit"]
+    assert [len(s.tools) for s in trajectory.steps] == [1, 1, 0]
     assert trajectory.steps[0].tools[0].arguments == {
         "technology": "python",
         "workplace": "remote",
         "posted_within": "7d",
     }
-    assert [t.arguments for t in trajectory.steps[1].tools] == [{"job_id": i} for i in JOB_IDS]
+    assert trajectory.steps[1].tools[0].arguments == {"job_ids": JOB_IDS}
+    # The scores score_fit returned, which the answer's are checked against
+    scored = trajectory.steps[1].tools[0].scores
+    assert scored is not None and list(scored) == JOB_IDS
+    assert trajectory.unverified_scores == []
     assert all(t.ok and t.result_chars > 0 for s in trajectory.steps for t in s.tools)
     assert trajectory.input_tokens == 300
     assert trajectory.output_tokens == 30
@@ -99,8 +104,8 @@ async def test_example_request_searches_then_scores_each_job_then_answers(
         "get_my_profile",
         "save_application",
     }
-    scores = [json.loads(text) for text in last_tool_results(last.messages)]
-    assert [s["job_id"] for s in scores] == JOB_IDS
+    (scores,) = [json.loads(text) for text in last_tool_results(last.messages)]
+    assert [s["job_id"] for s in scores["results"]] == JOB_IDS
 
     # The record is one JSON line, with no session token in it
     log_path = tmp_path / "trajectories.jsonl"
@@ -178,6 +183,30 @@ async def test_a_provider_error_ends_the_request_with_a_readable_answer(
     assert result.trajectory.error
 
 
+@pytest.mark.parametrize(
+    ("retry_after", "wait"),
+    [
+        # No retry-after, or Groq's few seconds or 864 s until the next token or request frees up:
+        # a chat needs about three requests, about an hour of refill
+        (None, "about an hour"),
+        (3.0, "about an hour"),
+        (864.0, "about an hour"),
+        (3600.0, "about an hour"),
+        # A longer retry-after is said as it is, in whole hours
+        (3601.0, "about 2 hours"),
+        (7 * 3600.0, "about 7 hours"),
+    ],
+)
+def test_the_daily_limit_message_says_the_window_rolls_and_how_long_to_wait(
+    retry_after: float | None, wait: str
+) -> None:
+    message = model_daily_limit_message(retry_after)
+
+    assert message.endswith(f"try again in {wait}.")
+    assert "last 24 hours" in message
+    assert "00:00" not in message
+
+
 async def test_save_application_returns_a_pending_action_and_writes_nothing(
     api: respx.MockRouter,
 ) -> None:
@@ -244,3 +273,68 @@ async def test_a_slow_tool_times_out_into_an_error_result() -> None:
     record = result.trajectory.steps[0].tools[0]
     assert not record.ok
     assert "took longer than" in (record.error or "")
+
+
+def rank_with_an_invented_fifth_job(messages: list[Message]) -> ChatResponse:
+    """The answer of #259: the jobs score_fit scored, with their scores, and one it never scored."""
+    (scored,) = [json.loads(text) for text in last_tool_results(messages)]
+    rows = [
+        f"| Python Engineer {r['job_id']} | Acme | {r['score']} | {' '.join(r['missing_skills'])} |"
+        for r in scored["results"]
+    ]
+    return answer(
+        "\n".join(
+            [
+                "| Job | Company | Fit score | Missing skills |",
+                "| --- | --- | --- | --- |",
+                *rows,
+                "| Sr. Web Developer – React & Integrations | Concentrix | 37 | react |",
+            ]
+        )
+    )
+
+
+async def test_a_score_no_tool_returned_is_taken_out_of_the_answer(
+    api: respx.MockRouter,
+) -> None:
+    mock_jobs_api(api)
+    api.get("/jobs", name="search").respond(
+        json=page_json(
+            *(job_json(id=i, title=f"Python Engineer {i}") for i in JOB_IDS),
+            job_json(
+                id="job-x", title="Sr. Web Developer – React & Integrations", company="Concentrix"
+            ),
+        )
+    )
+    provider = ScriptedProvider(
+        [
+            tools(call("search_jobs", technology="python")),
+            tools(call("score_fit", job_ids=JOB_IDS)),
+            rank_with_an_invented_fifth_job,
+        ]
+    )
+    async with Client(server()) as session:
+        result = await run_agent(provider, session, REQUEST)
+
+    said = result.trajectory.steps[-1].model.text
+    assert "| Concentrix | 37 |" in said
+    # The scored rows stay as the model wrote them; the invented score goes
+    assert result.answer.splitlines()[2:5] == said.splitlines()[2:5]
+    assert "| Concentrix | not scored |" in result.answer
+    assert "corrected fit scores" in result.answer
+    (problem,) = result.trajectory.unverified_scores
+    assert (problem.problem, problem.said, problem.job_id) == ("not_scored", 37, "job-x")
+
+
+async def test_a_score_from_an_earlier_answer_may_be_repeated(api: respx.MockRouter) -> None:
+    mock_jobs_api(api)
+    history = [
+        Message(role="user", content=REQUEST),
+        Message(role="assistant", content="Python Engineer job-a fits best: 64/100."),
+    ]
+    provider = ScriptedProvider([answer("As I said, job-a scored 64/100.")])
+    async with Client(server()) as session:
+        result = await run_agent(provider, session, "Which was best?", history)
+
+    assert result.answer == "As I said, job-a scored 64/100."
+    assert result.trajectory.unverified_scores == []

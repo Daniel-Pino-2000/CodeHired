@@ -1,6 +1,7 @@
 """The sample demo (#230): the saved results the web app shows, and the script that makes them."""
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from codehired_agent.evals.sample_demo import (
     DEFAULT_OUT,
     CountingProvider,
     SampleInput,
+    rejudge,
 )
 from codehired_agent.evals.tailor_eval import DEFAULT_CASES, load_cases
 from codehired_agent.providers.base import ChatResponse, ProviderRateLimited
@@ -104,3 +106,42 @@ async def test_a_wait_past_the_limit_stops_the_run(monkeypatch: pytest.MonkeyPat
     with pytest.raises(ProviderRateLimited):
         await provider.complete([], [])
     assert provider.requests == 0
+
+
+def test_the_saved_fit_check_and_questions_are_what_the_code_decides_now() -> None:
+    # #265: a fix to the comparison (#241, #242) must reach the demo: `sample-demo --rejudge`
+    sample = saved()
+    inputs = SampleInput.model_validate_json(DEFAULT_INPUT.read_text(encoding="utf-8"))
+    checked_at = datetime.fromisoformat(sample["fitCheck"]["checked_at"])
+    assert rejudge(sample, inputs, checked_at) == sample
+
+
+def test_the_saved_demo_has_no_onsite_week_or_missing_terraform_as_a_strength() -> None:
+    findings = {f["requirement"]: f for f in saved()["fitCheck"]["findings"]}
+    # The profile wants remote or hybrid work: five days on site rules it out (#241)
+    onsite = findings["Onsite in Boston, MA 5 days a week"]
+    assert (onsite["candidate"], onsite["deal_breaker"]) == ("gap", True)
+    # "CI/CD" is no choice of alternatives, and the profile has AWS but not Terraform (#242)
+    assert (
+        findings["AWS, Terraform, and modern observability and CI/CD tooling"]["candidate"] == "gap"
+    )
+    assert saved()["fitCheck"]["verdict"] == "not_a_fit"
+
+
+def test_rejudging_changes_only_what_code_decides() -> None:
+    sample = saved()
+    inputs = SampleInput.model_validate_json(DEFAULT_INPUT.read_text(encoding="utf-8"))
+    stale = json.loads(json.dumps(sample))
+    stale["fitCheck"]["findings"][0]["candidate"] = "meets"
+    stale["fitCheck"]["verdict"] = "stretch"
+
+    out = rejudge(stale, inputs, datetime(2026, 12, 20, tzinfo=UTC))
+    assert out["fitCheck"]["findings"] == sample["fitCheck"]["findings"]
+    assert out["fitCheck"]["verdict"] == sample["fitCheck"]["verdict"]
+    assert out["fitCheck"]["checked_at"] == "2026-12-20T00:00:00+00:00"
+    for key in ("resume", "tailoring", "generatedAt", "modelRequests", "tokens", "job"):
+        assert out[key] == sample[key]
+    model_read = ("requirement", "quote", "required", "category")
+    assert [{k: f[k] for k in model_read} for f in out["fitCheck"]["findings"]] == [
+        {k: f[k] for k in model_read} for f in stale["fitCheck"]["findings"]
+    ]

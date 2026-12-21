@@ -18,7 +18,7 @@ from codehired_agent.app import create_app
 from codehired_agent.config import Settings
 from codehired_agent.db import SqliteDatabase
 from codehired_agent.hosted import GROQ_BASE_URL, GROQ_MODEL
-from codehired_agent.loop import MODEL_BUSY_MESSAGE, MODEL_DAILY_LIMIT_MESSAGE
+from codehired_agent.loop import MODEL_BUSY_MESSAGE, model_daily_limit_message
 from codehired_agent.providers.openai_compat import OpenAICompatProvider
 from codehired_agent.trajectory import TrajectoryLog
 from tests.conftest import API_URL, job_json, page_json
@@ -150,10 +150,11 @@ async def test_two_per_minute_429s_are_waited_out_and_florida_is_searched(
     "groq_429",
     [
         rate_limited("tokens per day (TPD)", "535"),
-        # Close to 00:00 UTC a daily 429 can ask for a short wait: it is still not waited for
+        # Groq's 24 hours roll, so a spent token limit asks for a few seconds, the time until a few
+        # tokens free up (seen 2026-12-19): it is still not waited for
         rate_limited("tokens per day (TPD)", "3"),
-        # The requests-per-day count is only in the headers
-        rate_limited("requests per day (RPD)", "60", requests_left="0"),
+        # The requests-per-day count is only in the headers; 864 s frees one of 100 requests
+        rate_limited("requests per day (RPD)", "864", requests_left="0"),
     ],
 )
 async def test_a_daily_429_ends_the_chat_at_once(
@@ -163,7 +164,9 @@ async def test_a_daily_429_ends_the_chat_at_once(
 
     reply, elapsed = await chat(groq)
 
-    assert reply["answer"] == MODEL_DAILY_LIMIT_MESSAGE
+    # A chat needs about three requests: the wait said is an hour, not the 429's few seconds
+    assert reply["answer"] == model_daily_limit_message()
+    assert "try again in about an hour" in reply["answer"]
     assert reply["stop_reason"] == "provider_error"
     assert groq.calls == 1
     assert elapsed < 2

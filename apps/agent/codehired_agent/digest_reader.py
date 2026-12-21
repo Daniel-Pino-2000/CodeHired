@@ -22,7 +22,10 @@ Needs the agent's model settings (`AGENT_BASE_URL`, `AGENT_MODEL`, `AGENT_API_KE
 database (`DATABASE_URL`, `DATABASE_AUTH_TOKEN`) and API (`CODEHIRED_API_URL`); without the model or
 a hosted database it does nothing and says so. While the AI features are paused
 (`AI_FEATURES=paused`, pause.py, #220) it does nothing either: the workflow passes the repository
-variable `AI_FEATURES`.
+variable `AI_FEATURES`. That variable is easy to forget, since the site is paused on Vercel
+(#268), so the run also asks the live site (`SITE_URL`, `GET /agent/status`, which calls no model):
+when the site says paused but the variable doesn't, it skips its readings too and leaves a GitHub
+warning naming the variable. A site that can't say changes nothing.
 
 Each reading writes its model call row under `digest-read` (monitoring.py, #232), and every run,
 paused or not, prunes those rows (after 90 days, or past 100,000 rows) and the feedback rows
@@ -36,6 +39,8 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
+
+import httpx
 
 from codehired_agent.api_client import ApiClient, ApiError, JobNotFoundError
 from codehired_agent.config import Settings, get_settings
@@ -177,6 +182,32 @@ async def _read_shortlisted(
     return summary
 
 
+# The site's pause status is one small GET; a slow site must not hold up the digest
+SITE_STATUS_TIMEOUT_SECONDS = 10.0
+UNSET_VARIABLE_WARNING = (
+    "::warning title=AI_FEATURES repository variable not set::The site's AI features are paused,"
+    " but the repository variable AI_FEATURES isn't. The digest readings were skipped anyway. Set"
+    " AI_FEATURES = paused under Settings, Secrets and variables, Actions, Variables (README,"
+    " Pausing the AI features)."
+)
+
+
+async def site_says_paused(site_url: str) -> bool | None:
+    """Whether the live site's AI features are paused for a visitor, from its `GET
+    /agent/status` (calls no model), or None when the site can't say."""
+    try:
+        async with httpx.AsyncClient(timeout=SITE_STATUS_TIMEOUT_SECONDS) as client:
+            response = await client.get(f"{site_url.rstrip('/')}/agent/status")
+            response.raise_for_status()
+            body: object = response.json()
+    except (httpx.HTTPError, ValueError):
+        return None
+    if not isinstance(body, dict):
+        return None
+    paused = cast(dict[str, object], body).get("ai_paused")
+    return paused if isinstance(paused, bool) else None
+
+
 async def run(settings: Settings) -> ReadSummary | None:
     """The run's summary, or None when it was skipped."""
     db = database_from_url(settings.database_url, settings.database_auth_token)
@@ -200,6 +231,11 @@ async def run(settings: Settings) -> ReadSummary | None:
             if unset
         ]
         print(f"Digest readings skipped: set {' and '.join(missing)} to read postings")
+        return None
+    if settings.site_url and await site_says_paused(settings.site_url):
+        # The workflow reads stdout: this line becomes a warning on the run's page
+        print(UNSET_VARIABLE_WARNING)
+        print("Digest readings skipped: the AI features are paused on the site")
         return None
 
     summary = await read_shortlisted(

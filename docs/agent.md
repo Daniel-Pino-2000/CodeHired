@@ -69,17 +69,28 @@ Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](http
   tokens a minute for `gpt-oss-120b`, the same as the Developer table. The daily token cap is not
   in the headers; a spent one shows as a 429 with a long `retry-after`. **Measured again
   2026-12-16: 100 requests a day** (`x-ratelimit-limit-requests: 100`, resetting over 24 hours),
-  still 8,000 tokens a minute. At about three model calls a chat message, that is roughly 30
+  still 8,000 tokens a minute. **2026-12-19:** the #135 evaluation's 429s also named a token
+  limit, `TPD: Limit 200000`, with a `retry-after` of 3 or 4 seconds: it rolls over 24 hours too,
+  so its `retry-after` says when a few tokens free up, not when a whole chat fits. At about three model calls a chat message, that is roughly 30
   messages a day for the whole site, before the token budget. Groq doesn't announce free-plan
   changes, so read the headers again before planning around them.
-- **The budget (as of 2026-12-08; with 100 requests a day, requests now run out first).** A chat request is about 9,000 to 10,000 tokens (the
-  system prompt and tool schemas alone are about 2,700 per call), so 200K tokens a day is about
-  20 chats, and one evaluation run (30 tasks, about 270K tokens) spans two days. At 8K tokens a
-  minute, run the evaluation with `--rpm 2`. A 429 carries `retry-after`, which the evaluation
+- **The budget (since 2026-12-16).** A chat request is about 9,000 to 10,000 tokens in about
+  three model calls (the system prompt and tool schemas alone are about 2,700 per call), so 100
+  requests a day is about 30 chat messages for the site and the evaluations together. One
+  evaluation run (30 tasks, about three calls each) needs most of a day's requests, so pause the
+  site's AI features while it runs ([#220](#pausing-the-ai-features-220)). The site's own daily
+  budget (160,000 tokens) is sized against the 100 requests:
+  [deploy.md](deploy.md#the-agent-demo). On 2026-12-08, with 1,000 requests and 200K tokens a
+  day, tokens ran out first and a run spanned two days. At 8K tokens a minute, run the
+  evaluation with `--rpm 2`. A 429 carries `retry-after`, which the evaluation
   runner honours; when the daily budget runs out mid-run the runner stops without recording the
   task, and `--resume` continues the next day (see `docs/agent_eval.md`). The service waits out
   a per-minute 429 too, as often as needed, up to 60 seconds for one request
-  (`providers/retry.py`); a daily-limit 429 ends the chat at once with the daily message.
+  (`providers/retry.py`); a daily-limit 429 ends the chat at once with the daily message
+  (`model_daily_limit_message` in `loop.py`, #261): the limit covers the last 24 hours and frees
+  up gradually, so try again in about an hour, or after the 429's `retry-after` when that is
+  longer. The `retry-after` alone is too short: 864 seconds frees one request of 100, and a chat
+  needs about three.
 - **Tool calling:** `gpt-oss-120b` supports tools but not parallel tool calls, so it scores three
   jobs in three steps where a model with parallel calls uses one. The loop handles both.
 - **Reasoning:** `gpt-oss` returns its reasoning in a separate `reasoning` field. The provider
@@ -131,7 +142,21 @@ The server keeps no chat state: the client sends the earlier turns (at most 20).
    schemas to the model.
 3. If the model asks for tools, the loop runs every call **concurrently**, appends the results in
    the order the model asked for them, and calls the model again.
-4. When the model answers without tool calls, that is the answer.
+4. When the model answers without tool calls, that is the answer, once its fit scores are checked
+   (below).
+
+**Fit scores come only from `score_fit` (#259).** `score_fit` takes a list of job ids (tools v16),
+so one call scores every job a ranking needs; before that the model often scored jobs one step at a
+time, a model call per job, and ran into Groq's per-minute token limit. After the model answers,
+`fit_scores.py` reads the scores it gave: numbers in a table's "Fit"/"Score" column and numbers
+written as scores (`72/100`, `fit score 72`). Each one goes with the job its table row or sentence
+names, by company or title, from the request's tool results; a score on a line that names no job
+goes with the job named above it in its paragraph. A score `score_fit` didn't return for
+that job is corrected in place, without another model call: a job it scored gets its real score,
+a job it never scored gets "not scored", and a note under the answer says so. A score from an
+earlier answer in the history may be repeated. The trajectory records the corrections
+(`unverified_scores`); the eval task in [agent_eval_scores.md](agent_eval_scores.md) grades the
+model's own answer with the same check.
 
 The reply:
 
@@ -166,6 +191,73 @@ The rate limit lives in memory, for one process. Pending actions and the fit che
 each posting live in the agent's database (`codehired_agent/db.py`): in memory for one process locally, in CodeHired's
 Turso database when hosted. Behind a proxy, run uvicorn with `--forwarded-allow-ips` so the client
 IP is the user's, not the proxy's.
+
+### Streaming the answer (#235)
+
+The assistant page asks `POST /agent/chat/stream` (same body) and shows the answer as the model
+writes it. Every check comes first and refuses with the same HTTP errors as `/agent/chat` (the
+pause's `503 ai_paused`, `401`, `403 email_unverified`, the `429`s of the rate limit, the day's
+budget and the user's messages), so a refused chat never opens a stream. Then the answer is a
+stream of server-sent events (`codehired_agent/chat_stream.py`):
+
+| Event | Data | The page |
+| --- | --- | --- |
+| `start` | `{"chats_left_today": 4}` | The checks passed |
+| `tool` | `{"id", "name", "arguments"}` | A status line while the tool runs: "Searching jobs…" |
+| `tool_result` | `{"id", "name", "ok"}` | The line becomes "Searched jobs (technology: python)"; once every tool is done, "Reading the results…" |
+| `wait` | `{"seconds": 34}` | "The free AI model is busy: waiting 34 s…", counting down. `RetryOnRateLimit` is waiting out the per-minute limit before the next model call |
+| `text` | `{"text": "One remote"}` | Appends to the answer, rendered as Markdown |
+| `text_reset` | `{}` | Drops the text so far: it led up to tool calls, so it isn't the answer (the non-streamed chat never shows it either) |
+| `done` | The whole `/agent/chat` reply | Replaces the streamed text with `answer`, adds the pending saves and the messages left |
+| `error` | `{"detail": "..."}` | The run failed after the stream opened: the message and the question go back to the box |
+
+A `: keepalive` comment goes out after 15 quiet seconds (a slow tool), so no proxy closes the
+stream. `done.answer` is the answer to keep: for a run that stops early (the step limit, the token
+budget, a model that fails midway or runs out of its daily quota) it is that message, which the
+text events never carry.
+
+- **Model calls stream too.** `OpenAICompatProvider.stream` sends `stream: true` with
+  `stream_options.include_usage`, yields the text pieces as they arrive, puts tool calls back
+  together from their fragments and reads the usage from the last chunk (Groq's `x_groq.usage`
+  too; a server that sends none gets an estimate). A 429 comes before the first chunk, so
+  `RetryOnRateLimit` waits it out as for `complete`, and `MonitoredProvider` writes one row per
+  streamed call with its tokens. The pause switch, the token budget and the per-user messages
+  apply as before.
+- **Stop.** The page's Stop button aborts the request. The server sees the client go and cancels
+  the run: the model call stops (its row has step `stopped`, outcome `ok` and estimated tokens: the
+  usage comes only in a stream's last chunk), and the tokens of the calls that finished count
+  against the day's budget. What had arrived stays on the page, marked "Stopped."; with no text
+  yet, the question goes back to the message box. The admin page leaves stopped calls out of the
+  latency percentiles.
+- **Fallback.** Where `/agent/chat/stream` answers 404 or 405 (an agent from before #235), the page
+  asks `/agent/chat` instead, and a JSON answer from the stream route is read as the reply. A stream
+  that breaks midway (a dropped connection, the function's 120 s limit) says "The answer was cut
+  off" and gives the question back; it isn't sent again by itself, since the first try already used
+  a message and tokens.
+- **Not streamed:** the fit check, tailoring, strengthening and resume parsing. Their output is
+  checked before anyone sees it (the schema, the claims code and the verifier model), so there is
+  nothing to show until the checks are done.
+
+**Time to the first answer text.** Measured on local Ollama (`qwen3-8b-16k`, this project's
+development model, on the owner's machine) against `uvicorn`, two runs each, on 2026-12-19. Before
+#235 the first text is the whole reply.
+
+| Request | Before: whole reply | After: first status line | After: first text | After: whole reply |
+| --- | --- | --- | --- | --- |
+| "Find remote Python jobs for a junior developer." (a tool call, 2 model calls) | 26.6 s, 29.7 s | 6.7 s, 14.2 s | 16.6 s, 22.1 s | 25.0 s, 32.7 s |
+| A two-sentence answer with no tool (1 model call) | 6.2 s, 5.8 s | — | 3.9 s, 3.9 s | 5.2 s, 5.1 s |
+
+qwen3 thinks before it writes (its reasoning isn't shown), so the first text waits for the
+thinking; then tokens come about every 25 ms. In the browser, "Searching jobs…" showed at 11.0 s
+and the answer began at 16.1 s, rendering token by token. Production (Groq `gpt-oss-120b`) still
+has to be timed live: Groq writes several hundred tokens a second, so there the gain is mostly the
+status line while tools run and an answer that starts before it ends.
+
+The first live run (2026-12-19, Groq, "Compare how well the newest React jobs fit my profile")
+streamed the tool lines as they ran. Its seven model calls used 27,439 tokens in under a minute,
+well past the free plan's per-minute limit, so the last call waited 34 s and the answer arrived
+after 49 s. Until the `wait` event, nothing on screen showed that wait, and the chat looked stuck.
+The model also scored the jobs one call at a time instead of all at once (#259).
 
 ## The fit check: "Am I a good fit?" (#132)
 
@@ -571,7 +663,8 @@ the header lines don't say (a year a degree line doesn't give, a headline taken 
 title). One resume got an extra role made from its headline, with no bullets, for the user to
 remove. 1,500 to 6,900 tokens a read (median 3,350), 18 to 155 seconds on this machine: a long
 resume can pass the provider's 90-second timeout locally; Groq answers in seconds. The scored
-evaluation set for parsing is still to do (#135).
+evaluation for parsing has since been run on Groq (#135): its cases and results are in
+[agent_eval.md](agent_eval.md).
 
 ## The hosted demo (#127)
 
@@ -622,12 +715,19 @@ errors, and the owner can still test on the live site.
 | `AI_FEATURES_BACK_BY` | Vercel | Optional text the notice ends with: "It should be back by December 20." |
 | `AI_FEATURES` | GitHub repository variable | `paused`: `digest-read` skips its model readings; the digest lists those jobs as not checked yet |
 
+Pausing means setting **both** `AI_FEATURES`: the Ingest workflow, where `digest-read` runs, can't
+read Vercel's settings. Because the second one is easy to forget (#268), `digest-read` also asks the
+live site (`GET <SITE_URL>/agent/status`, which calls no model) when the variable isn't `paused`. If
+the site says paused, it skips its readings anyway and prints a GitHub warning, "AI_FEATURES
+repository variable not set", on the run's page. A site that can't answer (down, or no agent
+deployed) changes nothing.
+
 Vercel reads a changed variable only in a new deployment, so pausing or resuming the site needs a
 redeploy; the GitHub variable takes effect on the next workflow run. A user finds their id at
 `/api/auth/me` while signed in (`user.id`).
 
 - **The agent:** while paused, every route that may call the model (`POST /agent/chat`,
-  `/agent/fit-check`, `/agent/tailor/questions`, `/agent/tailor`, `/agent/strengthen/questions`,
+  `/agent/chat/stream`, `/agent/fit-check`, `/agent/tailor/questions`, `/agent/tailor`, `/agent/strengthen/questions`,
   `/agent/strengthen`, `/agent/resume/parse`) first answers
   `503 {"detail": "<the notice>", "code": "ai_paused", "back_by": ...}`, before the rate limit,
   the budget or any read. With an allowlist and a session cookie it asks the API who is signed in
@@ -662,7 +762,7 @@ strengthening hand their `removed` list over once the document is done.
 | --- | --- |
 | `at` | When the call started (Unix seconds) |
 | `feature` | `chat`, `fit-check`, `tailor-questions`, `tailor`, `strengthen`, `resume-parse`, `digest-read` |
-| `step` | The structured answer the call asked for (`fit_check`, `tailoring`, `verification`, `strengthening`, `resume`), `tools` for a chat step, `none` for a paused request |
+| `step` | The structured answer the call asked for (`fit_check`, `tailoring`, `verification`, `strengthening`, `resume`), `tools` for a chat step, `stopped` for a streamed chat step the user stopped (#235; estimated tokens, left out of the latency percentiles), `none` for a paused request |
 | `prompt_version` | The feature's prompt version (`prompts/__init__.py`) |
 | `model` | The model's name |
 | `input_tokens`, `output_tokens` | As the provider reported them; 0 for a call that failed |
@@ -684,14 +784,17 @@ logged by its exception's type only.
 and the oldest past 100,000, also while the AI features are paused.
 
 **The admin page** is `/admin/ai`, from `GET /api/admin/ai?days=7|30|90`: calls per day by
-feature, the error and rate-limit share and p50/p95 latency per feature, tokens per day against the
-model's daily limit (`AI_MODEL_TOKENS_PER_DAY`, default 200,000, Groq's free plan for
-gpt-oss-120b), and the lines removed per tailored or strengthened document by prompt version.
+feature, the error and rate-limit share and p50/p95 latency per feature, the requests of the
+last 24 hours and per day against `AI_MODEL_REQUESTS_PER_DAY` (default 100, Groq's free plan,
+counted over a rolling 24 hours, so per-day bars only approximate it; 429s and paused requests
+are not requests, #261), tokens per day against the site's own budget `AGENT_DAILY_TOKEN_BUDGET`
+(160,000 per UTC day), and the lines removed per tailored or strengthened document by prompt
+version.
 There is no admin role: `ADMIN_USER_IDS` (Vercel, user ids, comma-separated) lists who may see it,
 and the API answers 404 to anyone else, signed in or not, as the page does. Nothing links to it.
 
 Reading it: a rising `rate-limited` share means the per-minute limit is tight for the traffic; any
-`daily-limit` means the day's quota ran out; a p95 far above p50 usually means 429 waits (check
+`daily-limit` means Groq's 24-hour quota ran out; a p95 far above p50 usually means 429 waits (check
 `retries`); and more verifier removals per document after a prompt change is the regression the
 evals should have caught.
 

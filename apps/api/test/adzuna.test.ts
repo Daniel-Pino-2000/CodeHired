@@ -4,13 +4,15 @@ import request from 'supertest'
 import { db } from '../src/db/database.js'
 import { createCallBudget, periodKey } from '../src/ingest/budget.js'
 import { createHttpClient } from '../src/ingest/http.js'
-import { ingestSource, type Logger } from '../src/ingest/runner.js'
+import { fingerprint } from '../src/ingest/dedupe.js'
+import { ingestSource, runIngestion, type Logger } from '../src/ingest/runner.js'
 import { normalizedJobSchema } from '../src/ingest/schema.js'
 import {
   ADZUNA_BUDGET,
   ADZUNA_RESULTS_PER_PAGE,
   adzunaUrl,
   createAdzunaSource,
+  keepAdzunaJob,
   normalizeAdzunaJob,
   redactAdzunaKey,
   type AdzunaJob
@@ -167,7 +169,7 @@ describe('Adzuna source', () => {
 
   test('reads remote roles, contracts and state-only locations', () => {
     const remote = normalizeAdzunaJob(adzunaJob({ title: 'Remote Data Engineer', location: { area: ['US', 'Colorado'] } }))
-    assert.equal(remote.location, 'Remote (Colorado)')
+    assert.equal(remote.location, 'Remote (US)')
     assert.equal(remote.workplace, 'remote')
     const contract = normalizeAdzunaJob(adzunaJob({ contract_type: 'contract', location: { area: ['US'] } }))
     assert.equal(contract.employmentType, 'contract')
@@ -252,5 +254,104 @@ describe('Adzuna jobs in the API', () => {
       credit: { text: 'Jobs by Adzuna', url: 'https://www.adzuna.com' }
     })
     assert.equal(job.descriptionIsSnippet, true)
+  })
+})
+
+// Modelled on #266: a staffing firm's remote contract role, which Adzuna returns once per state
+// and territory, each copy with its own ad id and city. The text is made up.
+const SNIPPET = 'Workflow Platform Product Manager / Business Systems Analyst Anywhere Type: Contract Category: ' +
+  'Business Analysis Workplace Type: Remote Reference ID: NP-0001 Description: Our client seeks a hands-on analyst…'
+const PLACES: string[][] = [
+  ['US', 'South Dakota', 'Hughes County', 'Pierre'],
+  ['US', 'North Dakota', 'Burleigh County', 'Bismarck'],
+  ['US', 'Montana', 'Lewis and Clark County', 'Helena'],
+  ['US', 'Maine', 'Kennebec County', 'Augusta'],
+  ['US', 'New Hampshire', 'Merrimack County', 'Concord'],
+  ['US', 'Rhode Island', 'Providence County', 'Providence'],
+  ['US', 'Delaware', 'Kent County', 'Wyoming'],
+  ['US', 'Wyoming', 'Albany County', 'Archer'],
+  ['US', 'Alaska', 'Juneau', 'Douglas'],
+  ['US', 'Texas', 'Hidalgo County', 'Tarrytown'],
+  ['US', 'Hawaii', 'Honolulu County', 'Wake Island'],
+  ['US', 'Guam', 'Guam', 'Mongmong'],
+  ['US', 'Puerto Rico', 'San Juan', 'Urbanización El Vedado']
+]
+const TERRITORIES = 3
+
+const copiesOf = (company: string, description: string) => PLACES.map((area, index) => adzunaJob({
+  id: `${company.split(' ')[0].toLowerCase()}-${index}`,
+  title: 'Workflow Platform Product Manager / Business Systems Analyst',
+  description,
+  company: { display_name: company },
+  location: { display_name: area.at(-1), area },
+  contract_time: 'full_time',
+  contract_type: null,
+  salary_min: null,
+  salary_max: null
+}))
+
+describe('one job listed once per state (#266)', () => {
+  test('a snippet that says the role is remote makes it remote, and a contract label a contract', () => {
+    const job = normalizeAdzunaJob(copiesOf('Northwind Placements', SNIPPET)[0])
+    assert.equal(job.remote, true)
+    assert.equal(job.workplace, 'remote')
+    assert.equal(job.location, 'Remote (US)')
+    assert.equal(job.employmentType, 'contract')
+  })
+
+  test('a passing mention of remote work does not', () => {
+    for (const description of [
+      'Hybrid role in Austin. Benefits include a remote work stipend and flexible hours.',
+      'This position is not fully remote: three days a week in the office.',
+      'Location: Austin, TX. Some remote days possible.'
+    ]) {
+      const job = normalizeAdzunaJob(adzunaJob({ description }))
+      assert.equal(job.remote, false, description)
+      assert.equal(job.location, 'Austin, TX')
+    }
+  })
+
+  test('drops places outside the states: territories and outlying islands', () => {
+    const kept = copiesOf('Northwind Placements', SNIPPET).map(keepAdzunaJob)
+    assert.deepEqual(kept, PLACES.map((_, index) => index < PLACES.length - TERRITORIES))
+    assert.equal(keepAdzunaJob(adzunaJob({ location: { area: ['US', 'Hawaii', 'Honolulu County', 'Honolulu'] } })), true)
+  })
+
+  test('the copies are listed once, as a remote contract', async () => {
+    const { fetch } = fakeFetch({ 1: copiesOf('Northwind Placements', SNIPPET) })
+    await runIngestion([createAdzunaSource({ http: testHttp(fetch), env: KEYS, budget: unlimited })], { logger: silent })
+
+    const { rows } = await db.execute("SELECT id FROM jobs WHERE company = 'Northwind Placements'")
+    assert.equal(rows.length, PLACES.length - TERRITORIES)
+    const response = await request(app).get('/jobs').query({ text: 'Northwind Placements', limit: 50 })
+    const jobs = response.body.data as Job[]
+    assert.equal(jobs.length, 1)
+    assert.equal(jobs[0].workplace, 'remote')
+    assert.equal(jobs[0].employmentType, 'contract')
+    assert.equal(jobs[0].location, 'Remote (US)')
+  })
+
+  test('copies stored before the fix are folded by the next run, even one that fetches nothing new', async () => {
+    // The snippet does not say remote: only the spread over 10 states does
+    const { fetch } = fakeFetch({ 1: copiesOf('Fabrikam Talent', 'A hands-on analyst for workflow integrations…') })
+    await runIngestion([createAdzunaSource({ http: testHttp(fetch), env: KEYS, budget: unlimited })], { logger: silent })
+
+    // Put them back the way runs before #266 stored them: on-site, one per city, all listed
+    const { rows } = await db.execute("SELECT id, company, title, city, state FROM jobs WHERE company = 'Fabrikam Talent'")
+    for (const row of rows) {
+      const place = { city: String(row.city), state: String(row.state), remote: false, location: `${row.city}, ${row.state}` }
+      await db.execute({
+        sql: "UPDATE jobs SET remote = 0, workplace = 'onsite', location = ?, fingerprint = ?, duplicate_of = NULL WHERE id = ?",
+        args: [place.location, fingerprint({ company: String(row.company), title: String(row.title), ...place }), row.id]
+      })
+    }
+    const listedNow = async () => (await request(app).get('/jobs').query({ text: 'Fabrikam Talent', limit: 50 })).body.data as Job[]
+    assert.equal((await listedNow()).length, PLACES.length - TERRITORIES)
+
+    await runIngestion([], { logger: silent })
+    const jobs = await listedNow()
+    assert.equal(jobs.length, 1)
+    assert.equal(jobs[0].workplace, 'remote')
+    assert.equal(jobs[0].location, 'Remote (US)')
   })
 })

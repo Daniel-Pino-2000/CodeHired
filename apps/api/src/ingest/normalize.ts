@@ -99,6 +99,20 @@ export function refineWorkplace (workplace: Workplace, description: string): Wor
   return workplace === 'onsite' && HYBRID_ROLE.test(description) ? 'hybrid' : workplace
 }
 
+// Sentences and labels that say this role is remote: "Workplace Type: Remote", "Location: Remote",
+// "This position is fully remote", "100% remote". A bare "remote" is not enough (see above).
+const REMOTE_ROLE = [
+  /\b(?:workplace|work|job|position|location|work location|work arrangement|work model|work setting)(?: type)?\s*:\s*(?:100%\s*|fully\s+)?remote\b/i,
+  /(?<!\bnot\s)(?<!\bnon-)(?:\bfully|\b100%)\s+remote\b/i,
+  /\bthis (?:role|position|job|opportunity) is (?:fully |100% )?remote\b/i,
+  /\bthis is an? (?:fully |100% )?remote (?:role|position|job|opportunity)\b/i
+]
+
+// For sources whose place cannot be trusted (Adzuna gives every copy of a remote job a city, #266)
+export function statesRemoteRole (text: string) {
+  return REMOTE_ROLE.some((pattern) => pattern.test(text))
+}
+
 interface Place {
   city?: string | null
   state?: string | null

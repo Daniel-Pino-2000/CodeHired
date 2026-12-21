@@ -28,13 +28,13 @@ const NOW = Date.now() / 1000
 const DAY = 86_400
 
 // A model call row as the agent writes it (apps/agent/codehired_agent/monitoring.py)
-async function call (row: { daysAgo?: number, feature: string, step?: string, outcome?: string, latency?: number, tokens?: number, removed?: [number, number] }) {
+async function call (row: { daysAgo?: number, hoursAgo?: number, feature: string, step?: string, outcome?: string, latency?: number, tokens?: number, removed?: [number, number] }) {
   await db.execute({
     sql: `INSERT INTO agent_model_calls (at, feature, step, prompt_version, model, input_tokens,
             output_tokens, latency_ms, outcome, retries, claims_removed, verifier_removed)
           VALUES (?, ?, ?, '5', 'openai/gpt-oss-120b', ?, 10, ?, ?, 0, ?, ?)`,
     args: [
-      NOW - (row.daysAgo ?? 0) * DAY, row.feature, row.step ?? 'x', row.tokens ?? 100, row.latency ?? 1000,
+      NOW - (row.daysAgo ?? 0) * DAY - (row.hoursAgo ?? 0) * 3600, row.feature, row.step ?? 'x', row.tokens ?? 100, row.latency ?? 1000,
       row.outcome ?? 'ok', row.removed?.[0] ?? null, row.removed?.[1] ?? null
     ]
   })
@@ -73,7 +73,7 @@ describe('GET /admin/ai', () => {
   test('sums the calls per day and feature, with shares, latencies, tokens and removals', async () => {
     await db.execute('DELETE FROM agent_model_calls')
     const admin = await signUp()
-    const app = createApp({ authRateLimit: RATE, admin: { adminIds: new Set([admin.id]), modelTokensPerDay: 200_000 } })
+    const app = createApp({ authRateLimit: RATE, admin: { adminIds: new Set([admin.id]), modelRequestsPerDay: 100, siteTokensPerDay: 160_000 } })
     for (const latency of [100, 200, 300, 400, 5000]) await call({ feature: 'chat', latency })
     await call({ feature: 'chat', outcome: 'rate-limited', tokens: 0 })
     await call({ feature: 'chat', outcome: 'error', tokens: 0 })
@@ -90,16 +90,50 @@ describe('GET /admin/ai', () => {
     const stats = res.body as ModelCallStats
     assert.equal(stats.days, 30)
     assert.equal(stats.totalCalls, 11)
-    assert.equal(stats.modelTokensPerDay, 200_000)
+    assert.equal(stats.modelRequestsPerDay, 100)
+    assert.equal(stats.siteTokensPerDay, 160_000)
     const chat = stats.features.find((f) => f.feature === 'chat')!
     assert.deepEqual(chat, { feature: 'chat', calls: 8, errorShare: 1 / 8, rateLimitShare: 1 / 8, p50Ms: 300, p95Ms: 5000 })
     const today = stats.perDay.find((d) => d.feature === 'chat')!
     assert.deepEqual(today.outcomes, { ok: 5, 'rate-limited': 1, 'daily-limit': 0, error: 1, paused: 1 })
-    // Paused requests made no call: they spend no tokens
-    assert.deepEqual(stats.tokensPerDay.map((d) => d.calls), [1, 9])
-    assert.equal(stats.tokensPerDay[1].tokens, 7 * 100 + 9 * 10)
+    // Paused requests made no call and a 429 was refused: neither is a request the provider counts
+    assert.deepEqual(stats.tokensPerDay.map((d) => d.calls), [1, 8])
+    assert.equal(stats.tokensPerDay[1].tokens, 7 * 100 + 8 * 10)
     assert.deepEqual(stats.removals.map(({ feature, promptVersion, documents, claimsRemoved, verifierRemoved }) =>
       [feature, promptVersion, documents, claimsRemoved, verifierRemoved]), [['tailor', '5', 1, 0, 1], ['tailor', '5', 1, 1, 2]])
+  })
+
+  test('counts the requests of the last 24 hours, the window Groq counts in (#261)', async () => {
+    await db.execute('DELETE FROM agent_model_calls')
+    const admin = await signUp()
+    const app = createApp({ authRateLimit: RATE, admin: { adminIds: new Set([admin.id]) } })
+    await call({ feature: 'chat' })
+    await call({ feature: 'chat', hoursAgo: 23 })
+    await call({ feature: 'chat', hoursAgo: 1, outcome: 'error', tokens: 0 })
+    // Not requests Groq counted, or outside the 24 hours
+    await call({ feature: 'chat', hoursAgo: 1, outcome: 'daily-limit', tokens: 0 })
+    await call({ feature: 'chat', hoursAgo: 1, outcome: 'paused', tokens: 0 })
+    await call({ feature: 'chat', hoursAgo: 25 })
+
+    const stats = (await request(app).get('/admin/ai?days=7').set('Cookie', admin.cookie)).body as ModelCallStats
+
+    assert.deepEqual(stats.last24Hours, { calls: 3, tokens: 2 * 100 + 3 * 10 })
+    // The defaults: Groq's free plan for gpt-oss-120b, and the agent's own budget
+    assert.equal(stats.modelRequestsPerDay, 100)
+    assert.equal(stats.siteTokensPerDay, 160_000)
+  })
+
+  test('leaves a streamed call the user stopped out of the latencies, but counts it (#235)', async () => {
+    await db.execute('DELETE FROM agent_model_calls')
+    const admin = await signUp()
+    const app = createApp({ authRateLimit: RATE, admin: { adminIds: new Set([admin.id]) } })
+    for (const latency of [1000, 2000, 3000]) await call({ feature: 'chat', step: 'tools', latency })
+    await call({ feature: 'chat', step: 'stopped', latency: 50 })
+
+    const res = await request(app).get('/admin/ai?days=30').set('Cookie', admin.cookie)
+
+    const chat = (res.body as ModelCallStats).features.find((f) => f.feature === 'chat')!
+    assert.deepEqual(chat, { feature: 'chat', calls: 4, errorShare: 0, rateLimitShare: 0, p50Ms: 2000, p95Ms: 3000 })
   })
 
   test('sums how users treat the suggestions, by prompt version, and the thumbs (#234)', async () => {

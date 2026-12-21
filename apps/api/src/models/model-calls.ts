@@ -6,9 +6,12 @@ import type { ModelCallFeatureDay, ModelCallOutcome, ModelCallStats } from '../t
 // anonymous, no text. This only reads them, for the admin page (#232), with the feedback rows
 // (models/feedback.ts, #234).
 
-type Stats = Omit<ModelCallStats, 'modelTokensPerDay'>
+type Stats = Omit<ModelCallStats, 'modelRequestsPerDay' | 'siteTokensPerDay'>
 
 const DAY = "strftime('%Y-%m-%d', at, 'unixepoch')"
+// The rows the provider counted as a request: not a paused request (no call made) and not a 429
+// (refused, which costs nothing)
+const REQUEST = "outcome NOT IN ('paused', 'rate-limited', 'daily-limit')"
 
 // The nearest-rank percentile of sorted values
 export function percentile (sorted: number[], p: number): number | null {
@@ -55,7 +58,7 @@ export class ModelCallModel {
     }
 
     const latencyRows = await db.execute({
-      sql: 'SELECT feature, outcome, latency_ms FROM agent_model_calls WHERE at >= ? ORDER BY feature, latency_ms',
+      sql: 'SELECT feature, step, outcome, latency_ms FROM agent_model_calls WHERE at >= ? ORDER BY feature, latency_ms',
       args: [since]
     })
     const byFeature = new Map<string, { calls: number, errors: number, rateLimited: number, latencies: number[] }>()
@@ -67,7 +70,8 @@ export class ModelCallModel {
       const outcome = String(row.outcome)
       if (outcome === 'error') entry.errors += 1
       if (outcome === 'rate-limited' || outcome === 'daily-limit') entry.rateLimited += 1
-      if (outcome === 'ok') entry.latencies.push(Number(row.latency_ms))
+      // A streamed chat call the user stopped (#235) ends early: its time says nothing of the model's
+      if (outcome === 'ok' && row.step !== 'stopped') entry.latencies.push(Number(row.latency_ms))
     }
     const features = [...byFeature.entries()].map(([feature, entry]) => ({
       feature,
@@ -80,8 +84,14 @@ export class ModelCallModel {
 
     const tokenRows = await db.execute({
       sql: `SELECT ${DAY} AS day, SUM(input_tokens + output_tokens) AS tokens, COUNT(*) AS calls
-            FROM agent_model_calls WHERE at >= ? AND outcome != 'paused' GROUP BY day ORDER BY day`,
+            FROM agent_model_calls WHERE at >= ? AND ${REQUEST} GROUP BY day ORDER BY day`,
       args: [since]
+    })
+    // Groq's free plan counts requests over a rolling 24 hours, not per UTC day (#261)
+    const last24Rows = await db.execute({
+      sql: `SELECT COUNT(*) AS calls, SUM(input_tokens + output_tokens) AS tokens
+            FROM agent_model_calls WHERE at > ? AND ${REQUEST}`,
+      args: [now / 1000 - 24 * 60 * 60]
     })
     const tokensPerDay = tokenRows.rows.map((row) => ({
       day: String(row.day),
@@ -112,6 +122,10 @@ export class ModelCallModel {
       perDay: [...perDay.values()],
       features,
       tokensPerDay,
+      last24Hours: {
+        calls: Number(last24Rows.rows[0]?.calls ?? 0),
+        tokens: Number(last24Rows.rows[0]?.tokens ?? 0)
+      },
       removals,
       // How users treat the suggestions, over the same days (#234)
       feedback: await FeedbackModel.stats(since)
