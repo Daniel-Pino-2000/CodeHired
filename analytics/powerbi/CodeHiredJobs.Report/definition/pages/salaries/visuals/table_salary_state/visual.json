@@ -1,0 +1,120 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "table_salary_state",
+  "position": {
+    "x": 828,
+    "y": 270,
+    "z": 12000,
+    "width": 436,
+    "height": 430,
+    "tabOrder": 12000
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dim_state"
+                    }
+                  },
+                  "Property": "state_name"
+                }
+              },
+              "queryRef": "dim_state.state_name",
+              "nativeQueryRef": "state_name"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Jobs"
+                }
+              },
+              "queryRef": "fact_jobs.Jobs",
+              "nativeQueryRef": "Jobs"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Salary Coverage"
+                }
+              },
+              "queryRef": "fact_jobs.Salary Coverage",
+              "nativeQueryRef": "Salary Coverage"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Median Salary"
+                }
+              },
+              "queryRef": "fact_jobs.Median Salary",
+              "nativeQueryRef": "Median Salary"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Measure": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "fact_jobs"
+                  }
+                },
+                "Property": "Jobs"
+              }
+            },
+            "direction": "Descending"
+          }
+        ],
+        "isDefaultSort": false
+      }
+    },
+    "drillFilterOtherVisuals": true,
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'By state (coverage beside every median)'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,204 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "table_quality",
+  "position": {
+    "x": 16,
+    "y": 144,
+    "z": 6000,
+    "width": 1248,
+    "height": 300,
+    "tabOrder": 6000
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dim_source"
+                    }
+                  },
+                  "Property": "source_label"
+                }
+              },
+              "queryRef": "dim_source.source_label",
+              "nativeQueryRef": "source_label"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dim_source"
+                    }
+                  },
+                  "Property": "source_kind"
+                }
+              },
+              "queryRef": "dim_source.source_kind",
+              "nativeQueryRef": "source_kind"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "source_quality"
+                    }
+                  },
+                  "Property": "Listings"
+                }
+              },
+              "queryRef": "source_quality.Listings",
+              "nativeQueryRef": "Listings"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "source_quality"
+                    }
+                  },
+                  "Property": "Duplicates"
+                }
+              },
+              "queryRef": "source_quality.Duplicates",
+              "nativeQueryRef": "Duplicates"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "source_quality"
+                    }
+                  },
+                  "Property": "Duplicate Rate"
+                }
+              },
+              "queryRef": "source_quality.Duplicate Rate",
+              "nativeQueryRef": "Duplicate Rate"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Jobs"
+                }
+              },
+              "queryRef": "fact_jobs.Jobs",
+              "nativeQueryRef": "Jobs"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Missing Salary %"
+                }
+              },
+              "queryRef": "fact_jobs.Missing Salary %",
+              "nativeQueryRef": "Missing Salary %"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Missing Location %"
+                }
+              },
+              "queryRef": "fact_jobs.Missing Location %",
+              "nativeQueryRef": "Missing Location %"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Missing Posted Date %"
+                }
+              },
+              "queryRef": "fact_jobs.Missing Posted Date %",
+              "nativeQueryRef": "Missing Posted Date %"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Median Days Open"
+                }
+              },
+              "queryRef": "fact_jobs.Median Days Open",
+              "nativeQueryRef": "Median Days Open"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Measure": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "fact_jobs"
+                  }
+                },
+                "Property": "Jobs"
+              }
+            },
+            "direction": "Descending"
+          }
+        ],
+        "isDefaultSort": false
+      }
+    },
+    "drillFilterOtherVisuals": true,
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Per source'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

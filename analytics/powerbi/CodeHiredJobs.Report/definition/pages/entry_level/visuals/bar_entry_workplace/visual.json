@@ -1,0 +1,78 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "bar_entry_workplace",
+  "position": {
+    "x": 432,
+    "y": 270,
+    "z": 9000,
+    "width": 380,
+    "height": 200,
+    "tabOrder": 9000
+  },
+  "visual": {
+    "visualType": "clusteredBarChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dim_workplace"
+                    }
+                  },
+                  "Property": "workplace"
+                }
+              },
+              "queryRef": "dim_workplace.workplace",
+              "nativeQueryRef": "workplace"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "% Entry-Level"
+                }
+              },
+              "queryRef": "fact_jobs.% Entry-Level",
+              "nativeQueryRef": "% Entry-Level"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true,
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Entry-level share by workplace'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

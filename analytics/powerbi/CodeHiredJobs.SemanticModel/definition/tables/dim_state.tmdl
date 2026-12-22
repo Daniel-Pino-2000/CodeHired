@@ -1,0 +1,27 @@
+table dim_state
+
+	column state_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: state_key
+
+	column state
+		dataType: string
+		summarizeBy: none
+		sourceColumn: state
+
+	column state_name
+		dataType: string
+		summarizeBy: none
+		sourceColumn: state_name
+
+	partition dim_state = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "dim_state.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Typed = Table.TransformColumnTypes(Promoted, {{"state_key", Int64.Type}, {"state", type text}, {"state_name", type text}}, "en-US")
+				in
+				    Typed

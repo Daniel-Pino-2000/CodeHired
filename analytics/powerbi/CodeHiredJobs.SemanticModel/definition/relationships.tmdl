@@ -1,0 +1,37 @@
+relationship fact_jobs_date_key__dim_date
+	fromColumn: fact_jobs.date_key
+	toColumn: dim_date.date_key
+
+relationship fact_jobs_closed_date_key__dim_date
+	isActive: false
+	fromColumn: fact_jobs.closed_date_key
+	toColumn: dim_date.date_key
+
+relationship fact_jobs_level_key__dim_level
+	fromColumn: fact_jobs.level_key
+	toColumn: dim_level.level_key
+
+relationship fact_jobs_workplace_key__dim_workplace
+	fromColumn: fact_jobs.workplace_key
+	toColumn: dim_workplace.workplace_key
+
+relationship fact_jobs_state_key__dim_state
+	fromColumn: fact_jobs.state_key
+	toColumn: dim_state.state_key
+
+relationship fact_jobs_source_key__dim_source
+	fromColumn: fact_jobs.source_key
+	toColumn: dim_source.source_key
+
+relationship job_technologies_job_key__fact_jobs
+	crossFilteringBehavior: bothDirections
+	fromColumn: job_technologies.job_key
+	toColumn: fact_jobs.job_key
+
+relationship job_technologies_technology_key__dim_technology
+	fromColumn: job_technologies.technology_key
+	toColumn: dim_technology.technology_key
+
+relationship source_quality_source_key__dim_source
+	fromColumn: source_quality.source_key
+	toColumn: dim_source.source_key

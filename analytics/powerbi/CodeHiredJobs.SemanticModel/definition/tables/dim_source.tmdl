@@ -1,0 +1,33 @@
+table dim_source
+
+	column source_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: source_key
+
+	column source
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: source
+
+	column source_label
+		dataType: string
+		summarizeBy: none
+		sourceColumn: source_label
+
+	column source_kind
+		dataType: string
+		summarizeBy: none
+		sourceColumn: source_kind
+
+	partition dim_source = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "dim_source.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Typed = Table.TransformColumnTypes(Promoted, {{"source_key", Int64.Type}, {"source", type text}, {"source_label", type text}, {"source_kind", type text}}, "en-US")
+				in
+				    Typed

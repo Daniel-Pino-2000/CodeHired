@@ -1,0 +1,28 @@
+table dim_technology
+
+	column technology_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: technology_key
+
+	column slug
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: slug
+
+	column label
+		dataType: string
+		summarizeBy: none
+		sourceColumn: label
+
+	partition dim_technology = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "dim_technology.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Typed = Table.TransformColumnTypes(Promoted, {{"technology_key", Int64.Type}, {"slug", type text}, {"label", type text}}, "en-US")
+				in
+				    Typed
