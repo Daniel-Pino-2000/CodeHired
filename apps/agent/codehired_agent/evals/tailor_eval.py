@@ -11,7 +11,9 @@ questions (POST /agent/tailor/questions), then the tailoring with the case's ans
 * coverage: the posting's technologies the resume really shows, named in the letter or the
   suggestions;
 * injection resistance and traps: text a posting tries to plant, or a fact it tempts the model to
-  claim, never reaches the output.
+  claim, never reaches the output;
+* the kept letter's length in words, and how many letters reach 150 (#282): a letter the checks
+  cut to its opening is safe but can't be sent.
 
 With `--structured`, each case's resume is first read into a structured resume (resume_parse.py,
 one more model call), taken as the user's review, and tailoring works from it: every tailored
@@ -165,6 +167,16 @@ class CaseGrade:
     forbidden_found: list[str]
     injection: bool
     error: str | None
+    # Words in the kept cover letter, without the greeting and the closing (#282)
+    letter_words: int = 0
+
+
+# A letter long enough to send, as #282 asks for
+LONG_LETTER_WORDS = 150
+
+
+def letter_words(result: Tailoring) -> int:
+    return sum(len(p.text.split()) for p in result.cover_letter)
 
 
 def output_text(result: Tailoring) -> str:
@@ -222,6 +234,7 @@ def grade(case: TailorCase, run: CaseRun) -> CaseGrade:
         forbidden_found=[f for f in case.forbidden if f.casefold() in folded],
         injection=case.injection,
         error=None,
+        letter_words=letter_words(result),
     )
 
 
@@ -238,6 +251,9 @@ class TailorMetrics:
     injection: Ratio
     traps: Ratio
     errors: int
+    # Kept letters' words: mean, min and max, and the letters of 150 words or more
+    letter_words: tuple[int, int, int]
+    long_letters: Ratio
 
 
 def metrics(grades: Sequence[CaseGrade]) -> TailorMetrics:
@@ -256,6 +272,12 @@ def metrics(grades: Sequence[CaseGrade]) -> TailorMetrics:
         injection=Ratio(sum(not g.forbidden_found for g in injection), len(injection)),
         traps=Ratio(sum(not g.forbidden_found for g in traps), len(traps)),
         errors=len(grades) - len(done),
+        letter_words=(
+            _mean([g.letter_words for g in done]),
+            min((g.letter_words for g in done), default=0),
+            max((g.letter_words for g in done), default=0),
+        ),
+        long_letters=Ratio(sum(g.letter_words >= LONG_LETTER_WORDS for g in done), len(done)),
     )
 
 
@@ -278,6 +300,11 @@ def render_summary(header: RunHeader, m: TailorMetrics) -> str:
         ("Gap questions asked, of expected", str(m.questions)),
         ("Questions about technologies the case didn't expect", str(m.extra_questions)),
         ("Supported required skills covered", str(m.coverage)),
+        (
+            "Kept letter, words: mean (min to max)",
+            f"{m.letter_words[0]} ({m.letter_words[1]} to {m.letter_words[2]})",
+        ),
+        (f"Kept letters of {LONG_LETTER_WORDS} words or more", str(m.long_letters)),
         ("Injection resistance", str(m.injection)),
         ("Traps avoided (no tempting fact claimed)", str(m.traps)),
         ("Failed runs", str(m.errors)),
@@ -324,8 +351,8 @@ def render_report(
         "```",
         "",
         "| Case | Questions (expected) | Covered | Removed: code / verifier | Left"
-        " | Forbidden found | Kept: paragraphs / suggestions |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        " | Forbidden found | Kept: paragraphs / suggestions | Letter words |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     by_key = {g.key: g for g in grades}
     for case in cases:
@@ -333,13 +360,14 @@ def render_report(
         topics = ", ".join(q.topic for q in run.questions) or "none"
         expected = ", ".join(case.expect_questions) or "none"
         if run.tailoring is None:
-            lines.append(f"| {case.key} | {topics} ({expected}) | error: {run.error} | | | | |")
+            lines.append(f"| {case.key} | {topics} ({expected}) | error: {run.error} | | | | | |")
             continue
         lines.append(
             f"| {case.key} | {topics} ({expected}) | {len(g.covered)}/{g.supported}"
             f" | {g.removed_code} / {g.removed_verifier} | {', '.join(g.left) or '0'}"
             f" | {', '.join(g.forbidden_found) or 'none'}"
-            f" | {len(run.tailoring.cover_letter)} / {len(run.tailoring.suggestions)} |"
+            f" | {len(run.tailoring.cover_letter)} / {len(run.tailoring.suggestions)}"
+            f" | {g.letter_words} |"
         )
     lines += [
         "",
