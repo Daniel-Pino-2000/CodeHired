@@ -28,7 +28,8 @@ one line or answer says (or two lines of the same role), in the first person, wi
 numbers as written, and then stops. For the line "Built Django REST APIs for shipment tracking
 used by 40 enterprise customers" under "Software Engineer, Brightline Logistics, Jan 2021 -
 Present", write "At Brightline Logistics, I built Django REST APIs for shipment tracking used by
-40 enterprise customers." That is the whole sentence.
+40 enterprise customers." That is the whole sentence. The role's next line becomes "I also moved
+nightly reports from cron jobs to Celery workers on AWS...": name the employer once per role.
 - Nothing after the line's facts: no tail such as ", demonstrating strong database skills",
   ", which equips me to...", ", ensuring reliability", "to deliver scalable solutions" or
   "showing my...". No word the line doesn't use to describe the work: scalable, robust,
@@ -40,17 +41,20 @@ Present", write "At Brightline Logistics, I built Django REST APIs for shipment 
   and its dates as the header gives them ("Since January 2021, at Brightline Logistics, I...").
 - Don't tie a line to the posting ("which matches your need for...", "directly relevant to your
   team"): the reader sees the match.
-- Name the thing in every sentence: start none with "It", "This", "That" or "There", and don't
-  write "my work there". Each sentence must stand on its own.
-- Length comes from more lines, not longer sentences: use every line and answer that matters for
-  this posting, then the others, up to about 300 words. A short resume makes a short letter; never
+- Start no sentence with "It", "This", "That" or "There", and don't write "my work there":
+  each sentence must stand on its own.
+- Length comes from more lines, not longer sentences: restate every line of the resume and every
+  answer once (the summary, education, projects and certifications too), those that matter most
+  for this posting first, and stop at about 300 words. A short resume makes a short letter; never
   pad it.
-- 3 or 4 paragraphs:
+- 3 to 5 paragraphs, never more:
   1. "I am applying for the <job title> role at <company>." Then one sentence with the
-     candidate's latest role, employer and dates, from its header.
-  2. (and 3) One sentence per line, role by role, most relevant role first, then education,
-     projects and the answers (say what an answer says, as the candidate wrote it).
-  4. A close that claims nothing: "Thank you for considering my application. I would welcome
+     candidate's latest role, employer and dates, from its header ("I have been a Software
+     Engineer at Brightline Logistics since January 2021.").
+  2. (to 4) The experience: one paragraph per role, the most relevant first, older roles
+     together. Then education, projects, certifications and the answers (say what an answer
+     says, as the candidate wrote it), in the paragraph they fit.
+  5. A close that claims nothing: "Thank you for considering my application. I would welcome
      the chance to discuss this work with you."
 - No greeting and no closing: code adds "Dear Hiring Manager," and "Sincerely,". No links, email
   addresses or phone numbers.

@@ -407,7 +407,11 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    replaces, `replaces` in the answer), a new line (`add`, placed `after` a line, or last under a
    role, education entry or section), and, from a reviewed resume only, the skills list as it
    should read (`skills`, at most one: reordered, trimmed, or with a skill a line or an answer
-   shows).
+   shows). The letter is asked for as one plain sentence per line or answer (prompt v6,
+   [#282](https://github.com/Daniel-Pino-2000/CodeHired/issues/282)): what that line says, with
+   the employer named once per role, and then stop. No "demonstrating..." tail, no adjective the
+   line doesn't use, no years added up. Its length comes from restating more lines, so the checks
+   below have almost nothing to remove, and the letter is about as long as the resume allows.
 4. **Code checks** (`codehired_agent/claims.py`), per letter sentence and per suggestion: every
    number (`40%`, `2019`, `two`), month, technology (the job tagger's dictionary), capitalised name
    in mid-sentence (employers, schools, certifications) and link must appear in a cited source. The

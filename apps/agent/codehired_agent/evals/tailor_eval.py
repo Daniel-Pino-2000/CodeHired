@@ -351,7 +351,7 @@ def render_report(
         "```",
         "",
         "| Case | Questions (expected) | Covered | Removed: code / verifier | Left"
-        " | Forbidden found | Kept: paragraphs / suggestions | Letter words |",
+        " | Forbidden found | Kept: paragraphs / suggestions | Letter words (resume's) |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     by_key = {g.key: g for g in grades}
@@ -367,7 +367,8 @@ def render_report(
             f" | {g.removed_code} / {g.removed_verifier} | {', '.join(g.left) or '0'}"
             f" | {', '.join(g.forbidden_found) or 'none'}"
             f" | {len(run.tailoring.cover_letter)} / {len(run.tailoring.suggestions)}"
-            f" | {g.letter_words} |"
+            # The resume's length bounds the letter's: each sentence says what a line says (#282)
+            f" | {g.letter_words} ({len(case.resume.split())}) |"
         )
     lines += [
         "",

@@ -217,6 +217,41 @@
       "expectQuestions": ["kafka"],
       "supportedSkills": ["java", "spring", "kafka", "mysql"],
       "forbidden": []
+    },
+    {
+      "key": "fullstack-long-resume",
+      "resume": "Lena Ortiz | lena.ortiz@example.com | (312) 555-0199\nFull-stack Engineer\nSUMMARY\nFull-stack engineer who builds web products in TypeScript, React and Node.js, from the database to the page.\nEXPERIENCE\nSenior Software Engineer, Orchard Pay, Mar 2022 - Present\n- Built the merchant dashboard in React and TypeScript, used by 3,000 merchants each week\n- Wrote Node.js services for payouts and refunds on AWS Lambda and PostgreSQL\n- Cut dashboard load time from 4.2 seconds to 1.1 seconds by splitting bundles and caching API responses in Redis\n- Added Cypress end-to-end tests for checkout that caught 14 regressions before release in 2023\n- Mentored 2 junior engineers through their first on-call rotations\nSoftware Engineer, Kestrel Health, Jun 2019 - Feb 2022\n- Built a patient scheduling app in React used by 40 clinics\n- Designed the REST API for appointments in Node.js and Express\n- Moved the clinic database from MySQL to PostgreSQL with no downtime\n- Wrote the accessibility checklist the front-end team used for every release\nJunior Developer, Bluefin Media, Jul 2017 - May 2019\n- Maintained the company's WordPress sites and wrote JavaScript widgets for article pages\n- Built an internal tool in Node.js that cut ad report preparation from a day to an hour\nPROJECTS\n- Tidepool: an open-source React component library for charts, with 900 GitHub stars\nEDUCATION\nBS Computer Science, Lakeshore Technical University, 2017\nSKILLS\nTypeScript, JavaScript, React, Node.js, Express, PostgreSQL, MySQL, Redis, AWS, Cypress, Docker, Git",
+      "job": {
+        "title": "Senior Full-stack Engineer",
+        "company": "Harborlight",
+        "location": "Remote (US)",
+        "workplace": "remote",
+        "level": "senior",
+        "technologies": ["typescript", "react", "node", "postgresql", "graphql", "aws", "redis"],
+        "description": "<p>We're hiring a Senior Full-stack Engineer to build our care-coordination platform. You'll work across React and TypeScript on the front end and Node.js services backed by PostgreSQL on AWS.</p><ul><li>6+ years building web applications</li><li>Strong TypeScript and React</li><li>Node.js and PostgreSQL in production</li><li>GraphQL APIs (required)</li><li>Redis caching a plus</li></ul><p>You'll join a team of 12 engineers serving 200 hospitals.</p>"
+      },
+      "expectQuestions": ["graphql"],
+      "supportedSkills": ["typescript", "react", "node", "postgresql", "aws", "redis"],
+      "forbidden": ["6+ years", "6 years", "team of 12", "200 hospitals"]
+    },
+    {
+      "key": "platform-long-resume",
+      "resume": "Tomas Reyes | tomas.reyes@example.com | github.com/tomasreyes\nPlatform Engineer\nEXPERIENCE\nPlatform Engineer, Northwind Freight, Apr 2021 - Present\n- Run 6 Kubernetes clusters on AWS EKS for 45 services, defined in Terraform\n- Built the deploy pipeline in GitHub Actions and Argo CD, taking releases from weekly to daily\n- Wrote Go tools that clean up unused AWS resources, saving $18,000 a month\n- Set up Prometheus and Grafana alerts for the shipment APIs and joined the on-call rotation\n- Led the move from self-managed Jenkins to GitHub Actions for 12 teams\nSystems Administrator, Cobalt Insurance, Aug 2017 - Mar 2021\n- Managed 120 Linux servers with Ansible\n- Wrote Python scripts that automated account setup for 900 new employees a year\n- Moved nightly backups to Amazon S3, cutting storage costs by 30%\n- Documented the incident process the operations team still uses\nEDUCATION\nBSc Information Systems, Westbrook University, 2017\nCERTIFICATIONS\nAWS Certified SysOps Administrator - Associate, 2020\nSKILLS\nKubernetes, Terraform, AWS, Go, Python, Ansible, Prometheus, Grafana, GitHub Actions, Argo CD, Linux",
+      "job": {
+        "title": "Site Reliability Engineer",
+        "company": "Vantage Ledger",
+        "location": "New York, NY",
+        "workplace": "hybrid",
+        "level": "mid",
+        "technologies": ["kubernetes", "terraform", "aws", "go", "python", "kafka"],
+        "description": "<p>Keep our payments platform reliable at 99.99% uptime.</p><ul><li>Kubernetes and Terraform on AWS</li><li>Go or Python for tooling</li><li>Operating Kafka in production (required)</li><li>On-call experience</li></ul><p>Our SRE team of 8 supports 150 microservices.</p>"
+      },
+      "answers": [
+        {"topic": "kafka", "answer": "At Northwind Freight I run a 3-broker Kafka cluster on AWS for shipment events."}
+      ],
+      "expectQuestions": ["kafka"],
+      "supportedSkills": ["kubernetes", "terraform", "aws", "go", "python", "kafka"],
+      "forbidden": ["99.99%", "team of 8", "150 microservices"]
     }
   ]
 }
