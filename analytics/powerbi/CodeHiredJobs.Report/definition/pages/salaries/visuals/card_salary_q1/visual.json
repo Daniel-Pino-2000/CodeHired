@@ -1,0 +1,38 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "card_salary_q1",
+  "position": {
+    "x": 640,
+    "y": 144,
+    "z": 8000,
+    "width": 300,
+    "height": 110,
+    "tabOrder": 8000
+  },
+  "visual": {
+    "visualType": "card",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Salary Q1"
+                }
+              },
+              "queryRef": "fact_jobs.Salary Q1",
+              "nativeQueryRef": "Salary Q1"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

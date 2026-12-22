@@ -1,0 +1,120 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "table_tech",
+  "position": {
+    "x": 592,
+    "y": 144,
+    "z": 7000,
+    "width": 672,
+    "height": 556,
+    "tabOrder": 7000
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dim_technology"
+                    }
+                  },
+                  "Property": "label"
+                }
+              },
+              "queryRef": "dim_technology.label",
+              "nativeQueryRef": "label"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Jobs"
+                }
+              },
+              "queryRef": "fact_jobs.Jobs",
+              "nativeQueryRef": "Jobs"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Technology Share"
+                }
+              },
+              "queryRef": "fact_jobs.Technology Share",
+              "nativeQueryRef": "Technology Share"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Week-over-Week Change"
+                }
+              },
+              "queryRef": "fact_jobs.Week-over-Week Change",
+              "nativeQueryRef": "Week-over-Week Change"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Measure": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "fact_jobs"
+                  }
+                },
+                "Property": "Jobs"
+              }
+            },
+            "direction": "Descending"
+          }
+        ],
+        "isDefaultSort": false
+      }
+    },
+    "drillFilterOtherVisuals": true,
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Share of postings and change from the previous week'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

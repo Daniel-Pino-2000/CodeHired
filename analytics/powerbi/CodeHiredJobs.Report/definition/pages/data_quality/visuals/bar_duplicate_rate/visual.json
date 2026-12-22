@@ -1,0 +1,96 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "bar_duplicate_rate",
+  "position": {
+    "x": 642,
+    "y": 460,
+    "z": 8000,
+    "width": 622,
+    "height": 240,
+    "tabOrder": 8000
+  },
+  "visual": {
+    "visualType": "clusteredBarChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dim_source"
+                    }
+                  },
+                  "Property": "source_label"
+                }
+              },
+              "queryRef": "dim_source.source_label",
+              "nativeQueryRef": "source_label"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "source_quality"
+                    }
+                  },
+                  "Property": "Duplicate Rate"
+                }
+              },
+              "queryRef": "source_quality.Duplicate Rate",
+              "nativeQueryRef": "Duplicate Rate"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Measure": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "source_quality"
+                  }
+                },
+                "Property": "Duplicate Rate"
+              }
+            },
+            "direction": "Descending"
+          }
+        ],
+        "isDefaultSort": false
+      }
+    },
+    "drillFilterOtherVisuals": true,
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Share of listings that duplicate another source'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

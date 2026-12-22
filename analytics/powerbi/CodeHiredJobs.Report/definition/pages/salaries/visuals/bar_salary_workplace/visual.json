@@ -1,0 +1,78 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "bar_salary_workplace",
+  "position": {
+    "x": 432,
+    "y": 270,
+    "z": 11000,
+    "width": 380,
+    "height": 200,
+    "tabOrder": 11000
+  },
+  "visual": {
+    "visualType": "clusteredBarChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dim_workplace"
+                    }
+                  },
+                  "Property": "workplace"
+                }
+              },
+              "queryRef": "dim_workplace.workplace",
+              "nativeQueryRef": "workplace"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_jobs"
+                    }
+                  },
+                  "Property": "Median Salary"
+                }
+              },
+              "queryRef": "fact_jobs.Median Salary",
+              "nativeQueryRef": "Median Salary"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true,
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Median salary by workplace'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

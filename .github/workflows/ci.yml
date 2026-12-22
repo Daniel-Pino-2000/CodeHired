@@ -110,6 +110,35 @@ jobs:
         working-directory: .
         run: uv run --frozen --directory apps/agent pytest
 
+  analytics:
+    name: Analytics (ruff, pyright, pytest)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: analytics
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: analytics/uv.lock
+
+      - name: Install
+        run: uv sync --frozen
+
+      - name: Lint
+        run: uv run ruff check . && uv run ruff format --check .
+
+      - name: Typecheck
+        run: uv run pyright
+
+      # No network or database: the tests build a fictional jobs database, export it, and run the
+      # cleaning, the statistics, the Power BI tables and the whole notebook on it
+      - name: Test
+        run: uv run pytest
+        env:
+          MPLBACKEND: Agg
+
   e2e:
     name: End-to-end (Playwright)
     runs-on: ubuntu-24.04

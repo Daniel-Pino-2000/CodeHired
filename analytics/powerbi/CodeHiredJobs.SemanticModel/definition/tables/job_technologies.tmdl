@@ -1,0 +1,24 @@
+/// Bridge: one row per posting and technology it names.
+table job_technologies
+
+	column job_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: job_key
+
+	column technology_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: technology_key
+
+	partition job_technologies = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "job_technologies.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Typed = Table.TransformColumnTypes(Promoted, {{"job_key", Int64.Type}, {"technology_key", Int64.Type}}, "en-US")
+				in
+				    Typed

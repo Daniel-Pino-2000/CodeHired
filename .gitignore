@@ -46,3 +46,11 @@ apps/agent/build/
 e2e/.tmp/
 test-results/
 playwright-report/
+
+# Analytics (#288): raw postings and the tables built from them stay local; only aggregates are
+# published (the notebook's outputs, docs/analytics/)
+analytics/.env
+analytics/data/
+analytics/powerbi/data/
+analytics/powerbi/**/.pbi/localSettings.json
+analytics/powerbi/**/.pbi/cache.abf

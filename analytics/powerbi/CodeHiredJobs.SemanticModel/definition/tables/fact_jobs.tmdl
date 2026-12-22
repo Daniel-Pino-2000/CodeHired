@@ -1,0 +1,181 @@
+/// One row per canonical US posting.
+table fact_jobs
+
+	/// Canonical US postings in context.
+	measure Jobs = COUNTROWS ( fact_jobs )
+		formatString: #,0
+
+	/// Postings with a plausible yearly salary.
+	measure 'Jobs With Salary' = CALCULATE ( [Jobs], fact_jobs[has_salary] = 1 )
+		formatString: #,0
+
+	/// Share of postings with a salary: state it beside every salary visual.
+	measure 'Salary Coverage' = DIVIDE ( [Jobs With Salary], [Jobs] )
+		formatString: 0%
+
+	/// Median salary midpoint; postings without a salary are ignored.
+	measure 'Median Salary' = MEDIAN ( fact_jobs[salary_mid] )
+		formatString: $#,0
+
+	/// 25th percentile of the salary midpoint.
+	measure 'Salary Q1' = PERCENTILE.INC ( fact_jobs[salary_mid], 0.25 )
+		formatString: $#,0
+
+	/// 75th percentile of the salary midpoint.
+	measure 'Salary Q3' = PERCENTILE.INC ( fact_jobs[salary_mid], 0.75 )
+		formatString: $#,0
+
+	/// Share of postings that are fully remote.
+	measure '% Remote' = DIVIDE ( CALCULATE ( [Jobs], KEEPFILTERS ( dim_workplace[workplace] = "remote" ) ), [Jobs] )
+		formatString: 0.0%
+
+	/// Intern and junior postings.
+	measure 'Entry-Level Jobs' = CALCULATE ( [Jobs], KEEPFILTERS ( dim_level[is_entry_level] = TRUE () ) )
+		formatString: #,0
+
+	/// Share of postings that are intern or junior.
+	measure '% Entry-Level' = DIVIDE ( [Entry-Level Jobs], [Jobs] )
+		formatString: 0.0%
+
+	/// Postings in the week before the latest week in context.
+	measure 'Jobs Previous Week' =
+			VAR thisWeek = MAX ( dim_date[week_start] )
+			RETURN
+			    CALCULATE ( [Jobs], REMOVEFILTERS ( dim_date ), dim_date[week_start] = thisWeek - 7 )
+		formatString: #,0
+
+	/// Change in postings from the previous week to the latest week in context.
+	measure 'Week-over-Week Change' =
+			VAR thisWeek = MAX ( dim_date[week_start] )
+			VAR current = CALCULATE ( [Jobs], REMOVEFILTERS ( dim_date ), dim_date[week_start] = thisWeek )
+			RETURN DIVIDE ( current - [Jobs Previous Week], [Jobs Previous Week] )
+		formatString: +0%;-0%;0%
+
+	/// Median days from posted to closed, closed postings only (biased short: the notebook's Kaplan-Meier median counts open postings too).
+	measure 'Median Days Open' = MEDIAN ( fact_jobs[days_open] )
+		formatString: 0.0
+
+	/// Postings still listed at export time.
+	measure 'Open Jobs' = CALCULATE ( [Jobs], fact_jobs[is_open] = 1 )
+		formatString: #,0
+
+	/// Share of postings with no usable salary.
+	measure 'Missing Salary %' = 1 - [Salary Coverage]
+		formatString: 0%
+
+	/// Share of non-remote postings with no state.
+	measure 'Missing Location %' = DIVIDE ( CALCULATE ( [Jobs], fact_jobs[has_location] = 0 ), [Jobs] )
+		formatString: 0%
+
+	/// Share of postings whose source gave no posting date.
+	measure 'Missing Posted Date %' = DIVIDE ( CALCULATE ( [Jobs], fact_jobs[has_posted_at] = 0 ), [Jobs] )
+		formatString: 0%
+
+	/// Share of postings in context that name the technology.
+	measure 'Technology Share' = DIVIDE ( [Jobs], CALCULATE ( [Jobs], REMOVEFILTERS ( dim_technology ) ) )
+		formatString: 0.0%
+
+	column job_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: job_key
+
+	column date_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column closed_date_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: closed_date_key
+
+	column level_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: level_key
+
+	column workplace_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: workplace_key
+
+	column state_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: state_key
+
+	column source_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: source_key
+
+	column salary_min
+		dataType: double
+		formatString: $#,0
+		summarizeBy: none
+		sourceColumn: salary_min
+
+	column salary_max
+		dataType: double
+		formatString: $#,0
+		summarizeBy: none
+		sourceColumn: salary_max
+
+	column salary_mid
+		dataType: double
+		formatString: $#,0
+		summarizeBy: none
+		sourceColumn: salary_mid
+
+	column salary_flag
+		dataType: string
+		summarizeBy: none
+		sourceColumn: salary_flag
+
+	column has_salary
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: has_salary
+
+	column has_location
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: has_location
+
+	column has_posted_at
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: has_posted_at
+
+	column is_open
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: is_open
+
+	column days_open
+		dataType: double
+		formatString: 0.0
+		summarizeBy: none
+		sourceColumn: days_open
+
+	partition fact_jobs = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "fact_jobs.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Typed = Table.TransformColumnTypes(Promoted, {{"job_key", Int64.Type}, {"date_key", Int64.Type}, {"closed_date_key", Int64.Type}, {"level_key", Int64.Type}, {"workplace_key", Int64.Type}, {"state_key", Int64.Type}, {"source_key", Int64.Type}, {"salary_min", type number}, {"salary_max", type number}, {"salary_mid", type number}, {"salary_flag", type text}, {"has_salary", Int64.Type}, {"has_location", Int64.Type}, {"has_posted_at", Int64.Type}, {"is_open", Int64.Type}, {"days_open", type number}}, "en-US")
+				in
+				    Typed

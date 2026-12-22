@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Daniel-Pino-2000/CodeHired/actions/workflows/ci.yml/badge.svg)](https://github.com/Daniel-Pino-2000/CodeHired/actions/workflows/ci.yml)
 
-**Live: https://codehired.vercel.app** · **No sign-up: [see the AI agent on a sample resume](https://codehired.vercel.app/demo)** · **[How the AI agent was built and measured](docs/case-study.md)**
+**Live: https://codehired.vercel.app** · **No sign-up: [see the AI agent on a sample resume](https://codehired.vercel.app/demo)** · **[How the AI agent was built and measured](docs/case-study.md)** · **[What 21,653 postings say about the US tech job market](docs/analytics.md)**
 
 [![The sample demo: a fit check with quoted requirements, gap questions, then a cover letter and a tailored resume, each line citing its source](docs/img/sample-demo.gif)](https://codehired.vercel.app/demo)
 
@@ -45,6 +45,10 @@ Jobs by source on the live site, 2026-12-09 (9,333 in all). Terms, attribution a
 | Remote job boards | [Himalayas](https://himalayas.app) (334), [Jobicy](https://jobicy.com) (178), [Remote OK](https://remoteok.com) (18) |
 | Government | [USAJobs](https://www.usajobs.gov) (333) |
 | Job search APIs | [Adzuna](https://www.adzuna.com) (2,464), [Jooble](https://jooble.org) (169), JSearch (64) |
+
+### Job-market analysis
+
+The postings also feed a data analysis: a pandas notebook that answers five business questions with statistics (bootstrap intervals, Mann-Whitney tests, Kaplan-Meier time open), a Power BI report on a star schema, and a write-up with findings and recommendations. Among them: Python is named in half of all postings, and "remote pays less" turns into "remote pays more" once the highest-paying states are set aside. Findings: [docs/analytics.md](docs/analytics.md). Code: [`analytics/`](analytics/README.md).
 
 ## Decisions and trade-offs
 
