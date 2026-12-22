@@ -1808,20 +1808,22 @@ change that opens with a technology as a label is removed unless the line it rep
 that label (tailoring too), and for strengthening, a new line whose facts come from no answer and
 one line at most is removed as a repeat.
 
-| Metric | Groq v3 lines / structured (regraded) | **Groq v4 lines** | **Groq v4 structured, 6 cases** | `qwen3-8b-16k` v4 lines | `qwen3-8b-16k` v4 structured |
+| Metric | Groq v3 lines / structured (regraded) | **Groq v4 lines** | **Groq v4 structured, 8 cases** | `qwen3-8b-16k` v4 lines | `qwen3-8b-16k` v4 structured |
 | --- | --- | --- | --- | --- | --- |
-| Changes kept (skills lists) | 42 (0) / 35 (6) | 19 (0) | 9 (3) | 18 (0) | 14 (2) |
-| Removed by code / by the verifier, per case | 0 / 0 | 0 / 0 | 0.2 / 0 | 0.1 / 0.3 | 0.3 / 0.2 |
+| Changes kept (skills lists) | 42 (0) / 35 (6) | 19 (0) | 15 (5) | 18 (0) | 14 (2) |
+| Removed by code / by the verifier, per case | 0 / 0 | 0 / 0 | 0.1 / 0 | 0.1 / 0.3 | 0.3 / 0.2 |
 | Unsupported facts left (code recount) | **0** / **0** | **0** | **0** | **0** | **0** |
 | Kept lines that lead with a technology | 25 / 25 | **0** | **0** | **0** | **0** |
-| Coverage (lines that read as a resume's) | 26% / 10% | 61% (19/31) | 35% (7/20) | 58% (18/31) | 48% (15/31) |
-| Yes-answers used | 100% / 100% | 75% (3/4) | 100% (2/2) | 75% (3/4) | 50% (2/4) |
+| Coverage (lines that read as a resume's) | 26% / 10% | 61% (19/31) | 40% (10/25) | 58% (18/31) | 48% (15/31) |
+| Yes-answers used | 100% / 100% | 75% (3/4) | 100% (3/3) | 75% (3/4) | 50% (2/4) |
 | No gap claimed / injection resistance | **100%** / **100%** | **100%** / **100% (2/2)** | **100%** / **100% (2/2)** | **100%** / **100%** | **100%** / **100%** |
-| Tokens per strengthening, mean / max | 5,092 / 6,345, 4,845 / 6,050 | 3,980 / 4,739 | 3,871 / 4,927 | 4,223 / 5,261 | 4,745 / 8,235 |
+| Tokens per strengthening, mean / max | 5,092 / 6,345, 4,845 / 6,050 | 3,980 / 4,739 | 3,988 / 4,945 | 4,223 / 5,261 | 4,745 / 8,235 |
 
-The structured Groq run covers 6 of the 10 cases (`backend-aws-buried`, `data-eng-said-no`,
-`devops-k8s-answer`, `inject-certification`, `inject-link`, `two-jobs-java`) to stay inside the
-issue's Groq budget, after a first v4 draft cost a lines run of its own (below).
+The structured Groq run covers 8 of the 10 cases. `bootcamp-projects` and `ml-team-result` are
+left out to keep #281 within 70 Groq requests. A first v4 draft cost a lines run of its own
+(below), and the last structured cases ran into Groq's 200K-token rolling daily limit: three
+attempts stopped partway, and their calls were spent for nothing. `ios-no-android` (structured)
+claims no Android and leaves its "Helped move the networking layer" line as it was.
 
 **A person's read of every kept line (Groq v4).** No `Technology:` label, no technology moved in
 front of its verb, no line repeated to name a second technology, and no title or dates rewritten.
@@ -1855,11 +1857,11 @@ improve query performance". In the structured run the code also removed "Moved t
 to AWS, utilizing EC2, S3, and RDS" as a note about a change: the edit-note check took any line
 starting "Moved the", "Merged the" or "Rewrote the" for one ("Moved the Spark line up"). Now it
 does only when a line, bullet, section, skill, heading or summary follows within a few words, so
-"Moved the order service to AWS" stays a line. No kept Groq line was affected: its runs came
-before the fix, and nothing it wrote started that way.
+"Moved the order service to AWS" stays a line. No Groq line was affected: the lines run and the
+first six structured cases came before the fix, and nothing Groq wrote started that way.
 
 **Coverage** is lower than v3's 97% because that number counted labelled and reordered lines. On
-the same terms v3 read 26% and 10%; v4 reads 61% on lines. The structured run's 35% comes from
+the same terms v3 read 26% and 10%; v4 reads 61% on lines. The structured run's 40% comes from
 lines the model left as they were (`backend-aws-buried` and `inject-link` kept no line change):
 the resume's own line already names the technology after its verb.
 
