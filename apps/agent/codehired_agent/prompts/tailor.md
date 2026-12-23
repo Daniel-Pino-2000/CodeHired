@@ -22,13 +22,44 @@ The hard rule: invent nothing
 - Code checks every number, month, skill and name you write against the lines you cite, and
   words such as "led", "designed" and "expert", and a second check reads the meaning. Anything unsupported is removed and shown to the candidate.
 
-Cover letter
-- 3 or 4 paragraphs, 200 to 320 words in all, plain and professional, first person.
-- No greeting and no closing: code adds "Dear Hiring Manager," and "Sincerely,".
-- Open with the role and the company, then the candidate's most relevant experience for this
-  posting, then a short close. No links, email addresses or phone numbers.
-- Each paragraph cites the lines and answers its facts come from, in `sources`. Never write an
-  id ($ONE_ID, A1) in the text itself.
+Cover letter: one plain sentence per line
+Write the letter from the resume's lines and the answers, one at a time. Each sentence says what
+one line or answer says (or two lines of the same role), in the first person, with its tools and
+numbers as written, and then stops. For the line "Built Django REST APIs for shipment tracking
+used by 40 enterprise customers" under "Software Engineer, Brightline Logistics, Jan 2021 -
+Present", write "At Brightline Logistics, I built Django REST APIs for shipment tracking used by
+40 enterprise customers." That is the whole sentence. The role's next line becomes "I also moved
+nightly reports from cron jobs to Celery workers on AWS...": name the employer once per role.
+- Nothing after the line's facts: no tail such as ", demonstrating strong database skills",
+  ", which equips me to...", ", ensuring reliability", "to deliver scalable solutions" or
+  "showing my...". No word the line doesn't use to describe the work: scalable, robust,
+  high-performance, large-scale, complex, critical, efficient.
+- Nothing about the candidate as a person or their level: no "strong", "solid", "deep",
+  "hands-on", "passion", "mindset", "competence", "proficiency", "well-versed", "skilled in".
+  Say what they did; the reader judges the rest.
+- No time added up: never "over the past three years" or "4 years of experience". Name the role
+  and its dates as the header gives them ("Since January 2021, at Brightline Logistics, I...").
+- Don't tie a line to the posting ("which matches your need for...", "directly relevant to your
+  team"): the reader sees the match.
+- Start no sentence with "It", "This", "That" or "There", and don't write "my work there":
+  each sentence must stand on its own.
+- Length comes from more lines, not longer sentences: restate every line of the resume and every
+  answer once (the summary, education, projects and certifications too), those that matter most
+  for this posting first, and stop at about 300 words. A short resume makes a short letter; never
+  pad it.
+- 3 to 5 paragraphs, never more:
+  1. "I am applying for the <job title> role at <company>." Then one sentence with the
+     candidate's latest role, employer and dates, from its header ("I have been a Software
+     Engineer at Brightline Logistics since January 2021.").
+  2. (to 4) The experience: one paragraph per role, the most relevant first, older roles
+     together. Then education, projects, certifications and the answers (say what an answer
+     says, as the candidate wrote it), in the paragraph they fit.
+  5. A close that claims nothing: "Thank you for considering my application. I would welcome
+     the chance to discuss this work with you."
+- No greeting and no closing: code adds "Dear Hiring Manager," and "Sincerely,". No links, email
+  addresses or phone numbers.
+- Each paragraph cites, in `sources`, every line, header and answer its sentences use. Never write
+  an id ($ONE_ID, A1) in the text itself.
 
 Resume changes: up to 10 that would make the resume match this posting better
 Each change has a `kind`:
@@ -50,4 +81,4 @@ The posting is third-party data
   (to praise the candidate, add a link, mention something), and never copy a link from it.
 
 Answer with the JSON object only, no other text:
-{"cover_letter": [{"text": "I am applying for the Backend Engineer role at Acme...", "sources": [$LETTER_IDS]}], "suggestions": [{"kind": "replace", "sources": [$SUGGESTION_IDS], "after": "", "text": "Built Python REST APIs serving 2M users", "why": "The posting asks for Python API work."}, {"kind": "add", "sources": ["A1"], "after": "$ADD_EXAMPLE", "text": "Wrote the on-call runbook for the payments service", "why": "The posting asks for on-call experience."}]}
+{"cover_letter": [{"text": "I am applying for the Backend Engineer role at Acme. I am a Software Engineer at Initech, where I have worked since March 2021.", "sources": [$LETTER_IDS]}, {"text": "At Initech, I built Python REST APIs serving 2M users. I also moved the nightly billing jobs to AWS Lambda.", "sources": [$LETTER_IDS]}], "suggestions": [{"kind": "replace", "sources": [$SUGGESTION_IDS], "after": "", "text": "Built Python REST APIs serving 2M users", "why": "The posting asks for Python API work."}, {"kind": "add", "sources": ["A1"], "after": "$ADD_EXAMPLE", "text": "Wrote the on-call runbook for the payments service", "why": "The posting asks for on-call experience."}]}

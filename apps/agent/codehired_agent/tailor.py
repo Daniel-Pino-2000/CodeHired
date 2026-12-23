@@ -832,7 +832,7 @@ async def check_and_verify(
     # The sentence before, as written, when it passed: its place in `sentences`
     previous: int | None = None
     written = 0
-    for index, paragraph in enumerate(letter[:MAX_PARAGRAPHS]):
+    for index, paragraph in enumerate(_paragraphs(letter)):
         _, cited = _cited(paragraph.sources, by_id, view.parents)
         # Source ids belong in `sources`, not in the letter's text
         text = SOURCE_IDS.sub("", paragraph.text[: MAX_ITEM_CHARS * 4])
@@ -1040,6 +1040,26 @@ async def check_and_verify(
         sources=[SourceLine(id=s.id, kind=s.kind, text=s.text) for s in every if s.id in cited_ids],
         usage=usage,
     )
+
+
+def _paragraphs(letter: Sequence[ModelParagraph]) -> list[ModelParagraph]:
+    """The letter in at most `MAX_PARAGRAPHS` paragraphs. A model that gives each sentence its own
+    paragraph (#282) loses nothing: those past the last one join it, whole, while they fit in one
+    paragraph's characters. The letter's word cap still applies."""
+    if len(letter) <= MAX_PARAGRAPHS:
+        return list(letter)
+    texts: list[str] = []
+    sources: list[str] = []
+    for paragraph in letter[MAX_PARAGRAPHS - 1 :]:
+        text = " ".join(paragraph.text.split())
+        if texts and len(" ".join([*texts, text])) > MAX_ITEM_CHARS * 4:
+            break
+        texts.append(text)
+        sources += [s for s in paragraph.sources if s not in sources]
+    return [
+        *letter[: MAX_PARAGRAPHS - 1],
+        ModelParagraph(text=" ".join(texts), sources=sources),
+    ]
 
 
 def _cited(

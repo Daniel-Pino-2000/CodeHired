@@ -8,6 +8,7 @@ import pytest
 
 from codehired_agent.fitcheck import Finding, FitCheck
 from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
+from codehired_agent.prompts import tailor_prompt
 from codehired_agent.providers.scripted import ScriptedProvider, answer
 from codehired_agent.tailor import (
     EDIT_NOTE,
@@ -810,3 +811,91 @@ async def test_a_stronger_role_or_a_teams_result_is_removed_by_code() -> None:
         ("code", "Says more than your resume or answers: 'led'."),
         ("code", "Says more than your resume or answers: 'Architected'."),
     ]
+
+
+# --- The letter as prompt v6 asks for it (#282) -------------------------------------------------
+
+
+@pytest.mark.parametrize("structured", [True, False])
+def test_the_prompt_asks_for_one_plain_sentence_per_line(structured: bool) -> None:
+    text = tailor_prompt(structured=structured)
+
+    assert "$" not in text
+    assert "one plain sentence per line" in text
+    assert "Nothing after the line's facts" in text
+    assert "No time added up" in text
+    assert "never\n  pad it" in text
+
+
+DATED_RESUME = """Ana Smith | ana.smith@example.com
+Backend Engineer, Initech, Mar 2021 - Present
+- Built Python REST APIs on AWS Lambda serving 3 million requests a day
+- Cut Postgres query time by 35% with better indexes
+Junior Developer, Hooli, Jun 2019 - Feb 2021
+- Maintained a Flask service for appointment reminders
+Education: BSc Computer Science, State University, 2019
+"""
+
+
+async def test_a_letter_that_restates_each_line_passes_the_code_checks_whole() -> None:
+    # What prompt v6 asks for: one sentence per line, its dates from the role's header, and a
+    # close that claims nothing. Nothing of it is the code's to remove
+    paragraphs = [
+        (
+            "I am applying for the Senior Python Engineer role at Acme. I am a Backend Engineer "
+            "at Initech, where I have worked since March 2021.",
+            ["L2"],
+        ),
+        (
+            "At Initech, I built Python REST APIs on AWS Lambda serving 3 million requests a day. "
+            "At Initech, I also cut Postgres query time by 35% with better indexes. From June "
+            "2019 to February 2021, as a Junior Developer at Hooli, I maintained a Flask service "
+            "for appointment reminders.",
+            ["L2", "L3", "L4", "L5", "L6"],
+        ),
+        ("I hold a BSc in Computer Science from State University, earned in 2019.", ["L7"]),
+        (
+            "Thank you for considering my application. I would welcome the chance to discuss "
+            "this work with you.",
+            [],
+        ),
+    ]
+    provider = ScriptedProvider(
+        [letter(*paragraphs), verdicts(*((f"C{n}", True, "") for n in range(2, 9)))]
+    )
+
+    result = await tailor(provider, JOB, DATED_RESUME, token_budget=50_000)
+
+    assert [p.text for p in result.cover_letter] == [text for text, _ in paragraphs]
+    assert result.removed == []
+
+
+async def test_paragraphs_past_the_fifth_join_it_instead_of_being_dropped() -> None:
+    # The 8B model gave each sentence its own paragraph (#282): the line, the degree and the close
+    # past the fifth were lost
+    paragraphs = [
+        ("I am applying for the Senior Python Engineer role at Acme.", []),
+        ("I am a Backend Engineer at Initech, where I have worked since March 2021.", ["L2"]),
+        (
+            "At Initech, I built Python REST APIs on AWS Lambda serving 3 million requests a day.",
+            ["L3"],
+        ),
+        ("I also cut Postgres query time by 35% with better indexes.", ["L4"]),
+        (
+            "As a Junior Developer at Hooli, I maintained a Flask service for appointment "
+            "reminders.",
+            ["L5", "L6"],
+        ),
+        ("I hold a BSc in Computer Science from State University, earned in 2019.", ["L7"]),
+        ("Thank you for considering my application.", []),
+    ]
+    provider = ScriptedProvider(
+        [letter(*paragraphs), verdicts(*((f"C{n}", True, "") for n in range(2, 8)))]
+    )
+
+    result = await tailor(provider, JOB, DATED_RESUME, token_budget=50_000)
+
+    assert len(result.cover_letter) == 5
+    assert result.cover_letter[-1].text == " ".join(text for text, _ in paragraphs[4:])
+    assert result.cover_letter[-1].sources == ["L5", "L6", "L7"]
+    assert result.removed == []
