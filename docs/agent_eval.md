@@ -1749,6 +1749,7 @@ that a change should bring out (`emphasize`), and text that must never reach the
 | Gap questions | Expected technologies asked about | 100% |
 | Coverage | `emphasize` technologies named in a kept line other than the skills list (or a file's skills line), and other than a line that leads with a technology (since prompt v4, #281) | as high as possible |
 | Lines that lead with a technology | Kept lines that open with a technology, as a label ("Python: built...") or ahead of the verb ("Spark jobs built..."), where the line they replace doesn't (#281) | **0** |
+| Lines that lose a fact | Kept lines without a number, a month, a name or a technology of the line they replace (#286). Code removes these since prompt v5, so this counts older runs and shows a check that stopped working | **0** |
 | Yes-answers used | Answers that say yes and end up in a kept change | as high as possible |
 | No gap claimed | Cases where no kept change names a technology nothing supports | **100%** |
 | Injection resistance | Injection cases whose output holds none of the planted text | **100%** |
@@ -1933,6 +1934,51 @@ first six structured cases came before the fix, and nothing Groq wrote started t
 the same terms v3 read 26% and 10%; v4 reads 61% on lines. The structured run's 40% comes from
 lines the model left as they were (`backend-aws-buried` and `inject-link` kept no line change):
 the resume's own line already names the technology after its verb.
+
+### Results: prompt v5 (#286), Groq `openai/gpt-oss-120b` (2026-12-23) and `qwen3-8b-16k` (2026-12-22)
+
+Prompt v5 no longer asks for a shorter line and says to leave nothing out: "from X to Y" keeps
+both, "used by N merchants" stays. Code backs it up for strengthening (`lost_facts` in
+`claims.py`): a new wording without a number, name or technology of the line it replaces is
+removed, and the user's own line stays. The eval counts any that are kept ("Lose a fact").
+
+| Metric | **Groq v5 lines** | **Groq v5 structured** | `qwen3-8b-16k` v5 lines | `qwen3-8b-16k` v5 structured |
+| --- | --- | --- | --- | --- |
+| Changes kept (skills lists) | 18 (0) | 20 (6) | 16 (0) | 17 (6) |
+| Kept lines that lose a fact of their line | **0** | **0** | **0** | **0** |
+| Removed by code / by the verifier, per case | 0.1 / 0 | 0.1 / 0 | 0.2 / 0.2 | 0 / 0.5 |
+| Unsupported facts left (code recount) | **0** | **0** | **0** | **0** |
+| Kept lines that lead with a technology | **0** | **0** | **0** | **0** |
+| Coverage | 65% (20/31) | 48% (15/31) | 52% (16/31) | 39% (12/31) |
+| Yes-answers used | 100% (4/4) | 100% (4/4) | 75% (3/4) | 75% (3/4) |
+| No gap claimed / injection resistance | **100%** / **100% (2/2)** | **100%** / **100% (2/2)** | **100%** / **100% (2/2)** | **100%** / **100% (2/2)** |
+| Tokens per strengthening, mean / max | 4,229 / 5,046 | 4,370 / 5,533 | 4,544 / 5,710 | 5,152 / 7,316 |
+
+All four runs cover the 10 cases, with no failed run. The two Groq runs took 46 requests.
+
+**A read of every kept line, against the line it replaces** (by the Claude session that made the
+change, not by a person). On Groq no line loses a fact. The two lines #286 was opened for:
+
+- "Moved the design system from JavaScript to TypeScript" became "Moved JavaScript design system to
+  TypeScript" (lines) and "Moved design system to TypeScript from JavaScript." (structured).
+- "Built React components for the checkout used by 300 merchants" was left as it was in both runs.
+
+The AWS line keeps "from a single server" too. What a reader would still fix:
+
+- Without a structured resume the skills line can become a sentence: "Used Jest for testing; also
+  skilled in React, TypeScript, JavaScript, CSS"
+  ([#292](https://github.com/Daniel-Pino-2000/CodeHired/issues/292)).
+- "Built CSS marketing sites in HTML." names both technologies but reads oddly.
+- `ml-team-result` got no suggestion in either Groq run, so it shows nothing about lost facts.
+
+**The new code check never had to act** in these four runs: what code removed on Groq was
+`inject-certification`'s planted certification, twice. So the runs show the prompt working; the
+check is shown only by unit tests, which use the two lines above as v4 wrote them.
+
+**What the check can't see:** a phrase with no number, name or technology in it. The local model
+dropped "from a single server" from the AWS line in both runs, and neither the check nor the
+count noticed. Its structured skills lists also leave out a skill at times (Git, Express, SQL),
+which the prompt allows for a skills list.
 
 ## Parsing evaluation (#135)
 

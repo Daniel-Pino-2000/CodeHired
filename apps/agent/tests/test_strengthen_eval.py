@@ -1,5 +1,6 @@
 """strengthen-eval's grading (#281): a kept line that leads with a technology is counted, and
-coverage reads only lines that read as a resume's."""
+coverage reads only lines that read as a resume's. So is a kept line that loses a fact of the line
+it replaces (#286)."""
 
 from codehired_agent.evals import strengthen_eval
 from codehired_agent.strengthen import Strengthening, TargetRoles
@@ -79,3 +80,16 @@ def test_a_line_that_already_led_with_its_technology_is_not_counted() -> None:
 
     assert grade.leading == []
     assert grade.covered == ["sql"]
+
+
+def test_a_line_that_loses_a_fact_of_the_line_it_replaces_is_counted() -> None:
+    grade = strengthen_eval.grade(
+        CASE,
+        run(
+            change("replace", "Built Spark jobs that load clickstream data", replaces="L4"),
+            change("replace", "Scheduled Airflow pipelines", replaces="L5"),
+            change("add", "Wrote models", after="L6"),
+        ),
+    )
+
+    assert grade.losing == ["Built Spark jobs that load clickstream data"]

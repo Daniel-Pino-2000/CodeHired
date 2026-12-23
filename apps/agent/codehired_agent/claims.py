@@ -357,6 +357,24 @@ def problems(text: str, sources: Sequence[str], extra: Sequence[str] = ()) -> li
     return found
 
 
+def lost_facts(original: str, text: str) -> list[Problem]:
+    """The facts of `original` that its new wording `text` no longer states (#286): "used by 300
+    merchants" gone from a line that was only meant to name React sooner. The same reading as
+    `problems`, the other way round. Links aside: a source's are taken out, and no line may have
+    one."""
+    lost = [p for p in problems(original, [text]) if p.kind != "link"]
+    # A line in title case ("Built Internal Tools For Sales") has capitals that name nothing: only
+    # names such as EC2 and GitHub count there
+    words = [w for w in _WORD.findall(original)[1:] if len(w) > 3]
+    if sum(_is_title(w) for w in words) * 2 > len(words):
+        lost = [p for p in lost if p.kind != "name" or not _is_title(p.value)]
+    return lost
+
+
+def _is_title(word: str) -> bool:
+    return word[0].isupper() and word[1:].isalpha() and word[1:].islower()
+
+
 def relink(
     text: str, cited: Sequence[Source], every: Sequence[Source], extra: Sequence[str] = ()
 ) -> tuple[list[Source], list[Problem]]:

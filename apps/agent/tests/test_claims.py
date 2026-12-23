@@ -5,6 +5,7 @@ from codehired_agent.claims import (
     answer_sources,
     is_yes_answer,
     leans_on_previous,
+    lost_facts,
     names_only_the_job,
     overstatements,
     problems,
@@ -342,3 +343,24 @@ def test_a_job_title_with_a_unicode_hyphen_is_still_the_job() -> None:
     assert names_only_the_job(
         "I am applying for the Full\u2011Stack Engineer role at Parcelpoint.", job
     )
+
+
+def test_what_a_new_wording_of_a_line_leaves_out() -> None:
+    def lost(original: str, text: str) -> list[tuple[str, str]]:
+        return [(p.kind, p.value) for p in lost_facts(original, text)]
+
+    checkout = "- Built React components for the checkout used by 300 merchants"
+    assert lost(checkout, "Built React components for the checkout") == [("number", "300")]
+    assert lost(checkout, "Built React components for a 300-merchant checkout") == []
+    assert lost("Moved it from JavaScript to TypeScript", "Moved it to TypeScript") == [
+        ("skill", "javascript")
+    ]
+    # The same fact in other words is no loss
+    assert lost("Ran Postgres for two teams", "Ran PostgreSQL for 2 teams") == []
+    assert lost("Packaged services in Docker", "Dockerized services") == []
+    assert lost("Moved APIs to AWS (EC2, S3)", "Moved APIs to AWS EC2") == [("name", "S3")]
+    # A link was taken out of the source and no line may have one: nothing the line could keep
+    assert lost("Built the shop at [link] in React", "Built the React shop") == []
+    # Title case names nothing by itself, but EC2 is still a name
+    title = "Built Internal Tools For Sales Teams On EC2"
+    assert lost(title, "Built tools for sales teams") == [("name", "EC2")]

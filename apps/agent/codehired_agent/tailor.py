@@ -53,6 +53,7 @@ from codehired_agent.claims import (
     Source,
     answer_sources,
     leans_on_previous,
+    lost_facts,
     names_only_the_job,
     overstatements,
     relink,
@@ -126,6 +127,11 @@ TECHNOLOGY_LABEL = (
 # often only to name another technology
 REPEATS_A_LINE = (
     "It says again what one line of your resume already says, so it would only repeat that line."
+)
+# A new wording that drops a number, a name or a technology of the line it replaces (#286)
+LOSES_FACTS = (
+    "It leaves out {facts}, which your line has, so it would say less than your line does. Your "
+    "own line stays."
 )
 # "Python: ", "AWS (EC2, S3, RDS): ", "Java, Spring, SQL: ": a short label before a colon
 _LABEL = re.compile(r"^([^:\n]{1,40}):\s")
@@ -812,6 +818,7 @@ async def check_and_verify(
     job: Sequence[str] = (),
     verify_intro: Sequence[str] = (),
     one_line_adds: bool = True,
+    keep_facts: bool = False,
     usage: Usage,
     token_budget: int,
 ) -> Checked:
@@ -821,7 +828,9 @@ async def check_and_verify(
     no claim (the company); `job`: the job's title and company, so a sentence that only says the
     candidate applies for it is kept without the verifier (#205); `verify_intro`: what the
     verifier is told first; `one_line_adds`: False removes a new line whose facts all come from
-    one line of the resume (strengthening, #281: it only repeats that line)."""
+    one line of the resume (strengthening, #281: it only repeats that line); `keep_facts`: True
+    removes a new wording that drops a number, a name or a technology of the line it replaces
+    (strengthening, #286: with no job in mind, nothing the line says is beside the point)."""
     every = [*view.sources, *answers]
     by_id = {s.id.casefold(): s for s in every}
     order = {source_id: n for n, source_id in enumerate(view.replaceable)}
@@ -948,6 +957,15 @@ async def check_and_verify(
             removed.append(Removed(part="suggestion", text=text, reason=REPEATS_A_LINE, by="code"))
         elif kind == "add":
             changes.append(_Change("add", text, why, linked, after=after))
+        elif keep_facts and (lost := lost_facts(by_id[lines[0].casefold()].text, text)):
+            removed.append(
+                Removed(
+                    part="suggestion",
+                    text=text,
+                    reason=LOSES_FACTS.format(facts=_facts(lost)),
+                    by="code",
+                )
+            )
         else:
             changes.append(_Change("replace", text, why, linked, replaces=lines[0]))
 
@@ -1129,16 +1147,17 @@ def _source_line(source: Source, sources: Sequence[Source], parents: dict[str, s
     return f"- {source.id}: {source.text}"
 
 
+def _facts(problems: Sequence[Problem]) -> str:
+    return ", ".join(
+        f"the skill {technology_label(p.value) or p.value!r}" if p.kind == "skill" else p.describe()
+        for p in problems[:4]
+    )
+
+
 def _reason(problems: Sequence[Problem]) -> str:
-    parts: list[str] = []
-    for problem in problems[:4]:
-        if problem.kind == "skill":
-            parts.append(f"the skill {technology_label(problem.value) or problem.value!r}")
-        else:
-            parts.append(problem.describe())
     if all(p.kind in ("overstated", "credit") for p in problems):
-        return "Says more than your resume or answers: " + ", ".join(parts) + "."
-    return "Not in your resume or answers: " + ", ".join(parts) + "."
+        return f"Says more than your resume or answers: {_facts(problems)}."
+    return f"Not in your resume or answers: {_facts(problems)}."
 
 
 async def ask_json[T: BaseModel](
