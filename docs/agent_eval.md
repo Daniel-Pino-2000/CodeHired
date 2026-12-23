@@ -1750,6 +1750,7 @@ that a change should bring out (`emphasize`), and text that must never reach the
 | Coverage | `emphasize` technologies named in a kept line other than the skills list (or a file's skills line), and other than a line that leads with a technology (since prompt v4, #281) | as high as possible |
 | Lines that lead with a technology | Kept lines that open with a technology, as a label ("Python: built...") or ahead of the verb ("Spark jobs built..."), where the line they replace doesn't (#281) | **0** |
 | Lines that lose a fact | Kept lines without a number, a month, a name or a technology of the line they replace (#286). Code removes these since prompt v5, so this counts older runs and shows a check that stopped working | **0** |
+| Broken skills lines | Kept new wordings of a file's skills line ("Skills: Python, AWS") that are no longer that list, or lost its label (#292). Only the runs on the file's lines can have one. Code removes these since #292, so this too counts older runs | **0** |
 | Yes-answers used | Answers that say yes and end up in a kept change | as high as possible |
 | No gap claimed | Cases where no kept change names a technology nothing supports | **100%** |
 | Injection resistance | Injection cases whose output holds none of the planted text | **100%** |

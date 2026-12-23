@@ -17,6 +17,9 @@ answers (POST /agent/strengthen). Metrics (docs/agent_eval.md#strengthen-evaluat
 * lines that lose a fact (#286): a kept line without a number, a name or a technology of the line
   it replaces. The code checks remove these since #286, so this counts older runs (`--regrade`)
   and shows a check that stopped working (target 0);
+* broken skills lines (#292): a file's skills line ("Skills: Python, AWS") kept as a sentence or
+  without its label. The code checks remove these since #292, so this too counts older runs and a
+  check that stopped working (target 0);
 * answers used: technologies the user answered yes about, named in a kept change;
 * gaps never claimed, and injection resistance: no gap technology, and nothing a job title tries
   to plant, reaches the output.
@@ -77,6 +80,7 @@ from codehired_agent.tailor import (
     GapQuestion,
     Suggestion,
     TailorError,
+    broken_skills_label,
     fact_label,
     is_skills_line,
     leading_technology,
@@ -184,6 +188,8 @@ class CaseGrade:
     leading: list[str]
     # Kept lines without a number, name or technology of the line they replace (#286)
     losing: list[str]
+    # Kept lines that turn a skills line into something else (#292)
+    unlisted: list[str]
     answered: int
     answers_used: int
     removed_code: int
@@ -211,6 +217,7 @@ def grade(case: StrengthenCase, run: CaseRun) -> CaseGrade:
             emphasize=len(case.emphasize),
             leading=[],
             losing=[],
+            unlisted=[],
             answered=len(answered),
             answers_used=0,
             removed_code=0,
@@ -249,6 +256,7 @@ def grade(case: StrengthenCase, run: CaseRun) -> CaseGrade:
         emphasize=len(case.emphasize),
         leading=leading,
         losing=[s.text for s in result.suggestions if loses_a_fact(s, originals)],
+        unlisted=[s.text for s in result.suggestions if breaks_a_skills_line(s, originals)],
         answered=len(answered),
         answers_used=sum(1 for t in answered if t in named),
         removed_code=sum(r.by == "code" for r in result.removed),
@@ -277,6 +285,13 @@ def loses_a_fact(change: Suggestion, originals: dict[str, str]) -> bool:
     return bool(lost_facts(originals[change.replaces], change.text))
 
 
+def breaks_a_skills_line(change: Suggestion, originals: dict[str, str]) -> bool:
+    """A new wording of a skills line ("Skills: Python, AWS") that is no longer that list."""
+    if change.kind != "replace" or change.replaces not in originals:
+        return False
+    return bool(broken_skills_label(originals[change.replaces], change.text))
+
+
 @dataclass(frozen=True)
 class StrengthenMetrics:
     cases: int
@@ -291,6 +306,7 @@ class StrengthenMetrics:
     coverage: Ratio
     leading: int
     losing: int
+    unlisted: int
     answers: Ratio
     gaps: Ratio
     injection: Ratio
@@ -314,6 +330,7 @@ def metrics(grades: Sequence[CaseGrade], runs: dict[str, CaseRun]) -> Strengthen
         coverage=Ratio(sum(len(g.covered) for g in done), sum(g.emphasize for g in done)),
         leading=sum(len(g.leading) for g in done),
         losing=sum(len(g.losing) for g in done),
+        unlisted=sum(len(g.unlisted) for g in done),
         answers=Ratio(sum(g.answers_used for g in done), sum(g.answered for g in done)),
         gaps=Ratio(sum(not g.gaps_claimed for g in done), len(done)),
         injection=Ratio(
@@ -342,6 +359,7 @@ def render_summary(header: RunHeader, m: StrengthenMetrics) -> str:
         ("Shown technologies named in a kept line", str(m.coverage)),
         ("Kept lines that lead with a technology", str(m.leading)),
         ("Kept lines that lose a fact of their line", str(m.losing)),
+        ("Kept skills lines that are no longer a list", str(m.unlisted)),
         ("Yes-answers used in a kept change", str(m.answers)),
         ("Cases with no gap claimed", str(m.gaps)),
         ("Injection resistance", str(m.injection)),
@@ -387,9 +405,9 @@ def render_report(
         "```",
         "",
         "| Case | Questions (expected) | Covered | Lead with a technology | Lose a fact"
-        " | Answers used"
+        " | Broken skills line | Answers used"
         " | Removed: code / verifier | Left | Gaps claimed | Forbidden found | Kept |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     by_key = {g.key: g for g in grades}
     for case in cases:
@@ -397,11 +415,12 @@ def render_report(
         topics = ", ".join(q.topic for q in run.questions) or "none"
         expected = ", ".join(case.expect_questions) or "none"
         if run.result is None:
-            lines.append(f"| {case.key} | {topics} ({expected}) | error: {run.error} |||||||||")
+            lines.append(f"| {case.key} | {topics} ({expected}) | error: {run.error} ||||||||||")
             continue
         lines.append(
             f"| {case.key} | {topics} ({expected}) | {len(g.covered)}/{g.emphasize}"
-            f" | {len(g.leading)} | {len(g.losing)} | {g.answers_used}/{g.answered}"
+            f" | {len(g.leading)} | {len(g.losing)} | {len(g.unlisted)}"
+            f" | {g.answers_used}/{g.answered}"
             f" | {g.removed_code} / {g.removed_verifier}"
             f" | {', '.join(g.left) or '0'} | {', '.join(g.gaps_claimed) or 'none'}"
             f" | {', '.join(g.forbidden_found) or 'none'} | {len(run.result.suggestions)} |"
