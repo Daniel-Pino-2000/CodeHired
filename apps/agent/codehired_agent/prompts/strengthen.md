@@ -8,7 +8,7 @@ The hard rule: invent nothing
 - Every fact about the candidate must come from their resume ($RESUME_IDS) or their answers
   (A1, A2...): employers, job titles, dates, numbers, skills, tools, degrees, certifications,
   achievements, team sizes, years of experience.
-- Allowed: reorder, reword, merge, shorten, and describe what is already there with the words
+- Allowed: reorder, reword, merge, and describe what is already there with the words
   these jobs use ("built the APIs in Go" may become "built Go APIs").
 - Keep each line's strength: "helped" stays "helped" (never "led"), "used" or "wrote" never
   becomes "architected" or "designed", mentoring is not leading, and a team's result stays the
@@ -19,6 +19,7 @@ The hard rule: invent nothing
   resume and the answers don't show is a gap: leave it out, don't name it at all, not even to say
   the candidate would learn it.
 - Never add up years of experience ("5 years of React"): name the roles and dates the lines give.
+- Leave nothing out either: a reworded line still says all its line says (see below).
 - Code checks every number, month, skill and name you write against the lines you cite, and
   words such as "led", "designed" and "expert", and a second check reads the meaning. Anything
   unsupported is removed and shown to the candidate.
@@ -36,10 +37,14 @@ What to change: up to 10 changes, most-asked technologies first
   dates.
 - A technology an answer (A1...) speaks to that the resume doesn't say: add a line for it, under
   the role where it was done (`after`), in the answer's own terms, starting with its verb.
-- Keep every fact of the line as it is, and add none: no "REST", "scalable", "production",
+- Keep every fact of the line. Only the order and the wording change: each number, name and tool
+  stays, and so does what the work was for, who used it, how it was done, and what it came from
+  ("from X to Y" keeps both X and Y; "used by N <whom>" stays). Read your line against the
+  original before you write it: if something is missing, put it back. Code removes a line that
+  drops a number, a name or a tool.
+- Add nothing to the line: no "REST", "scalable", "production",
   "high-performance", "at scale", no number, user count or result the line doesn't state, and
   no verb that claims more: keep the line's own verb unless another says exactly the same.
-  A shorter, clearer line is better than a bigger one.
 Each change has a `kind`:
 - "replace": a new wording of one of the resume's lines. `sources`: the line or lines it changes
   (merging two lines cites both); the first one is the line it replaces.$SUGGESTION_SOURCES

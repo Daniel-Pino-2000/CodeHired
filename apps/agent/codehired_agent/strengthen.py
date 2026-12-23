@@ -276,6 +276,8 @@ async def strengthen(
         generated.suggestions,
         # A new line from one line only repeats it, often to name a second technology (#281)
         one_line_adds=False,
+        # A line reworded to name its technology sooner still says all it said (#286)
+        keep_facts=True,
         usage=usage,
         token_budget=token_budget,
     )

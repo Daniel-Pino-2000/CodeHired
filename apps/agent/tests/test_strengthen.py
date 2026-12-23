@@ -285,6 +285,45 @@ async def test_a_technology_label_and_a_new_line_that_repeats_one_line_are_remov
     assert all(r.by == "code" for r in result.removed)
 
 
+async def test_a_new_wording_that_drops_a_fact_of_its_line_is_removed() -> None:
+    # #286: "used by 300 merchants" gone from a line reworded to name React sooner
+    resume = (
+        "Frontend Developer, Pixel, 2020 - 2024\n"
+        "- Built React components for the checkout used by 300 merchants\n"
+        "- Moved the design system from JavaScript to TypeScript\n"
+        "- Moved the order service to AWS (EC2, S3)\n"
+        "- Cut bundle size by 35% with React code splitting"
+    )
+    texts = {
+        "L2": "Built React components for the checkout",
+        "L3": "Moved design system to TypeScript",
+        "L4": "Moved the order service to AWS (EC2)",
+        "L5": "Split React code to cut bundle size by 35%",
+    }
+    provider = ScriptedProvider(
+        [
+            answer(
+                suggestions(
+                    *(
+                        {"kind": "replace", "sources": [line], "text": text, "why": "x"}
+                        for line, text in texts.items()
+                    )
+                )
+            ),
+            answer(verdicts(("S1", True, ""))),
+        ]
+    )
+
+    result = await strengthen(provider, JOBS, resume, token_budget=100_000)
+
+    assert [s.text for s in result.suggestions] == [texts["L5"]]
+    reasons = {r.text: r.reason for r in result.removed}
+    assert "leaves out the number '300'" in reasons[texts["L2"]]
+    assert "leaves out the skill 'JavaScript'" in reasons[texts["L3"]]
+    assert "leaves out the name 'S3'" in reasons[texts["L4"]]
+    assert all(r.by == "code" for r in result.removed)
+
+
 async def test_a_new_line_from_an_answer_it_forgot_to_cite_is_no_repeat() -> None:
     facts = [ResumeFact(topic="kubernetes", question="Kubernetes?", answer="Yes, EKS at Initech")]
     provider = ScriptedProvider(
