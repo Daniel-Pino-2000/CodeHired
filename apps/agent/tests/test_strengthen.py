@@ -602,3 +602,38 @@ async def test_an_unsupported_claim_names_the_words_no_source_has() -> None:
         boot: "Not in your resume or answers: the skill 'Spring Boot'.",
         native: "Not in your resume or answers: the skill 'React Native', the skill 'Kotlin'.",
     }
+
+
+async def test_a_line_repeated_with_its_bullet_is_no_change() -> None:
+    # #295, as Groq gpt-oss-120b wrote it (data-eng-said-no)
+    resume = (
+        "Data Engineer, Northwind, 2019 - 2024\n"
+        "- Wrote SQL models for the finance dashboards\n"
+        "- Scheduled the pipelines with Airflow"
+    )
+    provider = ScriptedProvider(
+        [
+            answer(
+                suggestions(
+                    {
+                        "kind": "replace",
+                        "sources": ["L2"],
+                        "text": "- Wrote SQL models for the finance dashboards",
+                        "why": "x",
+                    },
+                    {
+                        "kind": "replace",
+                        "sources": ["L3"],
+                        "text": "- Scheduled pipelines with Airflow",
+                        "why": "x",
+                    },
+                )
+            ),
+            answer(verdicts(("S1", True, ""))),
+        ]
+    )
+
+    result = await strengthen(provider, JOBS, resume, token_budget=100_000)
+
+    assert [s.text for s in result.suggestions] == ["Scheduled pipelines with Airflow"]
+    assert result.removed == []

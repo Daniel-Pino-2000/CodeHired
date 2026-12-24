@@ -581,6 +581,12 @@ k1: Skills: Python, AWS, PostgreSQL
   A change that cites no line but an answer and a role, or gives `after`, is read as a new line;
   one that cites only `k1` or reads "Skills: ..." as the skills list. From the file's lines a
   skills list change is removed: there is no list to change until the user reviews the resume.
+- **A change comes without a bullet** (#295): one the model copied from the line is taken off (a
+  hyphen or asterisk with no space after it is no bullet: "-5% latency" keeps its minus). So a
+  change that repeats its line is skipped with or without the bullet, and the page never doubles
+  one. From the reviewed resume the page writes every bullet itself ("• "); from the file's lines,
+  a change takes the bullet of the line it replaces, and a new line that of the line it goes after
+  or, under a line without one (a role's), of the next line (`linesDraft` in `resumeDraft.ts`).
 - **Profile skills are background, never a source.** The profile's skills and other skills
   (#181, "Figma") go to the generating call under "Background only, not a source", so the model
   knows what the user cares about. They get no id, so nothing can cite them; a sentence that

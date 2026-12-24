@@ -1,9 +1,11 @@
 // @vitest-environment node
 // pdf-lib and docx check their buffers against Node's own Uint8Array, which jsdom replaces
 import { strFromU8, unzipSync } from 'fflate'
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, type PDFRef } from 'pdf-lib'
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, type PDFRef } from 'pdf-lib'
 import { describe, expect, test } from 'vitest'
 import { MIME_TYPES, type PlainDocument, toDocx, toEncodable, toPdf, wrapLine } from './documents.ts'
+import { draftParagraphs, linesDraft } from './resumeDraft.ts'
+import { resumeLines } from './tailorExport.ts'
 
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer())
 
@@ -41,6 +43,25 @@ describe('wrapLine', () => {
 test('toEncodable keeps what the font has, drops accents it lacks and marks the rest', () => {
   const latin1 = new Set(Array.from({ length: 256 }, (_, i) => i))
   expect(toEncodable('Café\tŐrs 東京', latin1)).toBe('Café Ors ??')
+})
+
+// #295: a change to a file's line takes the line's bullet, and both files show it once
+test.each(['-', '*', '•'])('a changed line keeps its "%s" in the Word file and the PDF', async (bullet) => {
+  const draft = linesDraft(resumeLines(`${bullet} Built APIs on AWS\n${bullet} -5% latency`), [
+    { id: 'S1', kind: 'replace', sources: ['L1'], replaces: 'L1', after: '', text: 'Built Python APIs', skills: [], why: '' }
+  ])
+  const resume = { title: 'Resume', paragraphs: draftParagraphs(draft) }
+  const lines = [`${bullet} Built Python APIs`, `${bullet} -5% latency`]
+
+  const xml = strFromU8(unzipSync(await bytesOf(await toDocx(resume)))['word/document.xml'] ?? new Uint8Array())
+  expect(Array.from(xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g), (m) => m[1])).toEqual(lines)
+
+  const pdf = await PDFDocument.load(await bytesOf(await toPdf(resume)))
+  const streams = pdf.context.enumerateIndirectObjects().flatMap(([, object]) =>
+    (object instanceof PDFRawStream ? [strFromU8(decodePDFRawStream(object).decode(), true)] : []))
+  const shown = streams.flatMap((stream) => Array.from(stream.matchAll(/<([0-9A-F]+)> Tj/g), (m) =>
+    new TextDecoder('windows-1252').decode(Buffer.from(m[1] ?? '', 'hex'))))
+  expect(shown).toEqual(lines)
 })
 
 describe('toDocx', () => {
