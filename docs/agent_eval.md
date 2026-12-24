@@ -1724,15 +1724,16 @@ cases only counts are left: `ml-tensorflow-answered` kept 3 with both prompts, `
 went from 4 to 2. What a user does see is a tailored resume closer to their own: in 4 of the 12
 cases no change was kept, so only the letter is new.
 
-**A new run of the sample demo, not published (2026-12-24).** `sample-demo` ran the four steps on
+**A new run of the sample demo (2026-12-24), on `/demo` since #301.** `sample-demo` ran the four steps on
 `backend-kafka-gap` with a real posting and two sample answers (4 requests, 17,452 tokens). The
 letter has 155 words, against 84 in the saved one (prompt v5), and names both answers. Nothing was
 removed and nothing is invented. The resume gets a React line, a Redis line and both skills, and
-keeps every skill it had; v5's list had dropped Docker and Git. But the page would have listed AWS
-as a gap for a candidate who has it, next to "Your skills the job uses: ... AWS": the model listed
-"AWS" and "Terraform" one by one, and code judges each by the whole quoted line
-([#301](https://github.com/Daniel-Pino-2000/CodeHired/issues/301)). So `/demo` keeps the run of
-2026-12-18 until that is fixed.
+keeps every skill it had; v5's list had dropped Docker and Git. It was held back at first: the page
+would have listed AWS as a gap for a candidate who has it, next to "Your skills the job uses: ...
+AWS". The model had listed "AWS" and "Terraform" one by one, and code judged each by the whole
+quoted line ([#301](https://github.com/Daniel-Pino-2000/CodeHired/issues/301)). Code now judges a
+requirement by the skill it names itself, and `sample-demo --rejudge` judged the saved reading
+again with no model call: AWS is met, Terraform stays a gap, the verdict is still Not a fit.
 
 ## Strengthen evaluation (#135)
 

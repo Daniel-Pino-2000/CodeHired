@@ -309,6 +309,37 @@ def test_skills_compare_the_named_technologies() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("named", "quote", "skills", "fit"),
+    [
+        # The two reproductions of #301: one skill of a line, with the whole line as its quote
+        ("AWS", "AWS, Terraform, and modern CI/CD tooling", ["python", "aws"], "meets"),
+        ("Terraform", "AWS, Terraform, and modern CI/CD tooling", ["python", "aws"], "gap"),
+        ("Python", "Python, Django, Celery", ["python"], "meets"),
+        # The choice is only in the quote
+        ("Python", "Python or Go", ["go"], "meets"),
+        ("Python", "Python and/or Go", ["go"], "meets"),
+        ("Python", "Python, Go, or Rust, and AWS", ["rust"], "meets"),
+        ("Python", "Python or another backend language like Go", ["go"], "meets"),
+        ("React", "React/Vue", ["vue"], "meets"),
+        ("Python and Go", "Python or Go", ["go"], "meets"),
+        # A choice between other skills
+        ("AWS", "Python, Go, or Rust, and AWS", ["rust"], "gap"),
+        ("Terraform", "AWS or GCP, and Terraform", ["aws"], "gap"),
+        ("Python", "Python and Go", ["go"], "gap"),
+        ("Python", "3 or more years with Python, plus Go", ["go"], "gap"),
+        # No technology in the requirement: the quote's
+        ("Backend languages", "Python and Go", ["go"], "gap"),
+        ("Backend languages", "Python or Go", ["go"], "meets"),
+    ],
+)
+def test_a_skill_is_judged_by_what_the_requirement_names(
+    named: str, quote: str, skills: list[str], fit: str
+) -> None:
+    asked = Requirement(category="required_skill", requirement=named, quote=quote, required=True)
+    assert judge(asked, make_candidate(skills=skills)) == fit
+
+
 def test_a_slash_is_a_choice_only_between_named_technologies() -> None:
     # #242: "CI/CD" is one term, so AWS alone doesn't meet "AWS, Terraform and CI/CD tooling"
     aws = make_candidate(skills=["aws"])

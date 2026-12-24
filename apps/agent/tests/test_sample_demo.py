@@ -119,12 +119,13 @@ def test_the_saved_fit_check_and_questions_are_what_the_code_decides_now() -> No
 def test_the_saved_demo_has_no_onsite_week_or_missing_terraform_as_a_strength() -> None:
     findings = {f["requirement"]: f for f in saved()["fitCheck"]["findings"]}
     # The profile wants remote or hybrid work: five days on site rules it out (#241)
-    onsite = findings["Onsite in Boston, MA 5 days a week"]
+    onsite = findings["5 days a week onsite"]
     assert (onsite["candidate"], onsite["deal_breaker"]) == ("gap", True)
-    # "CI/CD" is no choice of alternatives, and the profile has AWS but not Terraform (#242)
-    assert (
-        findings["AWS, Terraform, and modern observability and CI/CD tooling"]["candidate"] == "gap"
-    )
+    # "CI/CD" is no choice of alternatives, and the profile has AWS but not Terraform (#242): the
+    # two are listed one by one, each with the whole line as its quote (#301)
+    assert findings["AWS"]["quote"] == findings["Terraform"]["quote"]
+    assert findings["AWS"]["candidate"] == "meets"
+    assert findings["Terraform"]["candidate"] == "gap"
     assert saved()["fitCheck"]["verdict"] == "not_a_fit"
 
 

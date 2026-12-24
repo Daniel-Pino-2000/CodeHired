@@ -51,6 +51,17 @@ def technology_spans(text: str) -> list[tuple[int, int]]:
     return [m.span() for _, pattern in _patterns() for m in pattern.finditer(text)]
 
 
+def technology_mentions(text: str) -> list[tuple[int, int, str]]:
+    """Every mention of a technology, in order: where it starts and ends, and its slug. Of two that
+    overlap the longer one counts ("React Native", not React in it)."""
+    found = [(*m.span(), slug) for slug, pattern in _patterns() for m in pattern.finditer(text)]
+    kept: list[tuple[int, int, str]] = []
+    for start, end, slug in sorted(found, key=lambda m: (m[0], -m[1])):
+        if not kept or start >= kept[-1][1]:
+            kept.append((start, end, slug))
+    return kept
+
+
 def technology_as_written(slug: str, text: str) -> str:
     """The words the text first names a technology with ("Spring Boot" for `spring`), or ""."""
     match = next((p.search(text) for s, p in _patterns() if s == slug), None)

@@ -1189,5 +1189,253 @@
         "Fit score 70/100: Possible fit."
       ]
     }
+  },
+  {
+    "name": "a line listed skill by skill is judged skill by skill (#301)",
+    "candidate": {
+      "skills": [
+        "python",
+        "django",
+        "aws"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 70,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "AWS",
+        "quote": "AWS, Terraform, and modern observability and CI/CD tooling",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Terraform",
+        "quote": "AWS, Terraform, and modern observability and CI/CD tooling",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Python",
+        "quote": "Python, Django, Celery",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "gap",
+        "meets"
+      ],
+      "verdict": "stretch",
+      "reasons": [
+        "Fit score 70/100: Possible fit.",
+        "Stretch: the posting requires Terraform."
+      ]
+    }
+  },
+  {
+    "name": "a requirement with no technology is judged by its quote (#301)",
+    "candidate": {
+      "skills": [
+        "aws"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 70,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "Cloud infrastructure",
+        "quote": "AWS, Terraform, and modern observability and CI/CD tooling",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Cloud experience",
+        "quote": "Hands-on experience with AWS or GCP.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap",
+        "meets"
+      ],
+      "verdict": "stretch",
+      "reasons": [
+        "Fit score 70/100: Possible fit.",
+        "Stretch: the posting requires Cloud infrastructure."
+      ]
+    }
+  },
+  {
+    "name": "a choice only in the quote counts, for the skills it is between (#301)",
+    "candidate": {
+      "skills": [
+        "go",
+        "aws"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 70,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "Python",
+        "quote": "Production experience with Python or Go.",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Python",
+        "quote": "Strong Python (or Go) skills, and Terraform.",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Terraform",
+        "quote": "Strong Python (or Go) skills, and Terraform.",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Rust",
+        "quote": "Fluent in Rust, Python, or Go",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "GCP",
+        "quote": "AWS/GCP and Kubernetes",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Kubernetes",
+        "quote": "AWS/GCP and Kubernetes",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "Python",
+        "quote": "Python or equivalent, plus experience with Go",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "meets",
+        "gap",
+        "meets",
+        "meets",
+        "gap",
+        "gap"
+      ],
+      "verdict": "stretch",
+      "reasons": [
+        "Fit score 70/100: Possible fit.",
+        "Stretch: the posting requires Terraform."
+      ]
+    }
+  },
+  {
+    "name": "a skill the quote doesn't name stands for the quote's choice (#301)",
+    "candidate": {
+      "skills": [
+        "postgresql"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 70,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "SQL",
+        "quote": "Experience with PostgreSQL or MySQL.",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "SQL",
+        "quote": "SQL databases such as PostgreSQL or MySQL",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "required_skill",
+        "requirement": "SQL",
+        "quote": "Experience with PostgreSQL and MySQL.",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "meets",
+        "gap"
+      ],
+      "verdict": "stretch",
+      "reasons": [
+        "Fit score 70/100: Possible fit.",
+        "Stretch: the posting requires SQL."
+      ]
+    }
+  },
+  {
+    "name": "an other skill the requirement names is met, whatever else the quote names (#301)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [],
+      "workplaces": [],
+      "otherSkills": [
+        "Figma"
+      ]
+    },
+    "score": 70,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "required_skill",
+        "requirement": "Figma",
+        "quote": "Figma and React",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets"
+      ],
+      "verdict": "possible",
+      "reasons": [
+        "Fit score 70/100: Possible fit."
+      ]
+    }
   }
 ]

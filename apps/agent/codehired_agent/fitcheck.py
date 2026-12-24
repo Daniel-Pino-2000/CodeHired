@@ -58,7 +58,11 @@ from codehired_agent.providers.base import (
 from codehired_agent.tools.fit import Candidate, Match, either, score
 from codehired_agent.tools.job import MAX_DESCRIPTION_CHARS, format_job, untrusted_text
 from codehired_agent.tools.search import US_STATES
-from codehired_agent.tools.technologies import tag_technologies, technology_spans
+from codehired_agent.tools.technologies import (
+    tag_technologies,
+    technology_mentions,
+    technology_spans,
+)
 
 Verdict = Literal["strong", "possible", "stretch", "not_a_fit"]
 # Worst first: a lower index is a worse fit
@@ -138,6 +142,41 @@ def has_alternatives(text: str) -> bool:
         if before in ends and after in starts:
             return True
     return False
+
+
+# What stands between two technologies of one choice: "or" ("Python or Go", "Python (or Go)",
+# "Python and/or Go", "Python or a language like Go") or a slash. "and" or a new clause ends it
+_CHOICE = re.compile(
+    r"^(?:\s+[\w+-]+){0,2}\s*[(,]?\s*or\b(?:\s+[^\s,;:.()]+){0,5}\s*$|^\s*/\s*$", re.IGNORECASE
+)
+_AND_OR = re.compile(r"\band\s*/\s*or\b", re.IGNORECASE)
+_AND = re.compile(r"\band\b", re.IGNORECASE)
+# A comma, or examples ("SQL databases such as PostgreSQL or MySQL"), carries a choice on
+_CARRIES_ON = re.compile(
+    r"^\s*,\s*$|^(?:\s+[\w-]+){0,2}\s*[(,]?\s*(?:such as|like|e\.g\.),?\s*$", re.IGNORECASE
+)
+
+
+def choices(text: str) -> list[set[str]]:
+    """The groups of technologies a text offers a choice from: "Python, Go or Rust, and AWS" has
+    one, of the first three (#301)."""
+    groups: list[set[str]] = []
+    group: set[str] = set()
+    is_choice, last_end = False, 0
+    for start, end, slug in technology_mentions(text):
+        between = _AND_OR.sub("or", text[last_end:start])
+        chooses = bool(_CHOICE.match(between)) and not _AND.search(between)
+        if not group or not (chooses or _CARRIES_ON.match(between)):
+            if is_choice:
+                groups.append(group)
+            group, is_choice = set[str](), False
+        elif chooses:
+            is_choice = True
+        group.add(slug)
+        last_end = end
+    if is_choice:
+        groups.append(group)
+    return groups
 
 
 # A US state in free text (#171): a full name in any case ("Texas", "new york"), or a code in
@@ -482,20 +521,40 @@ def judge(requirement: Requirement, candidate: Candidate) -> CandidateFit:
             return "meets"
         return "meets" if requirement.years <= max(c for c in ceilings if c is not None) else "gap"
     if category in ("required_skill", "nice_to_have_skill"):
-        text = f"{requirement.requirement} {requirement.quote}"
-        named = set(tag_technologies(text))
-        if not named:
-            # "Figma", "Salesforce": met when the user lists it among their other skills (#187).
-            # "Strong communication", "distributed systems": the profile can't tell
-            return "meets" if names_other_skill(text, candidate.other_skills) else "unknown"
-        have = named & set(candidate.skills)
-        if have == named or (have and has_alternatives(text)):
-            return "meets"
-        return "gap"
+        return _judge_skill(requirement, candidate)
     if category == "location":
         return _judge_location(requirement, candidate)
     # Citizenship, clearance, salary, anything else: the profile can't know
     return "unknown"
+
+
+def _judge_skill(requirement: Requirement, candidate: Candidate) -> CandidateFit:
+    """By the technologies the requirement itself names, and by its quote's only when it names none:
+    a model may list "AWS" and "Terraform" one by one, each with the whole line as its quote, and
+    the user who has AWS meets the first (#301). The quote still says when there is a choice."""
+    text = f"{requirement.requirement} {requirement.quote}"
+    skills = set(candidate.skills)
+    named = set(tag_technologies(requirement.requirement))
+    if not named:
+        # "Figma", "Salesforce": met when the user lists it among their other skills (#187).
+        # "Strong communication", "distributed systems": the profile can't tell
+        if names_other_skill(requirement.requirement, candidate.other_skills):
+            return "meets"
+        named = set(tag_technologies(requirement.quote))
+        if not named:
+            return "meets" if names_other_skill(text, candidate.other_skills) else "unknown"
+        have = named & skills
+        return "meets" if have == named or (have and has_alternatives(text)) else "gap"
+    have = named & skills
+    if have == named or (have and has_alternatives(requirement.requirement)):
+        return "meets"
+    # "Python", quoting "Python or Go", is met by Go. A skill the quote doesn't name ("SQL", quoting
+    # "PostgreSQL or MySQL") stands for the choice the quote gives
+    quoted = set(tag_technologies(requirement.quote))
+    offered = [group for group in choices(requirement.quote) if group & skills]
+    if all(any(t in group or t not in quoted for group in offered) for t in named - have):
+        return "meets"
+    return "gap"
 
 
 def _judge_office_days(requirement: Requirement, candidate: Candidate) -> CandidateFit:
