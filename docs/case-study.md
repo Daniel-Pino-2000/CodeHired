@@ -113,8 +113,9 @@ v11 runs. Source: [agent_eval_heldout.md](agent_eval_heldout.md#results).
 | `qwen3:8b`, v3 (one call per posting) | 100% (20/20) | 100% (22/22) | 100% (24/24) | 90% (44/49) | 3/3 |
 
 Prompt v3 ships now. On Groq this set has only been run with v2. A sample run on 2026-12-24 showed a
-bug the set doesn't cover: a skill the user has can be listed as a gap when the posting names it
-in one line with a skill they lack ([#301](https://github.com/Daniel-Pino-2000/CodeHired/issues/301)).
+bug the set doesn't cover: a skill the user has was listed as a gap when the posting named it in
+one line with a skill they lack. It was in the comparison, so a fix in code reached every posting
+already read, with no new model call ([#301](https://github.com/Daniel-Pino-2000/CodeHired/issues/301)).
 
 **Tailoring, verifier, strengthen and parsing** (#135). These are the prompts that ship now,
 one run each unless the row says otherwise. Sources:
@@ -202,8 +203,7 @@ Sources: [agent.md](agent.md#the-hosted-demo-127), [deploy.md](deploy.md#the-age
 
 ## What's next
 
-- **Fix what the last Groq runs found:** a skill the user has listed as a gap
-  ([#301](https://github.com/Daniel-Pino-2000/CodeHired/issues/301)), and three smaller ones
+- **Fix what the last Groq runs found:** three small ones are left
   ([#302](https://github.com/Daniel-Pino-2000/CodeHired/issues/302),
   [#303](https://github.com/Daniel-Pino-2000/CodeHired/issues/303),
   [#305](https://github.com/Daniel-Pino-2000/CodeHired/issues/305)).

@@ -8,7 +8,7 @@
 // rule in both places and add a case there, or CI fails.
 import { z } from 'zod'
 import { US_STATES } from '../ingest/filters.js'
-import { tagTechnologies, technologySpans } from '../ingest/technologies.js'
+import { tagTechnologies, technologyMentions, technologySpans } from '../ingest/technologies.js'
 import type { FitVerdict, Level } from '../types.js'
 import type { FitCandidate } from './fit.js'
 
@@ -56,6 +56,38 @@ function hasAlternatives (text: string): boolean {
     if (ends.has(before) && starts.has(after)) return true
   }
   return false
+}
+
+// What stands between two technologies of one choice: "or" ("Python or Go", "Python (or Go)",
+// "Python and/or Go", "Python or a language like Go") or a slash. "and" or a new clause ends it
+const CHOICE = /^(?:\s+[\w+-]+){0,2}\s*[(,]?\s*or\b(?:\s+[^\s,;:.()]+){0,5}\s*$|^\s*\/\s*$/i
+const AND_OR = /\band\s*\/\s*or\b/gi
+const AND = /\band\b/i
+// A comma, or examples ("SQL databases such as PostgreSQL or MySQL"), carries a choice on
+const CARRIES_ON = /^\s*,\s*$|^(?:\s+[\w-]+){0,2}\s*[(,]?\s*(?:such as|like|e\.g\.),?\s*$/i
+
+// The groups of technologies a text offers a choice from: "Python, Go or Rust, and AWS" has one, of
+// the first three (#301)
+function choices (text: string): Array<Set<string>> {
+  const groups: Array<Set<string>> = []
+  let group = new Set<string>()
+  let isChoice = false
+  let lastEnd = 0
+  for (const { start, end, slug } of technologyMentions(text)) {
+    const between = text.slice(lastEnd, start).replace(AND_OR, 'or')
+    const chooses = CHOICE.test(between) && !AND.test(between)
+    if (group.size === 0 || !(chooses || CARRIES_ON.test(between))) {
+      if (isChoice) groups.push(group)
+      group = new Set()
+      isChoice = false
+    } else if (chooses) {
+      isChoice = true
+    }
+    group.add(slug)
+    lastEnd = end
+  }
+  if (isChoice) groups.push(group)
+  return groups
 }
 
 // A US state in free text (#171): a full name in any case ("Texas", "new york"), or a code in
@@ -123,18 +155,35 @@ export function judge (requirement: Requirement, candidate: FitCandidate): Candi
     return requirement.years <= Math.max(...(ceilings as number[])) ? 'meets' : 'gap'
   }
   if (category === 'required_skill' || category === 'nice_to_have_skill') {
-    const text = `${requirement.requirement} ${requirement.quote}`
-    const named = new Set(tagTechnologies(text))
-    // "Figma", "Salesforce": met when the user lists it among their other skills (#187).
-    // "Strong communication", "distributed systems": the profile can't tell
-    if (named.size === 0) return namesOtherSkill(text, candidate.otherSkills ?? []) ? 'meets' : 'unknown'
-    const have = [...named].filter((slug) => candidate.skills.includes(slug))
-    if (have.length === named.size || (have.length > 0 && hasAlternatives(text))) return 'meets'
-    return 'gap'
+    return judgeSkill(requirement, candidate)
   }
   if (category === 'location') return judgeLocation(requirement, candidate)
   // Citizenship, clearance, salary, anything else: the profile can't know
   return 'unknown'
+}
+
+// By the technologies the requirement itself names, and by its quote's only when it names none: a
+// model may list "AWS" and "Terraform" one by one, each with the whole line as its quote, and the
+// user who has AWS meets the first (#301). The quote still says when there is a choice
+function judgeSkill ({ requirement, quote }: Requirement, candidate: FitCandidate): CandidateFit {
+  const text = `${requirement} ${quote}`
+  const otherSkills = candidate.otherSkills ?? []
+  const has = (slug: string) => candidate.skills.includes(slug)
+  const named = tagTechnologies(requirement)
+  const quoted = tagTechnologies(quote)
+  if (named.length === 0) {
+    // "Figma", "Salesforce": met when the user lists it among their other skills (#187).
+    // "Strong communication", "distributed systems": the profile can't tell
+    if (namesOtherSkill(requirement, otherSkills)) return 'meets'
+    if (quoted.length === 0) return namesOtherSkill(text, otherSkills) ? 'meets' : 'unknown'
+    return quoted.every(has) || (quoted.some(has) && hasAlternatives(text)) ? 'meets' : 'gap'
+  }
+  if (named.every(has) || (named.some(has) && hasAlternatives(requirement))) return 'meets'
+  // "Python", quoting "Python or Go", is met by Go. A skill the quote doesn't name ("SQL", quoting
+  // "PostgreSQL or MySQL") stands for the choice the quote gives
+  const offered = choices(quote).filter((group) => [...group].some(has))
+  const lacking = named.filter((slug) => !has(slug))
+  return lacking.every((slug) => offered.some((group) => group.has(slug) || !quoted.includes(slug))) ? 'meets' : 'gap'
 }
 
 // Onsite takes any schedule; hybrid meets a part-week one, not full time in the office, and can't

@@ -52,6 +52,20 @@ export function tagTechnologies (text: string): string[] {
   return found.sort((a, b) => a.index - b.index).map(({ slug }) => slug)
 }
 
+// Every mention of a technology, in order: where it starts and ends, and its slug. Of two that
+// overlap the longer one counts ("React Native", not React in it)
+export function technologyMentions (text: string): Array<{ start: number, end: number, slug: string }> {
+  const found = PATTERNS.flatMap(({ slug, regex }) => {
+    regex.lastIndex = 0
+    return [...text.matchAll(regex)].map((match) => ({ start: match.index, end: match.index + match[0].length, slug }))
+  }).sort((a, b) => a.start - b.start || b.end - a.end)
+  const kept: typeof found = []
+  for (const mention of found) {
+    if (kept.length === 0 || mention.start >= kept[kept.length - 1].end) kept.push(mention)
+  }
+  return kept
+}
+
 // Where every mention of a technology starts and ends (every mention, not only the first)
 export function technologySpans (text: string): Array<[number, number]> {
   const spans: Array<[number, number]> = []
