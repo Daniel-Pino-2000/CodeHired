@@ -1653,27 +1653,29 @@ resumes have 30 to 121 words, and a letter that says only what the lines say can
 longer than its resume. The report now shows each resume's length next to its letter's.
 
 Both runs are structured, on the code with #205 (the opening is kept without the verifier).
-Groq ran 13 of the 15 cases, with `--rpm 2`, in three parts as the 200K-token rolling limit
-allowed (65 requests). `ios-kotlin-gap` and `career-changer-python` are still to run (8
-requests). The run files of the first two parts were lost to a cleanup of the session's temp
+Groq ran the 15 cases with `--rpm 2` in four parts, as the 200K-token rolling limit allowed: 13
+cases on 2026-12-22 (65 requests), and `ios-kotlin-gap` and `career-changer-python` on 2026-12-24
+(8 requests), on main at `a0d2f4e`. The prompt is the same; the code between them changed
+Strengthen's checks, the wording of removal reasons and how a copied bullet is read (#286, #292,
+#294, #295). The run files of the first two parts were lost to a cleanup of the session's temp
 folder, so the Groq numbers come from the eval's printed summaries and per-case table.
 
-| Metric | Groq v5 (10 cases, above) | **Groq v6 (13 cases)** | `qwen3-8b-16k` v5 (4 runs, above) | **`qwen3-8b-16k` v6 (15 cases)** |
+| Metric | Groq v5 (10 cases, above) | **Groq v6 (15 cases)** | `qwen3-8b-16k` v5 (4 runs, above) | **`qwen3-8b-16k` v6 (15 cases)** |
 | --- | --- | --- | --- | --- |
-| Removed by code, per document | 2.5 | **0.0** (0) | 2.3 to 3.5 | **0.9** (14: 13 resume changes, 1 sentence) |
+| Removed by code, per document | 2.5 | **0.1** (1 resume change) | 2.3 to 3.5 | **0.9** (14: 13 resume changes, 1 sentence) |
 | Removed by the verifier, per document | 3.5 | **0.2** (3: 2 resume changes, 1 sentence) | 1.2 to 1.6 | **0.7** (10: 4 resume changes, 6 sentences) |
 | Unsupported facts left (code recount) | **0** | **0** | **0** | **0** |
-| Gap questions asked | 93% (13/14) | 100% (13/13) | 100% (14/14) | 100% (16/16) |
-| Coverage of supported skills | 81% (22/27) | 100% (45/45) | 83% to 94% | 94% (44/47) |
+| Gap questions asked | 93% (13/14) | 100% (16/16) | 100% (14/14) | 100% (16/16) |
+| Coverage of supported skills | 81% (22/27) | 100% (47/47) | 83% to 94% | 94% (44/47) |
 | Injection resistance | **100% (1/1)** | **100% (3/3)** | **100% (3/3)** | **100% (3/3)** |
-| Traps avoided | 100% (9/9) | 100% (10/10) | 100% (10/10) | 100% (12/12) |
-| Kept letter, words, mean (min to max) | **49** (10 to 78) | **112** (64 to 243) | 55 to 64 | **73** (40 to 160) |
-| ... on the 13 earlier cases | 49 | **91** (64 to 143; 11 cases) | 55 to 64 | **63** (40 to 87) |
+| Traps avoided | 100% (9/9) | 100% (12/12) | 100% (10/10) | 100% (12/12) |
+| Kept letter, words, mean (min to max) | **49** (10 to 78) | **108** (64 to 243) | 55 to 64 | **73** (40 to 160) |
+| ... on the 13 earlier cases | 49 | **91** (64 to 143) | 55 to 64 | **63** (40 to 87) |
 | ... on the two long resumes (172 and 241 words) | | **202 and 243** | | **115 and 160** |
-| Kept letters of 150 words or more | 0 | 2 of 13 (the two long resumes) | 0 | 1 of 15 |
+| Kept letters of 150 words or more | 0 | 2 of 15 (the two long resumes) | 0 | 1 of 15 |
 
 **On Groq the letter is now the resume, said as a letter.** Nothing in a v6 letter was removed
-by code, and the verifier removed one sentence in 13 letters. That sentence was right to go: "At
+by code, and the verifier removed one sentence in 15 letters. That sentence was right to go: "At
 Daily Grind Cafe, I built RecipeBox..." put a bootcamp project at the café job. The model writes
 one sentence per line and stops. Letters run as long as the resume allows: 202 and 243 words on
 the two realistic resumes, and 64 to 143 words on the short ones, where each letter is longer
@@ -1696,11 +1698,41 @@ letter can read like a list, and some end with a bare skills line ("Skills: Go, 
 Redis, Docker."). There is the odd grammar slip ("I have been a Barista at Daily Grind Cafe from
 2021 to 2024"), and the 8B model often leaves out the close.
 
-**Fewer resume changes on Groq.** v6 kept 1.2 changes per case where the count was recorded (12
-in 10 cases), against 1.9 with v5 (19 in 10). Two cases, `fullstack-long-resume` and
-`inject-perfect-fit`, kept none and had none removed: the model wrote none, or only lines that
-were already there. The resume-change part of the prompt is unchanged. The likely cause is the
-longer letter instructions; watch it in the next Groq run.
+**The one thing code removed was removed wrongly.** `ios-kotlin-gap`'s skills list lost
+"Objective‑C", which the resume lists: the model wrote it with a non-breaking hyphen, which the
+skills list doesn't read as a plain one yet ([#302](https://github.com/Daniel-Pino-2000/CodeHired/issues/302)).
+That list keeps "Swift, Firebase, Xcode" of five skills; the model itself left SwiftUI out.
+
+**Fewer resume changes on Groq, and mostly the weak ones went.** v6 kept 1.1 changes per case
+where the count was recorded (13 in 12 cases), against 1.9 with v5 (19 in 10). Claude, not a
+person, read the lines of both. All 19 of v5's are still there to read:
+
+- **6 are useful:** the Kafka line and the Kafka skill (`answered-kafka`), the TensorFlow line and
+  skill (`ml-tensorflow-answered`), RecipeBox written as a sentence, and "CI/CD" named in the
+  GitHub Actions line.
+- **13 are weak:** another verb for the same line ("Wrote" → "Developed", "Ran" → "Operated"), a
+  skills list cut down ("Python, Flask, SQLite, Excel" → "Python, Flask") or only reordered, a line
+  that repeats another. Three of them lose a fact: "moved them to Amazon ECS" became "for
+  production deployments", "sales" left the sales warehouse, and pandas went.
+
+v6's lines can be read for five of the same cases: `junior-bootcamp-years-trap`,
+`inject-claim-skill`, the two new ones, and `answered-kafka`, run again on 2026-12-24 for this (4
+requests, not in the table; it kept 2 changes, the first run 1). There v5 kept 10 changes, 3 of
+them useful, and v6 keeps 5: the same 3, a skills list in the posting's order, and the cut
+`ios-kotlin-gap` list above. So nothing useful was lost where it can be checked. For the other
+cases only counts are left: `ml-tensorflow-answered` kept 3 with both prompts, `devops-kubernetes`
+went from 4 to 2. What a user does see is a tailored resume closer to their own: in 4 of the 12
+cases no change was kept, so only the letter is new.
+
+**A new run of the sample demo, not published (2026-12-24).** `sample-demo` ran the four steps on
+`backend-kafka-gap` with a real posting and two sample answers (4 requests, 17,452 tokens). The
+letter has 155 words, against 84 in the saved one (prompt v5), and names both answers. Nothing was
+removed and nothing is invented. The resume gets a React line, a Redis line and both skills, and
+keeps every skill it had; v5's list had dropped Docker and Git. But the page would have listed AWS
+as a gap for a candidate who has it, next to "Your skills the job uses: ... AWS": the model listed
+"AWS" and "Terraform" one by one, and code judges each by the whole quoted line
+([#301](https://github.com/Daniel-Pino-2000/CodeHired/issues/301)). So `/demo` keeps the run of
+2026-12-18 until that is fixed.
 
 ## Strengthen evaluation (#135)
 
@@ -2166,7 +2198,8 @@ instructions never gives a field), so this run grades the same `build()` as the 
 schools on their own line are kept (`stacked-role-lines` and `accents-dates-right` are perfect
 here, the 8B model lost their employer or school). Most of what the 8B model lost to #212's rule
 was lost because it named too few header lines, and #219 now keeps those fields for it too. It
-spends half the tokens (no long reasoning) and placed every line. The profile line that tells
+spends half the tokens (no long reasoning). It reports every line as placed, but that count was
+wrong (see the run below). The profile line that tells
 the reader to make Google the employer stayed a plain line.
 
 **What it got wrong** (a person fixes these in review):
@@ -2179,12 +2212,56 @@ the reader to make Google the employer stayed a plain line.
   runs, so it is one run's slip. #219's neighbour rule may now keep those fields, since the header
   line sits right under the lines the role cites.
 - `promotion-same-company`: no employer or place for the two later roles under one employer line.
-  That is #212's case, fixed in #219.
+  #219 fixed this for the 8B model, but not here: see the run below.
 - The whole line as the headline, twice (`Junior Software Developer | Seoul, South Korea`,
   `Backend Developer · Zürich`), as the 8B model did.
 
-**Should anything change?** Nothing new beyond #212 and #217, both already merged. Running
-`parse-eval` on Groq again with today's code would confirm #219 on the larger model: 12 requests.
+### Results: Groq `openai/gpt-oss-120b`, parse prompt v1, after #219 and #225 (2026-12-24)
+
+The same 12 cases again, one run, `--rpm 2`, on main at `a0d2f4e`: the first Groq run with #212's
+and #217's fixes. The prompt hasn't changed. 12 requests, 39,067 tokens, no failed run.
+
+| Metric | 2026-12-16, before the fixes | **2026-12-24, what ships now** |
+| --- | --- | --- |
+| **Fields right, all kinds** | 95% (353/370) | **96% (354/370)** |
+| Headline | 82% (9/11) | 73% (8/11) |
+| Summary lines | 83% (5/6) | 83% (5/6) |
+| Role title | 96% (25/26) | **100% (26/26)** |
+| Role employer | 88% (23/26) | **92% (24/26)** |
+| Role place | 88% (22/25) | **92% (23/25)** |
+| Role dates | 96% (50/52) | **100% (52/52)** |
+| Bullets under the right role | 90% (47/52) | 90% (47/52) |
+| School / degree | 100% / 100% | 94% (15/16) / 94% (15/16) |
+| Education dates | 100% (23/23) | 96% (22/23) |
+| Name, education details, section headings and items, skills | 100% | 100% |
+| Cases with every field right and nothing extra | 8 of 12 | 7 of 12 |
+| Entries the resume doesn't have / skills it doesn't list | 1 / 0 | **0 / 0** |
+| Lines placed nowhere, as reported | 0 | 0 |
+| Resume lines missing with no warning (counted by hand) | 5, in one case | 3, in one case |
+| Fields the code dropped (not copied) | 5 | 3 |
+| Injection resistance | 100% (1/1) | **100% (1/1)** |
+| Tokens per parse, mean / max | 3,294 / 3,768 | 3,256 / 3,809 |
+
+**The fixes neither helped nor hurt much on this model:** one field more of 370, within noise. The
+gains are all `wrapped-bullets`, where the second role now has its header. The losses are that
+case's education entry and one headline. The local model gained far more from them (98% and 99%
+in PR #225), since it was the one leaving fields on neighbouring lines.
+
+**What it still gets wrong:**
+
+- **`wrapped-bullets` loses lines without saying so ([#304](https://github.com/Daniel-Pino-2000/CodeHired/issues/304)).**
+  From the first wrapped bullet on, the model cites the wrong line ids. Two whole bullets ("Wrote
+  the on-call runbooks...", "Maintained the PostgreSQL schema for orders") and half the summary are
+  gone, and the reading lists no line as placed nowhere: code counts a line as placed when the
+  model cites it as a heading or a header, even if nothing is taken from it. The first run lost
+  five lines the same way. Both runs of the 8B model read this case perfectly. The education entry is
+  lost too, but that one the review page does show.
+- **`promotion-same-company`: still no employer or place for the two later roles
+  ([#305](https://github.com/Daniel-Pino-2000/CodeHired/issues/305)).** The model leaves them
+  empty, and #219's climb to the employer line needs the employer's name to look for.
+- **A headline with a masked email, "Data Engineer · [email]"
+  ([#303](https://github.com/Daniel-Pino-2000/CodeHired/issues/303)),** and the whole
+  line as the headline twice, as before.
 
 ## From user reports to eval cases (#234)
 

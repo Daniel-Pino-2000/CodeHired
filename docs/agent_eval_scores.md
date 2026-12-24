@@ -41,3 +41,24 @@ of jobs (`job_ids`).
 Seen live on 2026-12-19 (#259), on Groq `openai/gpt-oss-120b`, tools v15, prompt v3: four
 `score_fit` calls, one per step, and an answer that ranked five jobs. The fifth, "Sr. Web Developer
 – React & Integrations" at Concentrix, had a score of 37 that no tool returned.
+
+## Results
+
+### MULTI-10 on Groq `openai/gpt-oss-120b`, tools v16, prompt v4 (2026-12-24)
+
+One run on main at `a0d2f4e`, the first on Groq since the fix (#259): **pass**, in 4 requests and
+14,033 tokens.
+
+| | Live, 2026-12-19 (tools v15, prompt v3) | **2026-12-24 (tools v16, prompt v4)** |
+| --- | --- | --- |
+| `score_fit` calls | 4, one per step | **1, for all 4 jobs** |
+| Jobs ranked with a score no tool returned | 1 of 5 | **0 of 4** |
+| Scores the loop had to correct | not checked then | **0** |
+
+The answer ranks Lumen Forms 100, Ledgerly 83, Pixelmint 67 and Harborview 45, the scores
+`score_fit` returned, each with its own missing skills. The live run was on real jobs and this one
+is on the fixtures, so the two aren't a like-for-like comparison, and one run doesn't show how
+often it holds.
+
+The report's "correct first tool" reads 0% because the model called `get_my_profile` before
+`search_jobs`. The task doesn't forbid that, and the search after it was right.
