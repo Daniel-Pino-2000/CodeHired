@@ -536,3 +536,69 @@ async def test_a_skills_line_of_the_file_reworded_as_a_sentence_is_removed() -> 
     assert [(r.text, r.by) for r in result.removed] == [(sentence, "code")]
     assert 'your "Skills:" list' in result.removed[0].reason
     assert "Your own line stays." in result.removed[0].reason
+
+
+async def test_a_removal_reason_names_the_words_that_are_missing() -> None:
+    # #294: the dictionary reads "Spring Boot" as Spring and "Spring" alone as nothing, so the
+    # reasons said 'Spring' was missing from a line that has it
+    resume = (
+        "Backend Developer, Hooli, 2021 - 2024\n"
+        "- Built Spring Boot APIs in Java for the ads team\n"
+        "- Built Go services for search\n"
+        "- Ran Postgres and Docker for two teams"
+    )
+    texts = {
+        "L2": "Built Spring APIs in Java for the ads team",
+        "L3": "Built services in Go for search",
+        "L4": "Ran Docker for two teams",
+    }
+    provider = ScriptedProvider(
+        [
+            answer(
+                suggestions(
+                    *(
+                        {"kind": "replace", "sources": [line], "text": text, "why": "x"}
+                        for line, text in texts.items()
+                    )
+                )
+            )
+        ]
+    )
+
+    result = await strengthen(provider, JOBS, resume, token_budget=100_000)
+
+    assert result.suggestions == []
+    reasons = {r.text: r.reason for r in result.removed}
+    assert reasons[texts["L2"]].startswith("It leaves out the skill 'Spring Boot', which")
+    # "Go" is there, where the dictionary can't tell it from the verb: no word is missing
+    assert reasons[texts["L3"]].startswith("It leaves out a clear mention of the skill 'Go', which")
+    # The label is the plain name when the new line doesn't have it
+    assert reasons[texts["L4"]].startswith("It leaves out the skill 'PostgreSQL', which")
+
+
+async def test_an_unsupported_claim_names_the_words_no_source_has() -> None:
+    # #294, the other way round: the resume says Spring, the new line Spring Boot
+    resume = (
+        "Backend Developer, Hooli, 2021 - 2024\n- Built Spring APIs in Java for the ads team\n"
+        "- Wrote tools in React"
+    )
+    boot = "Built Spring Boot APIs in Java for the ads team"
+    native = "Wrote React Native and Kotlin tools"
+    provider = ScriptedProvider(
+        [
+            answer(
+                suggestions(
+                    {"kind": "replace", "sources": ["L2"], "text": boot, "why": "x"},
+                    {"kind": "replace", "sources": ["L3"], "text": native, "why": "x"},
+                )
+            )
+        ]
+    )
+
+    result = await strengthen(provider, JOBS, resume, token_budget=100_000)
+
+    assert result.suggestions == []
+    assert {r.text: r.reason for r in result.removed} == {
+        boot: "Not in your resume or answers: the skill 'Spring Boot'.",
+        native: "Not in your resume or answers: the skill 'React Native', the skill 'Kotlin'.",
+    }

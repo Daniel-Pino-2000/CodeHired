@@ -76,6 +76,7 @@ from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Us
 from codehired_agent.tools.job import format_job
 from codehired_agent.tools.technologies import (
     tag_technologies,
+    technology_as_written,
     technology_label,
     technology_spans,
     without_technologies,
@@ -705,6 +706,11 @@ def _states(text: str, name: str) -> bool:
     wanted = _only_technologies(name)
     if wanted and wanted <= set(named_skills(text)):
         return True
+    return _has_words(text, name)
+
+
+def _has_words(text: str, name: str) -> bool:
+    """True when `text` has `name` as whole words: "Node" isn't in "Node.js"."""
     words = rf"(?<![\w.+#-]){re.escape(name.casefold())}(?![\w+#]|[.-]\w)"
     return re.search(words, text.casefold()) is not None
 
@@ -920,7 +926,12 @@ async def check_and_verify(
                 )
             if problems:
                 removed.append(
-                    Removed(part="cover_letter", text=sentence, reason=_reason(problems), by="code")
+                    Removed(
+                        part="cover_letter",
+                        text=sentence,
+                        reason=_reason(problems, sentence, every),
+                        by="code",
+                    )
                 )
                 previous = None
                 continue
@@ -1023,18 +1034,23 @@ async def check_and_verify(
             problems = overstatements(text, linked)
         if problems:
             removed.append(
-                Removed(part="suggestion", text=text, reason=_reason(problems), by="code")
+                Removed(
+                    part="suggestion",
+                    text=text,
+                    reason=_reason(problems, text, every),
+                    by="code",
+                )
             )
         elif kind == "add" and not one_line_adds and _repeats_a_line(direct, linked, cited, view):
             removed.append(Removed(part="suggestion", text=text, reason=REPEATS_A_LINE, by="code"))
         elif kind == "add":
             changes.append(_Change("add", text, why, linked, after=after))
-        elif keep_facts and (lost := lost_facts(by_id[lines[0].casefold()].text, text)):
+        elif keep_facts and (lost := lost_facts(line := by_id[lines[0].casefold()].text, text)):
             removed.append(
                 Removed(
                     part="suggestion",
                     text=text,
-                    reason=LOSES_FACTS.format(facts=_facts(lost)),
+                    reason=LOSES_FACTS.format(facts=_facts(lost, line, text)),
                     by="code",
                 )
             )
@@ -1219,17 +1235,34 @@ def _source_line(source: Source, sources: Sequence[Source], parents: dict[str, s
     return f"- {source.id}: {source.text}"
 
 
-def _facts(problems: Sequence[Problem]) -> str:
-    return ", ".join(
-        f"the skill {technology_label(p.value) or p.value!r}" if p.kind == "skill" else p.describe()
-        for p in problems[:4]
-    )
+def _facts(problems: Sequence[Problem], text: str, other: str) -> str:
+    """The facts `text` states and `other` doesn't, for the reason the user reads."""
+    skills = {p.value: _missing_skill(p.value, text, other) for p in problems if p.kind == "skill"}
+    # "the skill 'Spring Boot'" says that "Boot" is missing too
+    said = {word.casefold() for name in skills.values() for word in re.findall(r"\w+", name)}
+    shown = [p for p in problems if p.kind != "name" or p.value.casefold() not in said]
+    return ", ".join(skills[p.value] if p.kind == "skill" else p.describe() for p in shown[:4])
 
 
-def _reason(problems: Sequence[Problem]) -> str:
+def _missing_skill(slug: str, text: str, other: str) -> str:
+    """How a reason names a technology `text` names and `other` doesn't. By its label, unless
+    `other` has that very word: the dictionary reads "Spring Boot" as Spring but not "Spring"
+    alone, so the words `text` uses are what is missing (#294)."""
+    label = technology_label(slug) or slug
+    if not _has_words(other, label):
+        return f"the skill {label!r}"
+    written = technology_as_written(slug, text)
+    if written and not _has_words(other, written):
+        return f"the skill {written!r}"
+    # "Go services" names Go, "in Go for" doesn't, as far as the dictionary can tell
+    return f"a clear mention of the skill {label!r}"
+
+
+def _reason(problems: Sequence[Problem], text: str, sources: Sequence[Source]) -> str:
+    facts = _facts(problems, text, "\n".join(s.text for s in sources))
     if all(p.kind in ("overstated", "credit") for p in problems):
-        return f"Says more than your resume or answers: {_facts(problems)}."
-    return f"Not in your resume or answers: {_facts(problems)}."
+        return f"Says more than your resume or answers: {facts}."
+    return f"Not in your resume or answers: {facts}."
 
 
 async def ask_json[T: BaseModel](
