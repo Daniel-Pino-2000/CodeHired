@@ -70,6 +70,15 @@ _BULLET = re.compile(r"^[\s\-–—•*·▪●◦‣○■□➢➤►>]+")
 _DASHES = re.compile(r"[‐-―−]")
 # A line that is only contact details once they are taken out: "[email] | [phone] | [link]"
 _CONTACT_ONLY = re.compile(r"^(?:\[(?:email|phone|link)\]|[\s|·•,;/\-–—])*$")
+# A masked contact detail inside a field, with its label ("Email: [email]") and what stands around
+# it, in brackets or not
+_SEPARATORS = r"[\s|·•,;/\-–—]*"
+_MASKED = re.compile(
+    rf"({_SEPARATORS})(?:\b(?:e-?mail|phone|tel|telephone|mobile|cell|linkedin|github|portfolio|"
+    rf"website|web)\s*:\s*)?(?:\[(?:email|phone|link)\]|\(\s*\[(?:email|phone|link)\]\s*\))"
+    rf"({_SEPARATORS})",
+    re.IGNORECASE,
+)
 _SKILL_SEPARATORS = re.compile(r"\s*[,;|•·]\s*")
 # A group label in front of a skill: "Frontend: React" is the skill React (#217)
 _SKILL_LABEL = re.compile(r"^[^:]{1,30}:\s+(?=\S)")
@@ -287,6 +296,17 @@ def normalize(text: str) -> str:
     return " ".join(_DASHES.sub("-", text).casefold().split())
 
 
+def without_contacts(text: str) -> str:
+    """The text with no masked contact detail, nor the separators left around it (#303):
+    "Data Engineer · [email]" is "Data Engineer", "Ana · [email] · Berlin" is "Ana · Berlin". A
+    text that holds none stays as it is."""
+    while match := _MASKED.search(text):
+        before, after = text[: match.start()], text[match.end() :]
+        between = match[1] if match[1].strip() else match[2] if match[2].strip() else " "
+        text = before + between + after if before.strip() and after.strip() else before + after
+    return text
+
+
 def item_text(text: str) -> str:
     return _BULLET.sub("", text).strip()
 
@@ -419,7 +439,8 @@ def build(
     it with the lines placed nowhere and the fields dropped."""
     by_id = {s.id: s for s in lines}
     # What fields are copied from: a line that gives instructions holds none (#217)
-    haystack = ["" if gives_instructions(s.text) else normalize(s.text) for s in lines]
+    # and a masked contact detail is no part of a field (#303)
+    haystack = ["" if gives_instructions(s.text) else _comparable(s.text) for s in lines]
     text_of = {s.id: line for s, line in zip(lines, haystack, strict=True)}
     dropped: list[DroppedField] = []
     # Lines that are a heading or a skills line, or a header of a role or a degree: never an item.
@@ -566,7 +587,7 @@ def build(
     ) -> str:
         """The value when a line holds it: one of `within` (an entry's header lines), or any line
         of the resume. Otherwise it is dropped, and said so."""
-        value = " ".join(value.split()).strip(" ,;|")
+        value = " ".join(without_contacts(value).split()).strip(" ,;|")
         if not value:
             return ""
         wanted = normalize(value)
@@ -685,7 +706,7 @@ def build(
     def is_used(source: Source) -> bool:
         if source.id in taken:
             return True
-        line, bullet = normalize(source.text), has_bullet(source.text)
+        line, bullet = _comparable(source.text), has_bullet(source.text)
         # The name (at the top of each page, perhaps), the headline next to it, contact details
         rest = line.replace(normalize(name), "") if name else line
         if headline and (source.id == title_line or rest != line):
@@ -816,8 +837,16 @@ def _normalized(fields: Sequence[str]) -> list[str]:
 
 def _fields(entry: ModelRole | ModelEducation) -> list[str]:
     if isinstance(entry, ModelRole):
-        return [entry.title, entry.company, entry.location, entry.start, entry.end]
-    return [entry.school, entry.degree, entry.start, entry.end]
+        fields = [entry.title, entry.company, entry.location, entry.start, entry.end]
+    else:
+        fields = [entry.school, entry.degree, entry.start, entry.end]
+    return [without_contacts(f) for f in fields]
+
+
+def _comparable(text: str) -> str:
+    """A line as fields are looked up in it: normalized, without its contact details unless it has
+    nothing else."""
+    return normalize(without_contacts(text)) or normalize(text)
 
 
 def _request(lines: Sequence[Source]) -> str:

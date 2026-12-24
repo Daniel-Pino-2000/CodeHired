@@ -18,6 +18,7 @@ from codehired_agent.resume_parse import (
     build,
     gives_instructions,
     parse_resume,
+    without_contacts,
 )
 from tests.test_fit_check_endpoint import COOKIE, AgentFactory, make_agent
 
@@ -869,6 +870,90 @@ Backend: Node.js; Tools: Docker
 
     assert resume.skills == ["React", "Next.js", "TypeScript", "Node.js", "Docker"]
     assert (dropped, unplaced) == ([], [])
+
+
+# --- Masked contact details (#303) ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("Data Engineer · [email]", "Data Engineer"),
+        ("[email] | Data Engineer", "Data Engineer"),
+        ("Data Engineer · [email] · Berlin", "Data Engineer · Berlin"),
+        ("Data Engineer | [email] | [phone] | [link]", "Data Engineer"),
+        ("Data Engineer [email] Berlin", "Data Engineer Berlin"),
+        ("Data Engineer | Email: [email] | GitHub: [link]", "Data Engineer"),
+        ("Initech ([link]), Austin", "Initech, Austin"),
+        ("[email]", ""),
+        ("[email] · [phone]", ""),
+        ("Full-Stack Engineer – Web | Mobile", "Full-Stack Engineer – Web | Mobile"),
+    ],
+)
+def test_a_field_without_its_masked_contacts(text: str, kept: str) -> None:
+    assert without_contacts(text) == kept
+
+
+CONTACTS = """Lena Hoffmann | lena@example.com
+Data Engineer · lena.hoffmann@example.com · Munich
+Experience
+Data Engineer, Kestrel (kestrel.example.com), 2020 - 2024
+- Built Airflow pipelines
+Education
+BSc Physics, State University | registrar@example.edu | 2018
+"""
+
+
+def test_masked_contacts_never_reach_a_field() -> None:
+    resume, unplaced, dropped = read(
+        CONTACTS,
+        name="Lena Hoffmann | [email]",
+        headline="Data Engineer · [email] · Munich",
+        experience=[
+            role(
+                "Data Engineer",
+                "Kestrel ([link])",
+                "",
+                "2020",
+                "2024",
+                header=["L4"],
+                bullets=[["L5"]],
+            )
+        ],
+        education=[
+            {
+                "school": "State University | [email]",
+                "degree": "BSc Physics",
+                "end": "2018",
+                "header": ["L7"],
+            }
+        ],
+        headings=["L3", "L6"],
+    )
+
+    assert (resume.name, resume.headline) == ("Lena Hoffmann", "Data Engineer · Munich")
+    assert resume.experience[0].company == "Kestrel"
+    assert resume.education[0].school == "State University"
+    assert (dropped, unplaced) == ([], [])
+
+
+@pytest.mark.parametrize("headline", ["[email]", "· [email]", "[email] | [phone]"])
+def test_a_headline_that_is_only_a_contact_is_empty(headline: str) -> None:
+    text = "Ana Smith\nana@example.com | +1 (555) 123-4567\nBuilt billing systems\n"
+    resume, unplaced, dropped = read(text, name="Ana Smith", headline=headline)
+
+    assert resume.headline == ""
+    assert dropped == []
+    # The line with nothing but contacts isn't one to add; the one nobody used still is (#304)
+    assert unplaced == ["Built billing systems"]
+
+
+def test_a_place_next_to_the_contact_that_no_field_holds_is_listed() -> None:
+    text = "Ana Smith\nData Engineer · ana@example.com · Berlin, Hamburg, Munich\n"
+    resume, unplaced, _ = read(text, name="Ana Smith", headline="Data Engineer · [email]")
+
+    assert resume.headline == "Data Engineer"
+    assert unplaced == ["Data Engineer · [email] · Berlin, Hamburg, Munich"]
 
 
 @pytest.mark.parametrize(

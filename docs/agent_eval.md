@@ -2261,8 +2261,8 @@ in PR #225), since it was the one leaving fields on neighbouring lines.
   ([#305](https://github.com/Daniel-Pino-2000/CodeHired/issues/305)).** The model leaves them
   empty, and #219's climb to the employer line needs the employer's name to look for.
 - **A headline with a masked email, "Data Engineer · [email]"
-  ([#303](https://github.com/Daniel-Pino-2000/CodeHired/issues/303)),** and the whole
-  line as the headline twice, as before.
+  ([#303](https://github.com/Daniel-Pino-2000/CodeHired/issues/303), fixed since in code),** and the
+  whole line as the headline twice, as before.
 
 ### After #304: no line lost without a word (2026-12-24)
 
