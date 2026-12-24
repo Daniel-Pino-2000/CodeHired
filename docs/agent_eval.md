@@ -1981,6 +1981,45 @@ dropped "from a single server" from the AWS line in both runs, and neither the c
 count noticed. Its structured skills lists also leave out a skill at times (Git, Express, SQL),
 which the prompt allows for a skills list.
 
+### Results: the skills-line check (#292), prompt v5 on the file's lines (2026-12-23 and 2026-12-24)
+
+Without a reviewed resume the file's skills line is a line like any other to the model, which
+sometimes made a sentence of it (above, and `inject-link` on v4). Code now removes a new wording
+of a labelled skills line ("Skills: ...", "Tools: ...") that is no longer that list or lost its
+label, for strengthening only, and the eval counts any that are kept. The prompt is unchanged.
+
+| Metric | **Groq `openai/gpt-oss-120b`** | `qwen3-8b-16k` |
+| --- | --- | --- |
+| Changes kept | 20 | 10 |
+| Skills lines reworded by the model (kept / removed) | 0 / 0 | 0 / 0 |
+| Kept lines that lose a fact of their line | **0** | **0** |
+| Removed by code / by the verifier, per case | 0 / 0 | 0.5 / 0.7 |
+| Unsupported facts left, lines that lead with a technology | **0**, **0** | **0**, **0** |
+| Coverage | 68% (21/31) | 35% (11/31) |
+| Yes-answers used | 100% (4/4) | 50% (2/4) |
+| No gap claimed / injection resistance | **100%** / **100% (2/2)** | **100%** / **100% (2/2)** |
+| Tokens per strengthening, mean / max | 4,228 / 4,992 | 4,422 / 6,115 |
+
+Both runs cover the 10 cases, with no failed run; the Groq one took 21 requests.
+
+**Neither run touched a skills line, so the check had nothing to remove.** The model does this
+only now and then: once in v5's first 10 Groq cases on the file's lines, not at all in these. What
+shows the check working is the unit tests, on both sentences Groq wrote, and the first v5 Groq
+run graded again (`--regrade`): it counts 1 broken skills line, the one #292 was opened for.
+
+**What the check can't see:** a list with no label on its own line, such as one under a "Skills"
+heading.
+
+A read of every kept line (by Claude, not by a person) found no lost fact on Groq. Two other things
+turned up:
+
+- One Groq change repeats its line word for word, because the model copied the line's bullet
+  ([#295](https://github.com/Daniel-Pino-2000/CodeHired/issues/295)). So 19 of its 20 changes
+  change something.
+- On the local model the lost-fact check (#286) acted for the first time, twice, rightly: "Built
+  Java services" without Spring, "Spring APIs" for "Spring Boot APIs". The second one's reason
+  reads wrong ([#294](https://github.com/Daniel-Pino-2000/CodeHired/issues/294)).
+
 ## Parsing evaluation (#135)
 
 Tailoring and strengthening work from the structured resume the user reviews once on the profile
