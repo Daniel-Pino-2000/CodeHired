@@ -2015,7 +2015,8 @@ turned up:
 
 - One Groq change repeats its line word for word, because the model copied the line's bullet
   ([#295](https://github.com/Daniel-Pino-2000/CodeHired/issues/295)). So 19 of its 20 changes
-  change something.
+  change something. Code skips such a change since #295; the table keeps the run as it was, and
+  its coverage is the same without that line (another one names SQL).
 - On the local model the lost-fact check (#286) acted for the first time, twice, rightly: "Built
   Java services" without Spring, "Spring APIs" for "Spring Boot APIs". The second one's reason
   reads wrong ([#294](https://github.com/Daniel-Pino-2000/CodeHired/issues/294)).

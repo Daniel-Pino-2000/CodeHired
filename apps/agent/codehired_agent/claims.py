@@ -104,6 +104,16 @@ def _clean(text: str) -> str:
     return redact(" ".join(_MARKERS.sub(" ", text).split()))
 
 
+# The bullet a line starts with: a hyphen, dash or asterisk before a space, or a bullet glyph.
+# "-5% latency" and "*args" start with no bullet
+_LINE_BULLET = re.compile(r"^\s*(?:[-–—*](?:\s+|$)|[•·▪●◦‣○■□➢➤►]\s*)+")
+
+
+def without_bullet(text: str) -> str:
+    """A line as it reads after its bullet ("- Built APIs", "•Built APIs")."""
+    return _LINE_BULLET.sub("", text)
+
+
 def source_text(text: str) -> str:
     """Text a model may read as a source: one line, redacted, without prompt markers, cut to
     `MAX_LINE_CHARS`. For the structured resume's lines and headers (tailor.py)."""

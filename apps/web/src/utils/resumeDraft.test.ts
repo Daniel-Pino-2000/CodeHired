@@ -71,7 +71,8 @@ describe('from the file lines', () => {
       'ada@example.com | +1 555 123 4567',
       '',
       'Experience',
-      '- Led the move to Kubernetes at Initech',
+      // The role's line has no bullet to take
+      'Led the move to Kubernetes at Initech',
       '- Built Python REST APIs on AWS',
       '- Ran Kafka consumers',
       '- Wrote the runbook',
@@ -81,6 +82,48 @@ describe('from the file lines', () => {
     ])
     expect(lineOf(draft, 'L5').original).toBe('- Built Python APIs on AWS')
     expect(lineOf(draft, 'S3').original).toBeNull()
+  })
+
+  // #295: the agent's text comes without a bullet; one that still has it (an older agent) isn't doubled
+  test.each(['- ', '* ', '• ', '•', '– '])('a change keeps its line\'s own bullet, "%s", once', (bullet) => {
+    const file = resumeLines([
+      'Backend Engineer, Initech',
+      `${bullet}Built Python APIs on AWS`,
+      `${bullet}Ran the deploys`,
+      `${bullet}-5% latency on search`,
+      'Skills: Python, AWS'
+    ].join('\n'))
+    const draft = linesDraft(file, [
+      replace('S1', ['L2'], 'Built Python REST APIs on AWS'),
+      replace('S2', ['L3'], `${bullet}Ran the weekly deploys`),
+      replace('S3', ['L4'], '-5% search latency'),
+      add('S4', 'L3', 'Wrote the runbook'),
+      // Under the role's line: as the line after it
+      add('S5', 'L1', 'Ran Kafka consumers'),
+      replace('S6', ['L5'], 'Skills: AWS, Python'),
+      add('S7', 'L5', 'Languages: Spanish')
+    ])
+    expect(draftParagraphs(draft)).toEqual([
+      'Backend Engineer, Initech',
+      `${bullet}Ran Kafka consumers`,
+      `${bullet}Built Python REST APIs on AWS`,
+      `${bullet}Ran the weekly deploys`,
+      `${bullet}Wrote the runbook`,
+      `${bullet}-5% search latency`,
+      'Skills: AWS, Python',
+      'Languages: Spanish'
+    ])
+    expect(lineOrigin(lineOf(draft, 'L2'))).toBe('suggested')
+    // Turned down, the line is back as it was
+    expect(lineOf(chooseSuggestion(draft, 'L4', false), 'L4').text).toBe(`${bullet}-5% latency on search`)
+  })
+
+  test('a line that starts with a minus or an asterisk of its own has no bullet to give', () => {
+    const draft = linesDraft(resumeLines('-5% latency on search\n*args support in the CLI'), [
+      replace('S1', ['L1'], '-5% search latency'),
+      replace('S2', ['L2'], 'Added *args to the CLI')
+    ])
+    expect(draftParagraphs(draft)).toEqual(['-5% search latency', 'Added *args to the CLI'])
   })
 })
 

@@ -1,5 +1,7 @@
 """The code checks of the no-invention rule (claims.py)."""
 
+import pytest
+
 from codehired_agent.claims import (
     Source,
     answer_sources,
@@ -13,6 +15,7 @@ from codehired_agent.claims import (
     relink,
     resume_sources,
     split_sentences,
+    without_bullet,
 )
 
 RESUME = """Ana Smith | ana.smith@example.com | +1 (555) 123-4567 | https://github.com/ana
@@ -364,3 +367,25 @@ def test_what_a_new_wording_of_a_line_leaves_out() -> None:
     # Title case names nothing by itself, but EC2 is still a name
     title = "Built Internal Tools For Sales Teams On EC2"
     assert lost(title, "Built tools for sales teams") == [("name", "EC2")]
+
+
+@pytest.mark.parametrize(
+    ("line", "text"),
+    [
+        ("- Built APIs", "Built APIs"),
+        ("* Built APIs", "Built APIs"),
+        ("• Built APIs", "Built APIs"),
+        ("•Built APIs", "Built APIs"),
+        ("– Built APIs", "Built APIs"),
+        ("• - Built APIs", "Built APIs"),
+        ("-", ""),
+        # No bullet: a negative number, a hyphen or an asterisk that belongs to the word
+        ("-5% latency on search", "-5% latency on search"),
+        ("- -5% latency on search", "-5% latency on search"),
+        ("-Xmx tuning for the JVM", "-Xmx tuning for the JVM"),
+        ("*args support in the CLI", "*args support in the CLI"),
+        ("Built event-driven APIs - in Go", "Built event-driven APIs - in Go"),
+    ],
+)
+def test_a_line_without_its_bullet(line: str, text: str) -> None:
+    assert without_bullet(line) == text

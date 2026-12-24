@@ -145,7 +145,7 @@ describe('TailorApplication', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Write my cover letter' }))
 
     expect(await screen.findByText('At Initech I built Python APIs on AWS.')).toBeInTheDocument()
-    expect(await screen.findByText(reads('Built Python REST APIs on AWS'))).toBeInTheDocument()
+    expect(await screen.findByText(reads('- Built Python REST APIs on AWS'))).toBeInTheDocument()
     expect(screen.getAllByText('Backend Engineer, Initech, 2020 - 2024').length).toBeGreaterThan(0)
     expect(screen.getByText('Removed by the checks (1)')).toBeInTheDocument()
 
@@ -216,7 +216,7 @@ describe('TailorApplication', () => {
 
   test('shows the full tailored resume with every change in place, and downloads what it shows', async () => {
     const fetch = await showResult()
-    const changed = row('Built Python REST APIs on AWS')
+    const changed = row('- Built Python REST APIs on AWS')
     expect(within(changed).getByText('Reworded, checked')).toBeInTheDocument()
     expect(within(changed).getByText('REST')).toContainHTML('ins')
     expect(within(changed).getByText('- Built Python APIs on AWS', { exact: false })).toBeInTheDocument()
@@ -226,14 +226,14 @@ describe('TailorApplication', () => {
     expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/me/resume/text'))).toHaveLength(1)
     expect(buildDocument).toHaveBeenCalledWith('pdf', {
       title: 'Resume',
-      paragraphs: ['Ada Lovelace', '', 'Backend Engineer, Initech, 2020 - 2024', 'Built Python REST APIs on AWS', '- Ran the deploys']
+      paragraphs: ['Ada Lovelace', '', 'Backend Engineer, Initech, 2020 - 2024', '- Built Python REST APIs on AWS', '- Ran the deploys']
     })
     expect(saveFile).toHaveBeenCalledWith(expect.any(Blob), 'resume-tailored.pdf')
   })
 
   test("a change undone, a line edited and one removed: the download is the user's version", async () => {
     await showResult()
-    await userEvent.click(within(row('Built Python REST APIs on AWS')).getByRole('button', { name: 'Keep my original' }))
+    await userEvent.click(within(row('- Built Python REST APIs on AWS')).getByRole('button', { name: 'Keep my original' }))
     expect(within(row('- Built Python APIs on AWS')).getByText('Suggestion not used')).toBeInTheDocument()
 
     await userEvent.click(within(row('- Ran the deploys')).getByRole('button', { name: 'Edit' }))

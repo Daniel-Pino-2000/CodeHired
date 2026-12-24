@@ -899,3 +899,43 @@ async def test_paragraphs_past_the_fifth_join_it_instead_of_being_dropped() -> N
     assert result.cover_letter[-1].text == " ".join(text for text, _ in paragraphs[4:])
     assert result.cover_letter[-1].sources == ["L5", "L6", "L7"]
     assert result.removed == []
+
+
+@pytest.mark.parametrize("bullet", ["-", "*", "•"])
+async def test_a_change_that_repeats_its_line_is_skipped_with_or_without_the_bullet(
+    bullet: str,
+) -> None:
+    # #295: a model that copied the bullet too had its unchanged line shown as a change
+    resume = (
+        "Backend Engineer, Initech, 2020 - 2024\n"
+        f"{bullet} Built Python APIs on AWS\n"
+        f"{bullet} Wrote SQL models for the finance dashboards\n"
+        f"{bullet} -5% latency on search with Python"
+    )
+    provider = ScriptedProvider(
+        [
+            letter(
+                suggestions=[
+                    {"sources": ["L2"], "text": f"{bullet} Built Python APIs on AWS", "why": "x"},
+                    {"sources": ["L2"], "text": "Built Python APIs on AWS", "why": "x"},
+                    {
+                        "sources": ["L3"],
+                        "text": f"{bullet} Wrote SQL finance dashboard models",
+                        "why": "x",
+                    },
+                    {"sources": ["L4"], "text": "-5% latency on search with Python", "why": "x"},
+                    {"sources": ["L4"], "text": f"{bullet} -5% search latency", "why": "x"},
+                ],
+            ),
+            verdicts(("S1", True, ""), ("S2", True, "")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, resume, token_budget=50_000)
+
+    # A kept change comes without the bullet; the minus of "-5%" is no bullet
+    assert [(s.replaces, s.text) for s in result.suggestions] == [
+        ("L3", "Wrote SQL finance dashboard models"),
+        ("L4", "-5% search latency"),
+    ]
+    assert result.removed == []

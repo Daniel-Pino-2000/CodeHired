@@ -152,6 +152,26 @@ export function structuredDraft (resume: StructuredResume, contact: string[], su
   return applyChanges(sections, suggestions)
 }
 
+// The bullet a file's line starts with, and the space after it: "- ", "• ". A hyphen or asterisk
+// with no space after it belongs to the text ("-5% latency"). In step with the agent's claims.py
+// (without_bullet)
+const BULLET = /^\s*(?:[-–—*](?:\s+|$)|[•·▪●◦‣○■□➢➤►]\s*)+/u
+const bulletOf = (text: string) => BULLET.exec(text)?.[0] ?? ''
+
+// The file's lines hold their own bullets and a change comes without one (#295): it takes its
+// line's, and a new line that of the line it goes after or, under a role's line, of the next one
+function withBullets (lines: ResumeLine[], suggestions: TailorSuggestion[]) {
+  const filled = lines.filter((l) => l.text)
+  return suggestions.map((suggestion) => {
+    if (suggestion.kind === 'skills') return suggestion
+    const index = filled.findIndex((l) => l.id === (suggestion.kind === 'add' ? suggestion.after : suggestion.replaces))
+    if (index < 0) return suggestion
+    const own = bulletOf(filled[index]?.text ?? '')
+    const bullet = own || (suggestion.kind === 'add' ? bulletOf(filled[index + 1]?.text ?? '') : '')
+    return { ...suggestion, text: bullet + suggestion.text.replace(BULLET, '') }
+  })
+}
+
 // The file's lines, without a reviewed resume: each run of lines between blank ones is a paragraph
 export function linesDraft (lines: ResumeLine[], suggestions: TailorSuggestion[]): ResumeDraft {
   const sections: DraftSection[] = []
@@ -167,7 +187,7 @@ export function linesDraft (lines: ResumeLine[], suggestions: TailorSuggestion[]
     else current.push(line(resumeLine.id ?? `x${index + 1}`, resumeLine.text))
   })
   close()
-  return applyChanges(sections, suggestions)
+  return applyChanges(sections, withBullets(lines, suggestions))
 }
 
 // --- Where a line stands ----------------------------------------------------------------------

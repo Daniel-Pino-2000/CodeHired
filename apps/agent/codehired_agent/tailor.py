@@ -61,6 +61,7 @@ from codehired_agent.claims import (
     source_text,
     speaks_for_candidate,
     split_sentences,
+    without_bullet,
 )
 from codehired_agent.claims import skills as named_skills
 from codehired_agent.fitcheck import FitCheck
@@ -949,7 +950,10 @@ async def check_and_verify(
     changes: list[_Change] = []
     skills_seen = False
     for suggestion in suggestions:
-        text = " ".join(SOURCE_IDS.sub("", suggestion.text).split())[:MAX_ITEM_CHARS]
+        # Without the bullet a model copies from the line (#295): the page puts a change behind the
+        # line's own
+        text = without_bullet(" ".join(SOURCE_IDS.sub("", suggestion.text).split()))
+        text = text[:MAX_ITEM_CHARS]
         if not text:
             continue
         direct, cited = _cited(suggestion.sources, by_id, view.parents)
@@ -992,7 +996,7 @@ async def check_and_verify(
             continue
         # The same words as a line it cites (or, for a new line, as any line) change nothing
         same = every if kind == "add" else cited
-        if any(text.casefold() == s.text.casefold().lstrip("-•* ") for s in same):
+        if any(text.casefold() == without_bullet(s.text).casefold() for s in same):
             continue
         if _EDIT_NOTE.search(text):
             removed.append(
