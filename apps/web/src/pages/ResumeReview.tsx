@@ -346,7 +346,7 @@ function ReadingNotes ({ notes }: { notes: Notes }) {
   }
   return (
     <div className={styles.notes} role='status'>
-      {truncated && <p>Your resume is long: only its first part was read. Add the rest below.</p>}
+      {truncated && <p>Your resume, or a paragraph in it, is too long to read whole: its end was left out. Add what's missing below.</p>}
       {unplaced.length > 0 && (
         <>
           <p>These lines weren't placed anywhere. Add the ones you need where they belong:</p>

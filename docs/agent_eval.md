@@ -2249,7 +2249,7 @@ in PR #225), since it was the one leaving fields on neighbouring lines.
 
 **What it still gets wrong:**
 
-- **`wrapped-bullets` loses lines without saying so ([#304](https://github.com/Daniel-Pino-2000/CodeHired/issues/304)).**
+- **`wrapped-bullets` loses lines without saying so ([#304](https://github.com/Daniel-Pino-2000/CodeHired/issues/304), fixed since: see below).**
   From the first wrapped bullet on, the model cites the wrong line ids. Two whole bullets ("Wrote
   the on-call runbooks...", "Maintained the PostgreSQL schema for orders") and half the summary are
   gone, and the reading lists no line as placed nowhere: code counts a line as placed when the
@@ -2262,6 +2262,33 @@ in PR #225), since it was the one leaving fields on neighbouring lines.
 - **A headline with a masked email, "Data Engineer · [email]"
   ([#303](https://github.com/Daniel-Pino-2000/CodeHired/issues/303)),** and the whole
   line as the headline twice, as before.
+
+### After #304: no line lost without a word (2026-12-24)
+
+Two changes in code, none in the prompt: a wrapped bullet or summary line is joined into one line
+before the model reads it, and a line counts as placed only when its text is in the result
+([agent.md](agent.md#resume-parsing-the-structured-resume-the-user-reviews-135)). The report now
+counts the resume lines that are neither kept nor listed for the user, on words alone. Three
+cases on Groq `openai/gpt-oss-120b`, one run each (3 requests, 9,103 tokens):
+
+| Case | 2026-12-16 | 2026-12-24, before | **After #304** |
+| --- | --- | --- | --- |
+| `wrapped-bullets`: fields right | 61% (17/28) | 68% (19/28) | **100% (28/28)** |
+| `wrapped-bullets`: lines neither kept nor listed | 6 | 4 | **0** |
+| `summary-without-heading`: fields right | 100% (31/31) | 100% (31/31) | 100% (31/31) |
+| `stacked-role-lines`: fields right | 100% (29/29) | 100% (29/29) | 93% (27/29) |
+
+- The two older reports are graded again with the new count. It gives one line more than the count
+  by hand above, a role's or a degree's header line whose fields the page did list as dropped.
+- `stacked-role-lines` lost its degree's two dates: the model wrote "2012 – 2016" as the start.
+  The model read exactly the same text as before (nothing in it is joined), so this is one run's
+  slip, and the review page shows it.
+- **The saved reports can't be read again with the new code**: they keep the result, not the
+  model's raw answer. In its place, `tests/test_resume_lines_kept.py` makes 2,319 wrong readings of
+  the 12 cases (ids off by one or two from any line on, any line called a heading, a header or a
+  skills line, or left out). The code before lost a line without a word in 1,310 of them, the new
+  code in none; and with a right reading no heading, header or skills line is listed.
+- The other nine cases weren't run again.
 
 ## From user reports to eval cases (#234)
 

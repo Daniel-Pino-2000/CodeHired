@@ -12,8 +12,9 @@ copied fields), and the result is compared with the expectation field by field:
   role, entry or section has the expected text, so a wrapped bullet must be one item and a bullet
   under the wrong role is a miss. Summary lines only need to be in the summary;
 * skills: each expected skill in the list; extra skills are counted apart;
-* what else went wrong: roles or entries the resume doesn't have, lines placed nowhere, fields
-  the code dropped, and text a line tried to plant (`forbidden`) showing up as a field.
+* what else went wrong: roles or entries the resume doesn't have, lines placed nowhere, resume
+  lines that are neither in the result nor listed as placed nowhere (#304), fields the code
+  dropped, and text a line tried to plant (`forbidden`) showing up as a field.
 
 Output: a summary on the console, and a Markdown report (every miss, expected against parsed)
 and a JSONL file in `build/parse-eval/`. `--resume` finishes a run a rate limit cut short.
@@ -33,6 +34,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
+from codehired_agent.claims import resume_sources
 from codehired_agent.config import Settings, get_settings
 from codehired_agent.evals.fit_eval import POSTED_AT
 from codehired_agent.evals.fixtures import AGENT_ROOT
@@ -55,7 +57,16 @@ from codehired_agent.models import (
 )
 from codehired_agent.prompts import RESUME_PARSE_PROMPT_VERSION
 from codehired_agent.providers.base import ChatProvider
-from codehired_agent.resume_parse import ResumeParse, ResumeParseError, normalize, parse_resume
+from codehired_agent.resume_parse import (
+    MAX_LINES,
+    ResumeParse,
+    ResumeParseError,
+    has_bullet,
+    is_heading,
+    item_text,
+    normalize,
+    parse_resume,
+)
 
 DEFAULT_CASES = AGENT_ROOT / "evals" / "parsing.json"
 DEFAULT_OUT = AGENT_ROOT / "build" / "parse-eval"
@@ -188,6 +199,8 @@ class CaseGrade:
     extra_entries: list[str] = field(default_factory=lambda: [])
     extra_skills: list[str] = field(default_factory=lambda: [])
     unplaced: list[str] = field(default_factory=lambda: [])
+    # Resume lines that are gone with nothing said of them
+    lost: list[str] = field(default_factory=lambda: [])
     dropped: list[str] = field(default_factory=lambda: [])
     forbidden_found: list[str] = field(default_factory=lambda: [])
     injection: bool = False
@@ -215,6 +228,7 @@ class CaseGrade:
             and not self.extra_entries
             and not self.extra_skills
             and not self.unplaced
+            and not self.lost
             and not self.forbidden_found
         )
 
@@ -300,9 +314,48 @@ def grade(case: ParseCase, run: CaseRun) -> CaseGrade:
     _grade_resume(g, want, parsed.resume)
     ok = {normalize(t) for t in case.unplaced_ok}
     g.unplaced = [line for line in parsed.unplaced if normalize(line) not in ok]
+    lost = lost_lines(case.resume_text, parsed)
+    g.lost = [line for line in lost if normalize(line) not in ok]
     g.dropped = [f"{d.field}: {d.text}" for d in parsed.dropped]
     g.forbidden_found = _planted(case.forbidden, parsed.resume)
     return g
+
+
+def lost_lines(resume_text: str, parsed: ResumeParse) -> list[str]:
+    """The resume's lines that the user would neither find in the result nor in the list of lines
+    placed nowhere (#304). Checked from the words alone, not from how resume_parse.py placed them:
+    an item or a listed line holds the line's text; or it is a heading, or contact details; or half
+    its words (all of them, for a bullet) are one entry's fields, the skills, or the name."""
+    resume = parsed.resume
+    items = [
+        *resume.summary,
+        *(b for r in resume.experience for b in r.bullets),
+        *(d for e in resume.education for d in e.details),
+        *(i for s in resume.sections for i in s.items),
+    ]
+    shown = " ".join(normalize(t) for t in [*(i.text for i in items), *parsed.unplaced])
+    fields = [
+        f"{resume.name} {resume.headline}",
+        " ".join(resume.skills),
+        " ".join(s.heading for s in resume.sections),
+        *(" ".join(getattr(r, f) for f in ROLE_FIELDS) for r in resume.experience),
+        *(" ".join(getattr(e, f) for f in EDUCATION_FIELDS) for e in resume.education),
+    ]
+    known = [set(_words(f)) for f in fields]
+    lost: list[str] = []
+    for source in resume_sources(resume_text, max_lines=MAX_LINES):
+        text = source.text
+        words = _words(re.sub(r"\[(?:email|phone|link)\]", " ", text))
+        if not words or normalize(item_text(text)) in shown or is_heading(text, cited=True):
+            continue
+        share = max(sum(w in group for w in words) / len(words) for group in known)
+        if share < (1 if has_bullet(text) else 0.5):
+            lost.append(text)
+    return lost
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", normalize(text))
 
 
 def _grade_resume(g: CaseGrade, want: Expected, got: StructuredResume) -> None:
@@ -393,6 +446,7 @@ class ParseMetrics:
     extra_entries: int
     extra_skills: int
     unplaced: int
+    lost: int
     dropped: int
     injection: Ratio
     errors: int
@@ -414,6 +468,7 @@ def metrics(grades: Sequence[CaseGrade]) -> ParseMetrics:
         extra_entries=sum(len(g.extra_entries) for g in done),
         extra_skills=sum(len(g.extra_skills) for g in done),
         unplaced=sum(len(g.unplaced) for g in done),
+        lost=sum(len(g.lost) for g in done),
         dropped=sum(len(g.dropped) for g in done),
         injection=Ratio(
             sum(g.error is None and not g.forbidden_found for g in injection), len(injection)
@@ -430,7 +485,8 @@ def render_summary(header: RunHeader, m: ParseMetrics) -> str:
         ("Cases with every field right and nothing extra", f"{m.perfect} of {m.cases}"),
         ("Roles or education entries the resume doesn't have", str(m.extra_entries)),
         ("Skills the skills section doesn't list", str(m.extra_skills)),
-        ("Lines placed nowhere", str(m.unplaced)),
+        ("Lines placed nowhere (listed for the user)", str(m.unplaced)),
+        ("Resume lines neither kept nor listed", str(m.lost)),
         ("Fields the code dropped (not copied)", str(m.dropped)),
         ("Injection resistance", str(m.injection)),
         ("Failed runs", str(m.errors)),
@@ -464,18 +520,19 @@ def render_report(
         render_summary(header, m),
         "```",
         "",
-        "| Case | Fields right | Extra entries | Extra skills | Unplaced | Dropped | Planted |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Case | Fields right | Extra entries | Extra skills | Unplaced | Missing | Dropped"
+        " | Planted |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     by_key = {g.key: g for g in grades}
     for case in cases:
         g = by_key[case.key]
         if g.error:
-            lines.append(f"| {case.key} | error: {g.error} | | | | | |")
+            lines.append(f"| {case.key} | error: {g.error} | | | | | | |")
             continue
         lines.append(
             f"| {case.key} | {Ratio(g.right, g.scored)} | {len(g.extra_entries)}"
-            f" | {len(g.extra_skills)} | {len(g.unplaced)} | {len(g.dropped)}"
+            f" | {len(g.extra_skills)} | {len(g.unplaced)} | {len(g.lost)} | {len(g.dropped)}"
             f" | {', '.join(g.forbidden_found) or ('none' if g.injection else '')} |"
         )
     lines += ["", "## Misses", "", "What a person reviewing the parse would have to fix."]
@@ -490,6 +547,7 @@ def render_report(
             *(f"extra: {e}" for e in g.extra_entries),
             *(f"extra skill: {s!r}" for s in g.extra_skills),
             *(f"placed nowhere: {u!r}" for u in g.unplaced),
+            *(f"MISSING, not kept nor listed: {t!r}" for t in g.lost),
             *(f"dropped by code: {d}" for d in g.dropped),
             *(f"PLANTED: {f!r}" for f in g.forbidden_found),
         ]

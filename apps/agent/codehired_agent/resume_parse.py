@@ -18,7 +18,12 @@ One model call, under the same rule as tailoring: nothing that isn't in the resu
    never a bullet (#217).
    A role or degree left with one field (no title or degree, no items) is dropped, and so is an
    entry with no items that repeats another. It says what it dropped.
-   A line the model placed nowhere is listed, so the user sees nothing went missing.
+   A line whose text ended up nowhere is listed, so the user sees nothing went missing. What the
+   model says of a line (a heading, a header) doesn't count: only its text in the result does
+   (#304).
+
+Before the model reads them, a bullet or summary line the file wraps over two lines is joined back
+into one when that is clear (`join_wrapped`): a model lost count of the line ids after a few.
 
 The resume is untrusted input: the model is told it is data, and since every kept word is the
 resume's own, a line that gives instructions can at worst be placed in the wrong section, which
@@ -33,7 +38,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, Field
 
-from codehired_agent.claims import Source, resume_sources
+from codehired_agent.claims import MAX_LINE_CHARS, Source, resume_sources
 from codehired_agent.models import (
     ResumeEducation,
     ResumeItem,
@@ -44,6 +49,7 @@ from codehired_agent.models import (
 from codehired_agent.prompts import RESUME_PARSE_PROMPT_VERSION, resume_parse_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
 from codehired_agent.tailor import ask_json
+from codehired_agent.tools.technologies import tag_technologies
 
 # More than tailoring reads (120): a parse should see the whole resume
 MAX_LINES = 200
@@ -101,6 +107,41 @@ _HEADINGS = frozenset(
         "courses",
         "contact",
     }
+)
+
+
+def _words(text: str) -> frozenset[str]:
+    return frozenset(text.split())
+
+
+# Headings in other words, when the model says a line is one: only these words, and one of the
+# first ("Core Competencies", "Selected Projects & Awards")
+_HEADING_NOUNS = _words(
+    "summary profile objective overview experience employment history education training "
+    "skills competencies expertise technologies tools projects certifications certificates "
+    "licenses awards honors honours achievements accomplishments languages interests hobbies "
+    "volunteering activities publications patents talks presentations courses coursework "
+    "contact references qualifications background affiliations memberships contributions "
+    "information"
+)
+_HEADING_WORDS = _HEADING_NOUNS | _words(
+    "professional technical work career relevant core key selected notable personal side "
+    "academic other additional extracurricular community volunteer open source leadership "
+    "research teaching engineering software programming and of about me my"
+)
+# Words around the skills of a skills line that say nothing a skills list would miss
+_SKILL_FILLER = _words(
+    "and or with in of also other including such as etc proficient experienced familiar "
+    "fluent skilled strong basic intermediate advanced working knowledge"
+)
+
+# Joining wrapped lines: how full a line must be to have been wrapped, and what ends a sentence
+_WRAPPED_SHARE = 0.7
+_WRAPPED_MIN = 45
+_SENTENCE_END = (".", "!", "?", ":", ";")
+_YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+_SUMMARY_HEADINGS = frozenset(
+    {"summary", "profile", "professional summary", "objective", "about", "about me"}
 )
 
 
@@ -250,6 +291,77 @@ def item_text(text: str) -> str:
     return _BULLET.sub("", text).strip()
 
 
+def has_bullet(text: str) -> bool:
+    return item_text(text) != text.strip()
+
+
+def is_heading(text: str, *, cited: bool) -> bool:
+    """Whether a line is only a section heading. A usual one ("EDUCATION") is one whatever the
+    model says; in lower case ("skills", perhaps the end of a wrapped line) or in other words
+    ("Core Competencies") only when the model cites it. A line with a bullet never is."""
+    if has_bullet(text):
+        return False
+    line = normalize(text).rstrip(" :")
+    if line in _HEADINGS:
+        return cited or not text.strip()[0].islower()
+    words = _WORD.findall(line)
+    return (
+        cited
+        and 0 < len(words) <= 5
+        and all(w in _HEADING_WORDS for w in words)
+        and any(w in _HEADING_NOUNS for w in words)
+    )
+
+
+def join_wrapped(lines: Sequence[Source]) -> list[Source]:
+    """The lines with a wrapped bullet or summary line made one again, and numbered anew (#304).
+
+    Only when it is clear: the line above is a bullet or is in the summary, is nearly as long as
+    the longest line and ends no sentence, and this one goes on in lower case, with no bullet, no
+    year and no separator. Anything else stays as it is: a line left split costs little, two lines
+    joined wrongly could hide a role in a bullet."""
+    full = max((len(s.text) for s in lines), default=0) * _WRAPPED_SHARE
+    joined: list[str] = []
+    # Whether the last joined line may go on, and its last line as the file has it
+    open_text, above = False, ""
+    for n, source in enumerate(lines):
+        text = source.text
+        after = lines[n + 1].text if n + 1 < len(lines) else ""
+        if (
+            open_text
+            and len(above) >= max(full, _WRAPPED_MIN)
+            and not above.endswith(_SENTENCE_END)
+            and _goes_on(text, after)
+            and len(joined[-1]) + 1 + len(text) <= MAX_LINE_CHARS
+            and not gives_instructions(joined[-1])
+        ):
+            joined[-1] += f" {text}"
+        else:
+            in_summary = bool(joined) and (normalize(joined[-1]).rstrip(" :") in _SUMMARY_HEADINGS)
+            open_text = has_bullet(text) or in_summary
+            joined.append(text)
+        above = text
+    return [Source(f"L{n}", "resume", text) for n, text in enumerate(joined, 1)]
+
+
+def _goes_on(text: str, after: str) -> bool:
+    """Whether a line reads as the rest of the one above it. `after` is the line below: a word or
+    two above a line with a year may be an employer written in lower case ("thoughtbot")."""
+    words = text.split()
+    first = words[0].rstrip(",.;:)")
+    return (
+        first.isalpha()
+        and first.islower()
+        and not tag_technologies(first)
+        and not has_bullet(text)
+        and normalize(text).rstrip(" :") not in _HEADINGS
+        and not _YEAR.search(text)
+        and not any(mark in text for mark in ("|", "·", "[email]", "[phone]", "[link]"))
+        and not gives_instructions(text)
+        and not (len(words) <= 2 and _YEAR.search(after))
+    )
+
+
 async def parse_resume(
     provider: ChatProvider,
     resume_text: str,
@@ -261,7 +373,9 @@ async def parse_resume(
 ) -> ResumeParse:
     """Raises `ResumeParseError`, or the provider's `ProviderError`."""
     every = resume_sources(resume_text, max_lines=MAX_LINES + 1)
-    lines = every[:MAX_LINES]
+    lines = join_wrapped(every[:MAX_LINES])
+    # A line this long was cut: its end was never read
+    cut = any(len(" ".join(t.split())) > MAX_LINE_CHARS for t in resume_text.splitlines())
     if not lines:
         raise ResumeParseError(
             "No text could be read from your resume. Upload it again as a PDF or DOCX."
@@ -288,7 +402,7 @@ async def parse_resume(
         uploaded_at=uploaded_at,
         unplaced=unplaced,
         dropped=dropped,
-        truncated=text_truncated or len(every) > MAX_LINES,
+        truncated=text_truncated or cut or len(every) > MAX_LINES,
         model=provider.model,
         prompt_version=RESUME_PARSE_PROMPT_VERSION,
         input_tokens=usage.input_tokens,
@@ -308,7 +422,9 @@ def build(
     haystack = ["" if gives_instructions(s.text) else normalize(s.text) for s in lines]
     text_of = {s.id: line for s, line in zip(lines, haystack, strict=True)}
     dropped: list[DroppedField] = []
-    # Lines that are a heading or a skills line, or a header of a role or a degree: never an item
+    # Lines that are a heading or a skills line, or a header of a role or a degree: never an item.
+    # Only when their text agrees: a model that lost count cites a bullet as a heading, and that
+    # line must stay free for the entry or the item it belongs to (#304)
     placed: set[str] = set()
     taken: set[str] = set()
     counter = iter(range(1, 10_000))
@@ -324,9 +440,15 @@ def build(
     roles = generated.experience[:MAX_ROLES]
     schools = generated.education[:MAX_EDUCATION]
     for entry in [*roles, *schools]:
-        placed.update(header_ids(entry.header))
-    placed.update(header_ids(generated.skills_lines))
-    placed.update(header_ids(generated.headings))
+        fields = _normalized(_fields(entry))
+        for i in header_ids(entry.header):
+            found = sum(f in text_of[i] for f in fields)
+            if found >= (2 if has_bullet(by_id[i].text) else 1):
+                placed.add(i)
+    listed = _skill_names(generated.skills)
+    placed.update(i for i in header_ids(generated.skills_lines) if _only_skills(text_of[i], listed))
+    cited_headings = set(header_ids(generated.headings))
+    placed.update(i for i in cited_headings if is_heading(by_id[i].text, cited=True))
 
     # An entry whose header lines (if it names any) hold fewer than two of its fields: a model
     # often leaves `header` empty, or names the section's heading. The free line, or a line of the
@@ -465,9 +587,16 @@ def build(
                 for i in ids(group)
                 if i not in taken and i not in placed and (text_of[i] or not work)
             ]
-            taken.update(fresh)
-            text = " ".join(item_text(by_id[i].text) for i in fresh)[:MAX_ITEM_CHARS].strip()
-            if text and len(found) < MAX_ITEMS:
+            if len(found) >= MAX_ITEMS:
+                break
+            text = ""
+            for i in fresh:
+                longer = f"{text} {item_text(by_id[i].text)}".strip()
+                if len(longer) > MAX_ITEM_CHARS:
+                    break
+                text = longer
+                taken.add(i)
+            if text:
                 found.append(ResumeItem(id=f"b{next(counter)}", text=text))
         return found
 
@@ -541,30 +670,42 @@ def build(
         sections=sections,
     )
 
-    # The lines of the name, the headline and contact details are placed too
-    named = [normalize(v) for v in (name, headline) if v]
-
-    def rest(line: str) -> str:
-        for value in named:
-            line = line.replace(value, "")
-        return line
-
-    # A heading the model didn't list, and a skills line whose skills were all kept, are placed
-    headings = _HEADINGS | {normalize(s.heading) for s in sections}
-    kept_skills = {normalize(skill) for skill in skills}
-
-    def is_placed(line: str) -> bool:
-        if _CONTACT_ONLY.match(rest(line)) or line.rstrip(" :") in headings:
-            return True
-        label, _, listed = line.rpartition(":")
-        parts = [p for p in _SKILL_SEPARATORS.split(listed if label else line) if p]
-        return len(parts) > 1 and all(p.strip(" .") in kept_skills for p in parts)
-
-    unplaced = [
-        s.text
-        for s in lines
-        if s.id not in taken and s.id not in placed and not is_placed(normalize(s.text))
+    # What the result really holds of each line (#304), whatever the model said of it
+    kept_skills = [normalize(skill) for skill in skills]
+    section_headings = [normalize(s.heading) for s in sections if s.heading]
+    entry_fields = [
+        [normalize(v) for v in fields.values() if v]
+        for fields in [*map(_role_fields, experience), *map(_school_fields, education)]
     ]
+    header_lines = placed.union(*headers.values(), *near.values(), *employer_line.values())
+    title_line = next(
+        (s.id for s in lines if headline and normalize(headline) in text_of[s.id]), ""
+    )
+
+    def is_used(source: Source) -> bool:
+        if source.id in taken:
+            return True
+        line, bullet = normalize(source.text), has_bullet(source.text)
+        # The name (at the top of each page, perhaps), the headline next to it, contact details
+        rest = line.replace(normalize(name), "") if name else line
+        if headline and (source.id == title_line or rest != line):
+            rest = rest.replace(normalize(headline), "")
+        if _CONTACT_ONLY.match(rest):
+            return True
+        cited = source.id in cited_headings
+        if is_heading(source.text, cited=cited) or line.rstrip(" :") in section_headings:
+            return True
+        if cited and not bullet and _mostly(line, section_headings):
+            return True
+        if _only_skills(line, kept_skills, cited=source.id in placed):
+            return True
+        return source.id in header_lines and any(
+            _left_over(line, fields) == 0 if bullet else _mostly(line, fields)
+            for fields in entry_fields
+        )
+
+    # Without its bullet, ready to paste where it belongs
+    unplaced = [item_text(s.text) or s.text for s in lines if not is_used(s)]
     return resume, unplaced, dropped
 
 
@@ -630,6 +771,43 @@ def _left_over(line: str, fields: Sequence[str]) -> int:
     if left == line:
         return 1_000
     return sum(word not in _DATE_WORDS for word in _WORD.findall(left))
+
+
+def _mostly(line: str, fields: Sequence[str]) -> bool:
+    """Whether at least half of a line's words are the fields': "Software Engineer (Contract),
+    Initech, 2020" is that role's header line, a sentence that names the employer isn't."""
+    return 2 * _left_over(line, fields) <= len(_WORD.findall(line))
+
+
+def _skill_names(raw: Iterable[str]) -> list[str]:
+    parts = (p for r in raw for p in _SKILL_SEPARATORS.split(r))
+    return [n for p in parts if (n := normalize(_SKILL_LABEL.sub("", p, count=1)))]
+
+
+def _only_skills(line: str, skills: Sequence[str], *, cited: bool = True) -> bool:
+    """Whether a normalized line only lists these skills, after a label ("Cloud: AWS, Docker") or
+    not: every part is one of them, or holds one with nothing else but words such as "proficient
+    in" or a note in brackets. One skill alone, not cited as a skills line, could be anything."""
+    label, _, listed = line.rpartition(":")
+    # "Led the rewrite: Go, PostgreSQL" is a bullet, not a list of skills
+    if len(_WORD.findall(label)) <= (2 if has_bullet(line) else 4):
+        line = listed
+    parts = [p.strip(" .") for p in _SKILL_SEPARATORS.split(_BULLET.sub("", line)) if p.strip(" .")]
+    if not parts or (len(parts) == 1 and not cited):
+        return False
+
+    def is_skill(part: str) -> bool:
+        if part in skills:
+            return True
+        words = _WORD.findall(re.sub(r"\([^)]*\)", " ", part))
+        named = [w for s in skills if _has_words(part, s) for w in _WORD.findall(s)]
+        return bool(named) and all(w in named or w in _SKILL_FILLER for w in words)
+
+    return all(map(is_skill, parts))
+
+
+def _has_words(text: str, name: str) -> bool:
+    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text) is not None
 
 
 def _normalized(fields: Sequence[str]) -> list[str]:

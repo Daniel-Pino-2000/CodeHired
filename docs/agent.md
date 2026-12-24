@@ -659,10 +659,21 @@ user corrects the result and saves it.
   summary line or a section's item, or it is listed as placed nowhere. A role left with one field and no title or bullets, or a degree left
   with one field and no degree or details, is dropped with its field; a role or degree with no
   items whose fields all repeat another entry's (a model often writes the last role twice) is left
-  out. A skill's group label goes ("Frontend: React" is React). Plain section headings and a
-  skills line whose skills were all kept count as placed. The answer lists
-  every field dropped and every line placed nowhere (contact lines and the name's line aside), and
-  the page shows both, so the user sees nothing went missing.
+  out. A skill's group label goes ("Frontend: React" is React).
+- **No line goes missing without a word** (#304): the answer lists every field dropped and every
+  line placed nowhere, and the page shows both, to put back where they belong. What the model
+  calls a line doesn't count, only where its text ended up: a line is placed when it is an item,
+  when at least half its words are one kept entry's fields (all of them, for a line with a
+  bullet), when it lists only kept skills, or when it is a section heading, contact details or
+  the name's line. A heading is a usual one ("Education") or, when the model cites it, made of
+  heading words ("Core Competencies"); a line with a bullet never is. A line wrongly cited as a
+  heading, a header or a skills line stays free for the entry or item it belongs to. Before, any
+  cited line counted as placed: a model that lost count of the line ids made bullets vanish.
+- **Wrapped lines are joined first** (`join_wrapped`, #304), so there is less to lose count of:
+  only a bullet or a summary line, nearly as long as the longest line (70%, at least 45
+  characters) and ending no sentence, with a next line that goes on in lower case and has no
+  bullet, year or separator. The rest is left to the model, which may still join lines itself. A
+  line over 500 characters is cut, and the page says the resume was only partly read.
 - **Untrusted input**: the prompt says the resume is data, and since every kept word is the
   file's own, a line that gives instructions can at worst land in the wrong place, in front of
   the user. The resume is personal data: it goes only to the configured model (Groq with Zero

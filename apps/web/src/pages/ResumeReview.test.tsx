@@ -48,7 +48,7 @@ const PARSE: ResumeParse = {
 
 type Bodies = Array<{ url: string, method: string, body: unknown }>
 
-function stubApi ({ file = FILE, reviewed = null as ReviewedResume | null, save = 200 } = {}) {
+function stubApi ({ file = FILE, reviewed = null as ReviewedResume | null, save = 200, parse = PARSE } = {}) {
   const calls: Bodies = []
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
@@ -60,7 +60,7 @@ function stubApi ({ file = FILE, reviewed = null as ReviewedResume | null, save 
       const { uploadedAt, resume } = JSON.parse(String(init!.body))
       return Response.json({ resume, uploadedAt, reviewedAt: '2026-12-14T11:00:00Z' })
     }
-    if (url === '/agent/resume/parse') return Response.json(PARSE)
+    if (url === '/agent/resume/parse') return Response.json(parse)
     return new Response(null, { status: 404 })
   })
   vi.stubGlobal('fetch', fetch)
@@ -110,6 +110,24 @@ describe('ResumeReviewPage', () => {
         skills: ['Python', 'Django', 'AWS']
       }
     })
+  })
+
+  test('lists a line the reading left out, which the user puts back in its role', async () => {
+    const lost = 'Wrote the on-call runbooks'
+    const calls = stubApi({ parse: { ...PARSE, unplaced: [lost] } })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Read my resume' }))
+
+    const notes = await screen.findByText(/weren't placed anywhere/)
+    expect(within(notes.parentElement!).getByText(lost)).toBeInTheDocument()
+    const role = screen.getByRole('group', { name: 'Role 1: Backend Engineer' })
+    await userEvent.click(within(role).getByRole('button', { name: '+ Add a line' }))
+    await userEvent.type(within(role).getByLabelText('Role 1 bullet 3'), lost)
+    await userEvent.click(screen.getByRole('button', { name: 'Save my resume' }))
+
+    expect(await screen.findByText(/Saved\./)).toBeInTheDocument()
+    const { resume } = calls.find((call) => call.method === 'PUT')!.body as { resume: ReviewedResume['resume'] }
+    expect(resume.experience[0]!.bullets.map((bullet) => bullet.text)).toContain(lost)
   })
 
   test('asks for a fix before saving a role with no title or company', async () => {
