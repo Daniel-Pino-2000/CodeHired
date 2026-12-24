@@ -51,6 +51,12 @@ def technology_spans(text: str) -> list[tuple[int, int]]:
     return [m.span() for _, pattern in _patterns() for m in pattern.finditer(text)]
 
 
+def technology_as_written(slug: str, text: str) -> str:
+    """The words the text first names a technology with ("Spring Boot" for `spring`), or ""."""
+    match = next((p.search(text) for s, p in _patterns() if s == slug), None)
+    return match.group(0) if match else ""
+
+
 def without_technologies(text: str) -> str:
     """The text with every technology name it mentions taken out: "AWS Lambda" leaves "Lambda",
     "Postgres" leaves nothing."""
