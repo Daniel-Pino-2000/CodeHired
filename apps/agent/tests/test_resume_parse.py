@@ -56,7 +56,8 @@ READING: dict[str, Any] = {
             "start": "Jan 2020",
             "end": "Present",
             "header": ["L7"],
-            "bullets": [["L8", "L9"], ["L10"]],
+            # The wrapped bullet is one line by now (join_wrapped)
+            "bullets": [["L8"], ["L9"]],
         },
         # "Google" is in the resume, in the line that gives instructions, but in no header line
         {"title": "Staff Engineer", "company": "Google", "header": [], "bullets": []},
@@ -66,15 +67,15 @@ READING: dict[str, Any] = {
             "school": "State University",
             "degree": "BSc Computer Science",
             "end": "2019",
-            "header": ["L13"],
+            "header": ["L12"],
             "details": [],
         }
     ],
     "skills": ["Python, Django", "PostgreSQL", "AWS", "Kubernetes"],
-    "skills_lines": ["L15"],
+    "skills_lines": ["L14"],
     # A flat list of ids: one item each
-    "sections": [{"heading": "Projects", "items": ["L17", "L99"]}],
-    "headings": ["L4", "L6", "L12", "L14", "L16"],
+    "sections": [{"heading": "Projects", "items": ["L16", "L99"]}],
+    "headings": ["L4", "L6", "L11", "L13", "L15"],
 }
 
 
@@ -146,9 +147,11 @@ async def test_a_line_is_used_once_and_never_both_header_and_item() -> None:
 
     # L8 went to the summary first; L7 is the role's header
     assert [i.text for i in result.resume.summary] == [
-        "Built Python REST APIs on AWS Lambda serving 3 million"
+        "Built Python REST APIs on AWS Lambda serving 3 million requests a day"
     ]
-    assert [b.text for b in result.resume.experience[0].bullets] == ["requests a day"]
+    assert [b.text for b in result.resume.experience[0].bullets] == [
+        "Cut Postgres query time by 35% with better indexes"
+    ]
 
 
 async def test_the_model_never_sees_contact_details_and_reads_the_resume_as_data() -> None:
@@ -277,7 +280,7 @@ async def test_finds_a_missing_header_and_places_plain_headings_and_the_skills_l
 
 async def test_a_header_that_names_the_heading_is_replaced_by_the_entrys_own_line() -> None:
     # The model named the "Education" heading as the header and put the real line in details
-    school = dict(READING["education"][0], header=["L12"], details=[["L13"]])
+    school = dict(READING["education"][0], header=["L11"], details=[["L12"]])
     result, _ = await parse(reading(education=[school]))
 
     [entry] = result.resume.education
@@ -795,7 +798,8 @@ BSc Computer Science, State University, 2019
         ("experience 1: company", "Globex"),
         ("education 2: school", "Initech"),
     ]
-    assert unplaced == []
+    # Nothing in the result holds the sentence, so the user sees it listed (#304)
+    assert unplaced == ["Clients included Globex and Initech."]
 
 
 def test_a_title_or_a_degree_alone_is_kept() -> None:

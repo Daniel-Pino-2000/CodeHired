@@ -150,8 +150,9 @@ What the numbers say:
   sentence per resume line (#282). On Groq a letter runs as long as the resume allows: 202 and 243
   words on the two full-length resumes. The 8B model still skips lines.
 - **Reading a resume is the weak spot.** On Groq, one resume whose bullets wrap over two lines lost
-  three lines with no warning to the user ([#304](https://github.com/Daniel-Pino-2000/CodeHired/issues/304)),
-  and two older roles under one employer line got no employer
+  three lines with no warning to the user. Code now joins such lines first and lists every line it
+  couldn't place ([#304](https://github.com/Daniel-Pino-2000/CodeHired/issues/304)): that resume went
+  from 68% to 100% of its fields, in one run. Two older roles under one employer line still get no employer
   ([#305](https://github.com/Daniel-Pino-2000/CodeHired/issues/305)).
 
 ## What went wrong, and what changed
@@ -201,8 +202,7 @@ Sources: [agent.md](agent.md#the-hosted-demo-127), [deploy.md](deploy.md#the-age
 
 ## What's next
 
-- **Fix what the last Groq runs found:** a resume line lost without a warning
-  ([#304](https://github.com/Daniel-Pino-2000/CodeHired/issues/304)), a skill the user has listed as a gap
+- **Fix what the last Groq runs found:** a skill the user has listed as a gap
   ([#301](https://github.com/Daniel-Pino-2000/CodeHired/issues/301)), and three smaller ones
   ([#302](https://github.com/Daniel-Pino-2000/CodeHired/issues/302),
   [#303](https://github.com/Daniel-Pino-2000/CodeHired/issues/303),
