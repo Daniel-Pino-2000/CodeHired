@@ -487,6 +487,29 @@ def test_a_list_that_stays_one_and_any_other_line_are_left_alone(line: str, text
     assert broken_skills_label(line, text) == ""
 
 
+def test_an_odd_hyphen_in_the_label_leaves_the_list_a_list() -> None:
+    line, text = "Front-end skills: React, CSS", "Front\u2011end skills: CSS, React"
+    assert broken_skills_label(line, text) == ""
+
+
+async def test_a_skills_list_written_with_odd_hyphens_loses_no_skill() -> None:
+    # #302: the user's own spelling stays
+    reviewed = REVIEWED.model_copy(deep=True)
+    reviewed.resume.skills = ["Python", "Objective-C", "scikit-learn"]
+    change = {
+        "kind": "skills",
+        "sources": ["k1"],
+        "text": "Skills: scikit\u2011learn, Python, Objective\u2011C",
+        "why": "x",
+    }
+    provider = ScriptedProvider([answer(suggestions(change))])
+
+    result = await strengthen(provider, JOBS, RESUME, reviewed=reviewed, token_budget=100_000)
+
+    assert [s.text for s in result.suggestions] == ["Skills: scikit-learn, Python, Objective-C"]
+    assert result.removed == []
+
+
 async def test_a_skills_line_of_the_file_reworded_as_a_sentence_is_removed() -> None:
     # #292: without a reviewed resume the file's skills line is a line like any other
     resume = (

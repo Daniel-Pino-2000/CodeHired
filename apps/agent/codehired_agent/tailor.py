@@ -56,6 +56,7 @@ from codehired_agent.claims import (
     lost_facts,
     names_only_the_job,
     overstatements,
+    plain_hyphens,
     relink,
     resume_sources,
     source_text,
@@ -641,14 +642,14 @@ def broken_skills_label(original: str, text: str) -> str:
     list (#292): a sentence ("Used Jest for testing; also skilled in React"), or the names without
     the label. "" when the list stays one (reordered, or with a skill more), and when `original`
     is no skills line ("Tools: rewrote the deploy scripts in Go")."""
-    listed = _labelled_list(original)
+    listed = _labelled_list(plain_hyphens(original))
     if listed is None:
         return ""
     label, items = listed
     # Most items name a skill: one that says more ("testing with Jest") doesn't make it a sentence
     if not items or sum(map(_names_a_skill, items)) * 2 < len(items):
         return ""
-    new = _labelled_list(text)
+    new = _labelled_list(plain_hyphens(text))
     known = {item.casefold() for item in items}
     if new is None or new[0].casefold() != label.casefold() or not new[1]:
         return label
@@ -704,6 +705,7 @@ def _states(text: str, name: str) -> bool:
     """True when `text` names the skill: the same words as whole words, as the name check reads
     them ("Node" isn't in "Node.js"), or, for a name that is only technologies, the same ones
     ("Postgres" for PostgreSQL). "AWS Lambda" needs "AWS Lambda": AWS isn't Lambda."""
+    text, name = plain_hyphens(text), plain_hyphens(name)
     wanted = _only_technologies(name)
     if wanted and wanted <= set(named_skills(text)):
         return True
@@ -712,18 +714,21 @@ def _states(text: str, name: str) -> bool:
 
 def _has_words(text: str, name: str) -> bool:
     """True when `text` has `name` as whole words: "Node" isn't in "Node.js"."""
-    words = rf"(?<![\w.+#-]){re.escape(name.casefold())}(?![\w+#]|[.-]\w)"
-    return re.search(words, text.casefold()) is not None
+    words = rf"(?<![\w.+#-]){re.escape(plain_hyphens(name).casefold())}(?![\w+#]|[.-]\w)"
+    return re.search(words, plain_hyphens(text).casefold()) is not None
 
 
 def _listed(name: str, original: Sequence[str]) -> str | None:
     """The list's own name for a skill the model wrote another way: the same name, the same
-    technology ("Postgres" for PostgreSQL), or its start ("Node" for Node.js)."""
+    technology ("Postgres" for PostgreSQL), or its start ("Node" for Node.js). A Unicode hyphen
+    is a hyphen on both sides (#302)."""
+    name = plain_hyphens(name)
     folded = name.casefold()
     wanted = _only_technologies(name)
     for skill in original:
-        other = skill.casefold()
-        if other == folded or (wanted and wanted == _only_technologies(skill)):
+        plain = plain_hyphens(skill)
+        other = plain.casefold()
+        if other == folded or (wanted and wanted == _only_technologies(plain)):
             return skill
         if other.startswith(folded) and not other[len(folded)].isalnum():
             return skill
@@ -761,6 +766,9 @@ def _skills_change(
                     by="code",
                 )
             )
+            continue
+        name = plain_hyphens(name)
+        if name in names:
             continue
         names.append(name)
         added.append(name)
