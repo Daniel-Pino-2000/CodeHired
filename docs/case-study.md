@@ -153,7 +153,8 @@ What the numbers say:
 - **Reading a resume is the weak spot.** On Groq, one resume whose bullets wrap over two lines lost
   three lines with no warning to the user. Code now joins such lines first and lists every line it
   couldn't place ([#304](https://github.com/Daniel-Pino-2000/CodeHired/issues/304)): that resume went
-  from 68% to 100% of its fields, in one run. Two older roles under one employer line still get no employer
+  from 68% to 100% of its fields, in one run. Two older roles under one employer line got no
+  employer; code now gives them the one above when nothing speaks against it
   ([#305](https://github.com/Daniel-Pino-2000/CodeHired/issues/305)).
 
 ## What went wrong, and what changed
@@ -203,10 +204,6 @@ Sources: [agent.md](agent.md#the-hosted-demo-127), [deploy.md](deploy.md#the-age
 
 ## What's next
 
-- **Fix what the last Groq runs found:** three small ones are left
-  ([#302](https://github.com/Daniel-Pino-2000/CodeHired/issues/302),
-  [#303](https://github.com/Daniel-Pino-2000/CodeHired/issues/303),
-  [#305](https://github.com/Daniel-Pino-2000/CodeHired/issues/305)).
 - **A held-out set for tailoring and the fit check.** Their prompts were tuned on the same cases
   they are scored on.
 - **The chat's 30 tasks and the fit check's 24 postings on Groq** with the versions that ship now.

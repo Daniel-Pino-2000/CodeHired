@@ -235,6 +235,51 @@ def test_no_line_is_lost_whatever_the_model_says_of_it(case: ParseCase, joined: 
     assert lost == {}
 
 
+@BOTH
+@EACH
+def test_a_role_read_without_its_employer_gets_the_right_one_or_none(
+    case: ParseCase, joined: bool
+) -> None:
+    """#305: whichever roles the model names no employer for, none is given another role's."""
+    lines = join_wrapped(file_lines(case)) if joined else file_lines(case)
+    right = right_reading(case, lines)
+    roles = right["experience"]
+    for named in itertools.product([True, False], repeat=len(roles)):
+        for cited in (True, False):
+            read: list[Reading] = []
+            for role, has_employer in zip(roles, named, strict=True):
+                blank = {} if has_employer else {"company": "", "location": ""}
+                # The model cites only the title's line, or every header line
+                own = [
+                    s.id
+                    for s in lines
+                    if s.id in role["header"]
+                    and (cited or normalize(role["title"]) in normalize(s.text))
+                ]
+                read.append({**role, **blank, "header": own})
+            resume = outcome({**right, "experience": read}, lines).resume
+            for got in resume.experience:
+                role = roles[int(got.id[1:]) - 1]
+                assert got.company in ("", role["company"])
+                assert got.location in ("", role["location"])
+
+
+@EACH
+def test_no_wrong_reading_gives_a_role_another_roles_employer(case: ParseCase) -> None:
+    """#305: only the first role names its employer, and the model slips on the lines too."""
+    lines = file_lines(case)
+    right = right_reading(case, lines)
+    roles = right["experience"]
+    first_only = [r if n == 0 else {**r, "company": ""} for n, r in enumerate(roles)]
+    wrong = {
+        name: got.company
+        for name, reading in wrong_readings({**right, "experience": first_only}, lines)
+        for got in outcome(reading, lines).resume.experience
+        if got.company not in ("", roles[int(got.id[1:]) - 1]["company"])
+    }
+    assert wrong == {}
+
+
 def test_the_check_sees_a_lost_line() -> None:
     """The two bullets and the summary line that went missing on 2026-12-24."""
     case = next(c for c in CASES if c.key == "wrapped-bullets")
