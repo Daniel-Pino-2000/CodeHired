@@ -173,6 +173,9 @@ def wrong_readings(right: Reading, lines: Sequence[Source]) -> Iterator[tuple[st
                 entries = list(rest[kind])
                 entries[n] = {**entry, "header": [*entry["header"], line.id]}
                 yield f"{line.id} as a header of {kind} {n + 1}", {**rest, kind: entries}
+    # The headline read as its whole line, contact details and all (#303)
+    for line in lines[:4]:
+        yield f"headline is {line.id}", {**right, "headline": line.text}
     # Every line a heading, and nothing at all
     yield "all headings", {**right, "headings": [s.id for s in lines]}
     yield "an empty reading", {}

@@ -669,6 +669,9 @@ user corrects the result and saves it.
   heading words ("Core Competencies"); a line with a bullet never is. A line wrongly cited as a
   heading, a header or a skills line stays free for the entry or item it belongs to. Before, any
   cited line counted as placed: a model that lost count of the line ids made bullets vanish.
+- **A masked contact detail is no part of a field** (#303): `[email]`, `[phone]` and `[link]`, with
+  their label and the separators around them, are left out of the name, the headline and every
+  header field, so "Data Engineer · [email]" gives the headline "Data Engineer".
 - **Wrapped lines are joined first** (`join_wrapped`, #304), so there is less to lose count of:
   only a bullet or a summary line, nearly as long as the longest line (70%, at least 45
   characters) and ending no sentence, with a next line that goes on in lower case and has no
