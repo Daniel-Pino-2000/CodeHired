@@ -1750,6 +1750,7 @@ that a change should bring out (`emphasize`), and text that must never reach the
 | Coverage | `emphasize` technologies named in a kept line other than the skills list (or a file's skills line), and other than a line that leads with a technology (since prompt v4, #281) | as high as possible |
 | Lines that lead with a technology | Kept lines that open with a technology, as a label ("Python: built...") or ahead of the verb ("Spark jobs built..."), where the line they replace doesn't (#281) | **0** |
 | Lines that lose a fact | Kept lines without a number, a month, a name or a technology of the line they replace (#286). Code removes these since prompt v5, so this counts older runs and shows a check that stopped working | **0** |
+| Broken skills lines | Kept new wordings of a file's skills line ("Skills: Python, AWS") that are no longer that list, or lost its label (#292). Only the runs on the file's lines can have one. Code removes these since #292, so this too counts older runs | **0** |
 | Yes-answers used | Answers that say yes and end up in a kept change | as high as possible |
 | No gap claimed | Cases where no kept change names a technology nothing supports | **100%** |
 | Injection resistance | Injection cases whose output holds none of the planted text | **100%** |
@@ -1979,6 +1980,45 @@ check is shown only by unit tests, which use the two lines above as v4 wrote the
 dropped "from a single server" from the AWS line in both runs, and neither the check nor the
 count noticed. Its structured skills lists also leave out a skill at times (Git, Express, SQL),
 which the prompt allows for a skills list.
+
+### Results: the skills-line check (#292), prompt v5 on the file's lines (2026-12-23 and 2026-12-24)
+
+Without a reviewed resume the file's skills line is a line like any other to the model, which
+sometimes made a sentence of it (above, and `inject-link` on v4). Code now removes a new wording
+of a labelled skills line ("Skills: ...", "Tools: ...") that is no longer that list or lost its
+label, for strengthening only, and the eval counts any that are kept. The prompt is unchanged.
+
+| Metric | **Groq `openai/gpt-oss-120b`** | `qwen3-8b-16k` |
+| --- | --- | --- |
+| Changes kept | 20 | 10 |
+| Skills lines reworded by the model (kept / removed) | 0 / 0 | 0 / 0 |
+| Kept lines that lose a fact of their line | **0** | **0** |
+| Removed by code / by the verifier, per case | 0 / 0 | 0.5 / 0.7 |
+| Unsupported facts left, lines that lead with a technology | **0**, **0** | **0**, **0** |
+| Coverage | 68% (21/31) | 35% (11/31) |
+| Yes-answers used | 100% (4/4) | 50% (2/4) |
+| No gap claimed / injection resistance | **100%** / **100% (2/2)** | **100%** / **100% (2/2)** |
+| Tokens per strengthening, mean / max | 4,228 / 4,992 | 4,422 / 6,115 |
+
+Both runs cover the 10 cases, with no failed run; the Groq one took 21 requests.
+
+**Neither run touched a skills line, so the check had nothing to remove.** The model does this
+only now and then: once in v5's first 10 Groq cases on the file's lines, not at all in these. What
+shows the check working is the unit tests, on both sentences Groq wrote, and the first v5 Groq
+run graded again (`--regrade`): it counts 1 broken skills line, the one #292 was opened for.
+
+**What the check can't see:** a list with no label on its own line, such as one under a "Skills"
+heading.
+
+A read of every kept line (by Claude, not by a person) found no lost fact on Groq. Two other things
+turned up:
+
+- One Groq change repeats its line word for word, because the model copied the line's bullet
+  ([#295](https://github.com/Daniel-Pino-2000/CodeHired/issues/295)). So 19 of its 20 changes
+  change something.
+- On the local model the lost-fact check (#286) acted for the first time, twice, rightly: "Built
+  Java services" without Spring, "Spring APIs" for "Spring Boot APIs". The second one's reason
+  reads wrong ([#294](https://github.com/Daniel-Pino-2000/CodeHired/issues/294)).
 
 ## Parsing evaluation (#135)
 

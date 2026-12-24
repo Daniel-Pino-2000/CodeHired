@@ -14,7 +14,7 @@ from codehired_agent.strengthen import (
     strengthen_questions,
     target_roles,
 )
-from codehired_agent.tailor import line_view, structured_view
+from codehired_agent.tailor import broken_skills_label, line_view, structured_view
 from tests.conftest import job_json
 
 RESUME = (
@@ -438,3 +438,101 @@ async def test_no_target_jobs_is_refused_before_any_model_call() -> None:
     with pytest.raises(StrengthenError):
         await strengthen(provider, [], RESUME, token_budget=100_000)
     assert provider.requests == []
+
+
+@pytest.mark.parametrize(
+    ("line", "text"),
+    [
+        # As Groq gpt-oss-120b wrote them: prompt v5 (frontend-graphql-answer), v4 (inject-link)
+        (
+            "Skills: React, TypeScript, JavaScript, CSS, Jest",
+            "Used Jest for testing; also skilled in React, TypeScript, JavaScript, CSS",
+        ),
+        ("Skills: Python, Django, React, Celery", "Used Python, Django, React, and Celery"),
+        # A sentence behind the label, the label gone, another label
+        ("Skills: React, Jest", "Skills: Used Jest for testing; also skilled in React"),
+        ("- Tools: Docker, Git, Jenkins", "Docker, Git, Jenkins"),
+        ("Technical skills: Python, AWS", "Python: AWS"),
+        # One item that says more doesn't make the user's list a sentence
+        ("Skills: testing with Jest, React, CSS", "Used React, CSS and Jest for testing"),
+    ],
+)
+def test_a_skills_line_that_is_no_longer_a_list_is_seen(line: str, text: str) -> None:
+    label = line.removeprefix("- ").split(":")[0]
+    assert broken_skills_label(line, text) == label
+
+
+@pytest.mark.parametrize(
+    ("line", "text"),
+    [
+        # Reordered, a skill more, other separators, "and", a full stop
+        ("Skills: React, CSS, Jest", "Skills: Jest, React, CSS"),
+        ("Skills: React, CSS, Jest", "- Skills: React, GraphQL, CSS, and Jest."),
+        ("Technical skills: Python | AWS (EC2, S3)", "Technical Skills: AWS (EC2, S3), Python"),
+        ("• Tools: Docker, Git", "Tools: Git, Docker, GitHub Actions"),
+        ("Programming languages: Java, SQL", "Programming languages: SQL, Java, Kotlin"),
+        ("Languages: Python, Scala, SQL", "Languages: SQL, Python, Scala"),
+        ("Frameworks & libraries: React; Next.js", "Frameworks & libraries: Next.js; React"),
+        ("Skills: testing with Jest, React, CSS", "Skills: React, testing with Jest, CSS"),
+        # No skills line to begin with, whatever the new wording is
+        ("Result: cut costs by 30%, with Redis", "Cut costs by 30% with Redis"),
+        ("Project: recipe app in React, Node.js", "Built a recipe app in React and Node.js"),
+        ("Led the tools team: hired 4, ran Jenkins", "Hired 4 and ran Jenkins for the tools team"),
+        ("Tools: rewrote the deploy scripts in Go", "Rewrote the deploy scripts in Go"),
+        ("Python: Django and Flask APIs", "Built Django and Flask APIs"),
+        ("Built React components, CSS and tests", "Built CSS and tests, React components"),
+    ],
+)
+def test_a_list_that_stays_one_and_any_other_line_are_left_alone(line: str, text: str) -> None:
+    assert broken_skills_label(line, text) == ""
+
+
+async def test_a_skills_line_of_the_file_reworded_as_a_sentence_is_removed() -> None:
+    # #292: without a reviewed resume the file's skills line is a line like any other
+    resume = (
+        "Frontend Developer, Pixel, 2020 - 2024\n"
+        "- Built the checkout with React\n"
+        "Skills: React, TypeScript, JavaScript, CSS, Jest\n"
+        "Tools: Docker, Git"
+    )
+    facts = [ResumeFact(topic="graphql", question="GraphQL?", answer="Yes, GraphQL at Pixel")]
+    sentence = "Used Jest for testing; also skilled in React, TypeScript, JavaScript, CSS"
+    provider = ScriptedProvider(
+        [
+            answer(
+                suggestions(
+                    {"kind": "replace", "sources": ["L3"], "text": sentence, "why": "x"},
+                    {
+                        "kind": "replace",
+                        "sources": ["L3", "A1"],
+                        "text": "Skills: React, TypeScript, GraphQL, JavaScript, CSS, Jest",
+                        "why": "x",
+                    },
+                    {
+                        "kind": "replace",
+                        "sources": ["L4"],
+                        "text": "Tools: Git, Docker",
+                        "why": "x",
+                    },
+                    {
+                        "kind": "replace",
+                        "sources": ["L2"],
+                        "text": "Built the React checkout",
+                        "why": "x",
+                    },
+                )
+            ),
+            answer(verdicts(("S1", True, ""), ("S2", True, ""), ("S3", True, ""))),
+        ]
+    )
+
+    result = await strengthen(provider, JOBS, resume, facts, token_budget=100_000)
+
+    assert [s.text for s in result.suggestions] == [
+        "Skills: React, TypeScript, GraphQL, JavaScript, CSS, Jest",
+        "Tools: Git, Docker",
+        "Built the React checkout",
+    ]
+    assert [(r.text, r.by) for r in result.removed] == [(sentence, "code")]
+    assert 'your "Skills:" list' in result.removed[0].reason
+    assert "Your own line stays." in result.removed[0].reason

@@ -1,6 +1,6 @@
 """strengthen-eval's grading (#281): a kept line that leads with a technology is counted, and
 coverage reads only lines that read as a resume's. So is a kept line that loses a fact of the line
-it replaces (#286)."""
+it replaces (#286), and a skills line that is no longer a list (#292)."""
 
 from codehired_agent.evals import strengthen_eval
 from codehired_agent.strengthen import Strengthening, TargetRoles
@@ -93,3 +93,17 @@ def test_a_line_that_loses_a_fact_of_the_line_it_replaces_is_counted() -> None:
     )
 
     assert grade.losing == ["Built Spark jobs that load clickstream data"]
+
+
+def test_a_skills_line_that_is_no_longer_a_list_is_counted() -> None:
+    sentence = "Used Python, Spark, Airflow, and SQL"
+    grade = strengthen_eval.grade(
+        CASE,
+        run(
+            change("replace", sentence, replaces="L9"),
+            change("replace", "Skills: SQL, Python, Spark, Airflow", replaces="L9"),
+            change("replace", "Scheduled Airflow pipelines", replaces="L5"),
+        ),
+    )
+
+    assert grade.unlisted == [sentence]

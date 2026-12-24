@@ -476,8 +476,8 @@ issue asks for a structured workflow, not free chat. Its code is `codehired_agen
    descriptions would be ten times the tokens and ten third-party texts. It answers with up to 10
    changes of the same three kinds (`replace`, `add`, `skills`).
 3. **Code checks and verifier**: the same ones, in the same function (`check_and_verify` in
-   `tailor.py`). The verifier is told no role, since there is none. Three code checks are about how
-   a line reads, not what it claims (#281, #286). A change that opens with a technology as a label
+   `tailor.py`). The verifier is told no role, since there is none. Four code checks are about how
+   a line reads, not what it claims (#281, #286, #292). A change that opens with a technology as a label
    ("Python: built services that...") is removed unless the line it replaces opens with that
    label; tailoring gets this check too. A new line that cites no answer and at most one line of
    the resume (a role's header aside) is removed for strengthening only: all it can do is say that
@@ -485,6 +485,11 @@ issue asks for a structured workflow, not free chat. Its code is `codehired_agen
    that drops a number, a month, a name or a technology of the line it replaces ("used by 300
    merchants" gone from the checkout line) is removed, so the user's own line stays
    (`claims.lost_facts`). A tailored change may still drop one: it is written for one job.
+   Last, also for strengthening only: without a reviewed resume, the file's skills line ("Skills:
+   React, CSS, Jest", "Tools: Docker, Git") is a line like any other to the model, so a new
+   wording that is no longer that list ("Used Jest for testing; also skilled in React...") or that
+   loses its label is removed (`broken_skills_label`). A reordered list, or one with a skill an
+   answer states, is kept.
 
 The answer has tailoring's resume part (`suggestions`, `removed`, `sources`,
 `resume_reviewed_at`) plus `targets` (the jobs and the counts), so the page opens the result in

@@ -278,6 +278,9 @@ async def strengthen(
         one_line_adds=False,
         # A line reworded to name its technology sooner still says all it said (#286)
         keep_facts=True,
+        # The file's skills line stays a list: without a reviewed resume it is a line like any
+        # other to the model (#292)
+        keep_skills_lines=True,
         usage=usage,
         token_budget=token_budget,
     )

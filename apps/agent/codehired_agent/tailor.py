@@ -133,6 +133,11 @@ LOSES_FACTS = (
     "It leaves out {facts}, which your line has, so it would say less than your line does. Your "
     "own line stays."
 )
+# A skills line of the file reworded as a sentence, or without its label (#292)
+BREAKS_SKILLS_LINE = (
+    'It turns your "{label}:" list into something else, where a reader looks for a list. Your own '
+    "line stays."
+)
 # "Python: ", "AWS (EC2, S3, RDS): ", "Java, Spring, SQL: ": a short label before a colon
 _LABEL = re.compile(r"^([^:\n]{1,40}):\s")
 _BULLET = re.compile(r"^[\s\-•*·]+")
@@ -144,6 +149,23 @@ SKILLS_NEED_REVIEW = (
 # "Skills: Python, AWS" or "Technical skills: ..."
 _SKILLS_LINE = re.compile(r"^\s*(?:technical\s+|key\s+)?skills?\s*:\s*", re.I)
 _SKILL_SPLIT = re.compile(r"\s*[,;|•·]\s*")
+# The label of a line that lists skills, by its first or last word: "Technical skills", "Tools",
+# "Programming languages", "Frameworks & libraries", "Tech stack" ("Led the tools team" is none)
+_LIST_LABEL = re.compile(r"^([^:\n]{1,40}?)\s*:\s*(.*)$")
+_LIST_WORD = (
+    r"(?:skills?|skillset|technolog(?:y|ies)|tools?|tooling|languages?|frameworks?|libraries"
+    r"|databases?|platforms?|stack|competenc(?:y|ies)|proficienc(?:y|ies))"
+)
+_NAMES_A_LIST = re.compile(rf"^{_LIST_WORD}\b|\b{_LIST_WORD}$", re.I)
+# Words a skill's name doesn't have and a sentence about skills does ("Used Jest for testing",
+# "also skilled in React")
+_SENTENCE_WORDS = re.compile(
+    r"\b(?:a|an|the|my|in|with|for|to|on|by|from|that|which|using|including|also|is|are|was|have"
+    r"|has|used|built|wrote|rewrote|ran|led|made|worked|developed|created|designed|skilled"
+    r"|experienced|proficient|familiar)\b",
+    re.I,
+)
+_MAX_SKILL_WORDS = 5
 
 # A letter sentence that leans on the one before ("It cut...", "My work there..."), now removed
 LEANS_ON_REMOVED = (
@@ -596,6 +618,41 @@ def is_skills_line(text: str) -> bool:
     return bool(_SKILLS_LINE.match(_BULLET.sub("", text)))
 
 
+def _labelled_list(text: str) -> tuple[str, list[str]] | None:
+    """The label and the items of a line that starts like a list of skills ("Tools: Docker, Git"),
+    whatever its items read like; None for any other line."""
+    match = _LIST_LABEL.match(_BULLET.sub("", " ".join(text.split())))
+    if match is None or not _NAMES_A_LIST.search(match.group(1)):
+        return None
+    items = (
+        re.sub(r"^and\s+", "", i.strip(" ."), flags=re.I) for i in _SKILL_SPLIT.split(match[2])
+    )
+    return match.group(1), [item for item in items if item]
+
+
+def _names_a_skill(item: str) -> bool:
+    return len(item.split()) <= _MAX_SKILL_WORDS and not _SENTENCE_WORDS.search(item)
+
+
+def broken_skills_label(original: str, text: str) -> str:
+    """The label of the skills line `original` when `text`, its new wording, is no longer that
+    list (#292): a sentence ("Used Jest for testing; also skilled in React"), or the names without
+    the label. "" when the list stays one (reordered, or with a skill more), and when `original`
+    is no skills line ("Tools: rewrote the deploy scripts in Go")."""
+    listed = _labelled_list(original)
+    if listed is None:
+        return ""
+    label, items = listed
+    # Most items name a skill: one that says more ("testing with Jest") doesn't make it a sentence
+    if not items or sum(map(_names_a_skill, items)) * 2 < len(items):
+        return ""
+    new = _labelled_list(text)
+    known = {item.casefold() for item in items}
+    if new is None or new[0].casefold() != label.casefold() or not new[1]:
+        return label
+    return "" if all(i.casefold() in known or _names_a_skill(i) for i in new[1]) else label
+
+
 def leading_technology(text: str) -> str:
     """The technology a line opens with, as written ("Python" in "Python: built services",
     "Spark" in "Spark jobs built..."), or "" when it opens with anything else ("Built Python
@@ -819,6 +876,7 @@ async def check_and_verify(
     verify_intro: Sequence[str] = (),
     one_line_adds: bool = True,
     keep_facts: bool = False,
+    keep_skills_lines: bool = False,
     usage: Usage,
     token_budget: int,
 ) -> Checked:
@@ -830,7 +888,9 @@ async def check_and_verify(
     verifier is told first; `one_line_adds`: False removes a new line whose facts all come from
     one line of the resume (strengthening, #281: it only repeats that line); `keep_facts`: True
     removes a new wording that drops a number, a name or a technology of the line it replaces
-    (strengthening, #286: with no job in mind, nothing the line says is beside the point)."""
+    (strengthening, #286: with no job in mind, nothing the line says is beside the point);
+    `keep_skills_lines`: True removes a new wording of a skills line ("Skills: Python, AWS") that
+    is no longer that list (strengthening, #292)."""
     every = [*view.sources, *answers]
     by_id = {s.id.casefold(): s for s in every}
     order = {source_id: n for n, source_id in enumerate(view.replaceable)}
@@ -933,6 +993,18 @@ async def check_and_verify(
                 )
             )
             continue
+        if keep_skills_lines and kind == "replace":
+            label = broken_skills_label(by_id[lines[0].casefold()].text, text)
+            if label:
+                removed.append(
+                    Removed(
+                        part="suggestion",
+                        text=text,
+                        reason=BREAKS_SKILLS_LINE.format(label=label),
+                        by="code",
+                    )
+                )
+                continue
         # "Python: built services..." (#281), unless the line it replaces opens with that label
         label = leading_label(text)
         replaced = "" if kind == "add" else leading_label(by_id[lines[0].casefold()].text)
