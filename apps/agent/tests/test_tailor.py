@@ -516,6 +516,49 @@ def test_a_skill_counts_as_named_only_as_a_whole_word() -> None:
     assert _listed("No", ["Node.js"]) is None
 
 
+@pytest.mark.parametrize("hyphen", ["\u2010", "\u2011", "\u2212"])
+def test_a_unicode_hyphen_in_a_skill_is_a_hyphen(hyphen: str) -> None:
+    # #302: gpt-oss-120b writes "Objective\u2011C"; the list keeps the user's own spelling
+    listed = ["Swift", "Objective-C", "scikit-learn"]
+    assert _listed(f"Objective{hyphen}C", listed) == "Objective-C"
+    assert _listed(f"scikit{hyphen}learn", listed) == "scikit-learn"
+    # The other way round, when the file has the odd hyphen
+    assert _listed("Objective-C", [f"Objective{hyphen}C"]) == f"Objective{hyphen}C"
+    assert _states("Trained models with scikit-learn.", f"scikit{hyphen}learn")
+    assert _states(f"Trained models with scikit{hyphen}learn.", "scikit-learn")
+    assert _listed(f"Objective{hyphen}C", ["C", "Swift"]) is None
+    assert not _states("Built apps in Swift", f"Objective{hyphen}C")
+
+
+async def test_a_skills_list_written_with_odd_hyphens_loses_no_skill() -> None:
+    reviewed = REVIEWED.model_copy(deep=True)
+    reviewed.resume.skills = ["Python", "Swift", "Objective-C"]
+    fact = ResumeFact(topic="ml", question="scikit-learn?", answer="Yes, scikit-learn at Initech")
+    provider = ScriptedProvider(
+        [
+            letter(
+                ("At Initech I built Python REST APIs on AWS.", ["b2"]),
+                suggestions=[
+                    {
+                        "kind": "skills",
+                        "sources": ["k1", "A1"],
+                        "text": "Skills: Objective\u2011C, scikit\u2011learn, Swift, Python",
+                        "why": "Objective\u2011C first",
+                    }
+                ],
+            ),
+            verdicts(("C1", True, ""), ("S1", True, "")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, [fact], reviewed=reviewed, token_budget=50_000)
+
+    assert [s.skills for s in result.suggestions] == [
+        ["Objective-C", "scikit-learn", "Swift", "Python"]
+    ]
+    assert result.removed == []
+
+
 async def test_a_skills_list_the_verifier_rejects_keeps_its_order_without_the_new_names() -> None:
     provider = ScriptedProvider(
         [
