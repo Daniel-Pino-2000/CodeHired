@@ -482,7 +482,9 @@ issue asks for a structured workflow, not free chat. Its code is `codehired_agen
    label; tailoring gets this check too. A new line that cites no answer and at most one line of
    the resume (a role's header aside) is removed for strengthening only: all it can do is say that
    line again, often just to name a second technology. And, for strengthening only, a new wording
-   that drops a number, a month, a name or a technology of the line it replaces ("used by 300
+   that drops a number, a month, a name or a technology of the line it replaces ("services in Go for
+   search" names Go as "Go services" does, #297, though postings are tagged by the dictionary alone;
+   "used by 300
    merchants" gone from the checkout line) is removed, so the user's own line stays
    (`claims.lost_facts`). A tailored change may still drop one: it is written for one job.
    Last, also for strengthening only: without a reviewed resume, the file's skills line ("Skills:

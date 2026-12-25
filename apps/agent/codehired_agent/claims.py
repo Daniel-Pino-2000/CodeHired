@@ -264,9 +264,24 @@ def derived_skills(word: str) -> list[str]:
     return tag_technologies(stem) if stem != word.strip(".,;:'’") else []
 
 
+# "Built services in Go for search": the dictionary tags "Go" only before some words ("Go
+# services") or at the end of a clause, so that a posting's "go for it" is no skill. In a line of
+# the user's, a capital "Go" after one of these words is the language too (#297); "Go to market",
+# "Go live" and "Go-getter" never are. Postings are tagged by the dictionary alone
+_GO_IN_A_LINE = re.compile(
+    r"\bGo(?=-(?:based|powered)\b)|"
+    r"(?:\b(?:in|with|using|from|via)\s+|[,/&]\s*"
+    r"|\b(?:[Mm]ov|[Mm]igrat|[Pp]ort|[Ss]witch|[Cc]onvert|[Tt]ranslat)\w*\b[^.;\n]{0,60}?\bto\s+)"
+    r"Go(?![\w+#-]|\.\w)"
+    r"(?!\s+(?:to[ -]market|[Tt]o[ -]Market|[Ll]ive|[Ff]orward|[Gg]reen|[Ff]ar)\b)"
+)
+
+
 def skills(text: str) -> list[str]:
     """Every technology the text names, also inside words made from one ("Dockerized")."""
     found = tag_technologies(text)
+    if "go" not in found and _GO_IN_A_LINE.search(text):
+        found.append("go")
     for word in _WORD.findall(text):
         found += [s for s in derived_skills(word) if s not in found]
     return found

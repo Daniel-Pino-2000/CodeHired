@@ -3,6 +3,7 @@
 import pytest
 
 from codehired_agent.claims import (
+    Problem,
     Source,
     answer_sources,
     is_yes_answer,
@@ -14,9 +15,11 @@ from codehired_agent.claims import (
     redact,
     relink,
     resume_sources,
+    skills,
     split_sentences,
     without_bullet,
 )
+from codehired_agent.tools.technologies import tag_technologies
 
 RESUME = """Ana Smith | ana.smith@example.com | +1 (555) 123-4567 | https://github.com/ana
 Software Engineer, Acme Corp, March 2019 - 2023
@@ -367,6 +370,55 @@ def test_what_a_new_wording_of_a_line_leaves_out() -> None:
     # Title case names nothing by itself, but EC2 is still a name
     title = "Built Internal Tools For Sales Teams On EC2"
     assert lost(title, "Built tools for sales teams") == [("name", "EC2")]
+
+
+@pytest.mark.parametrize(
+    ("line", "text"),
+    [
+        ("Built Go services for search", "Built services in Go for search"),
+        ("Built Go services for search", "Built Go-based services for search"),
+        ("Built Go services for search", "Built search services with Go for two teams"),
+        ("Built Go and Python jobs", "Built jobs in Python, Go for two teams"),
+        ("Moved APIs from Python to Go", "Moved APIs to Go from Python"),
+    ],
+)
+def test_go_moved_within_a_line_is_still_go(line: str, text: str) -> None:
+    # #297: the dictionary tags "Go" only before some words, or at the end of a clause
+    for original, new in ((line, text), (text, line)):
+        assert [p for p in lost_facts(original, new) if p.kind == "skill"] == []
+        assert [p for p in problems(new, [original]) if p.kind == "skill"] == []
+
+
+def test_a_line_that_loses_or_gains_go_is_still_seen() -> None:
+    for line in ("Built Go services for search", "Built services in Go for search"):
+        assert Problem("skill", "go") in lost_facts(line, "Built services for search")
+        assert Problem("skill", "go") in lost_facts(line, "Built services to go live for search")
+        assert Problem("skill", "go") in problems(line, ["Built services for search"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Wrote the go to market plan",
+        "Worked in Go to Market for two years",
+        "Helped with Go-to-Market in Europe",
+        "Took part in Go Live weekends",
+        "Known as a Go-getter",
+        "Go to market with sales",
+        "Built services to go for search",
+        "Ready to go in two weeks",
+        "Got Every Team Ready to Go for Launch",
+        "Wrote Go.js diagrams",
+    ],
+)
+def test_the_verb_go_names_no_skill(text: str) -> None:
+    assert skills(text) == []
+
+
+def test_a_postings_tags_stay_the_dictionarys() -> None:
+    # The wider reading is only for the user's own lines: jobs are tagged by the dictionary alone
+    assert tag_technologies("Built services in Go for search") == []
+    assert skills("Built services in Go for search") == ["go"]
 
 
 @pytest.mark.parametrize(
