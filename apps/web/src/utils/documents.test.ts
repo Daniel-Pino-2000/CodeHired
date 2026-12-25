@@ -40,6 +40,15 @@ describe('wrapLine', () => {
   })
 })
 
+// The lines of text the PDF shows, read from its page streams
+async function pdfLines (document: PlainDocument) {
+  const pdf = await PDFDocument.load(await bytesOf(await toPdf(document)))
+  const streams = pdf.context.enumerateIndirectObjects().flatMap(([, object]) =>
+    (object instanceof PDFRawStream ? [strFromU8(decodePDFRawStream(object).decode(), true)] : []))
+  return streams.flatMap((stream) => Array.from(stream.matchAll(/<([0-9A-F]+)> Tj/g), (m) =>
+    new TextDecoder('windows-1252').decode(Buffer.from(m[1] ?? '', 'hex'))))
+}
+
 test('toEncodable keeps what the font has, drops accents it lacks and marks the rest', () => {
   const latin1 = new Set(Array.from({ length: 256 }, (_, i) => i))
   expect(toEncodable('Café\tŐrs 東京', latin1)).toBe('Café Ors ??')
@@ -56,12 +65,20 @@ test.each(['-', '*', '•'])('a changed line keeps its "%s" in the Word file and
   const xml = strFromU8(unzipSync(await bytesOf(await toDocx(resume)))['word/document.xml'] ?? new Uint8Array())
   expect(Array.from(xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g), (m) => m[1])).toEqual(lines)
 
-  const pdf = await PDFDocument.load(await bytesOf(await toPdf(resume)))
-  const streams = pdf.context.enumerateIndirectObjects().flatMap(([, object]) =>
-    (object instanceof PDFRawStream ? [strFromU8(decodePDFRawStream(object).decode(), true)] : []))
-  const shown = streams.flatMap((stream) => Array.from(stream.matchAll(/<([0-9A-F]+)> Tj/g), (m) =>
-    new TextDecoder('windows-1252').decode(Buffer.from(m[1] ?? '', 'hex'))))
-  expect(shown).toEqual(lines)
+  expect(await pdfLines(resume)).toEqual(lines)
+})
+
+// #299: Helvetica has no "●" or "▪"
+test.each(['●', '▪', '◦', '‣', '○', '■', '□', '➢', '➤', '►', '\uf0b7'])('a line\'s own bullet %s is "•" in the PDF', async (bullet) => {
+  const draft = linesDraft(resumeLines(`${bullet} Built A\n${bullet} Built B`), [])
+  expect(await pdfLines({ title: 'Resume', paragraphs: draftParagraphs(draft) })).toEqual(['• Built A', '• Built B'])
+  // After an indent too; inside a line it is a character like any other
+  expect(await pdfLines({ title: 'Resume', paragraphs: [`  ${bullet} Go`, `Skills ${bullet} Python`] })).toEqual(['• Go', 'Skills ? Python'])
+})
+
+test('other characters in the PDF stay as they were', async () => {
+  const paragraphs = ['• Café', '· Őrs', '- 東京 → A', '* B', '★ C']
+  expect(await pdfLines({ title: 'Resume', paragraphs })).toEqual(['• Café', '· Ors', '- ?? ? A', '* B', '? C'])
 })
 
 describe('toDocx', () => {

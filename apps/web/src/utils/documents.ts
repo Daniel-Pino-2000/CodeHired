@@ -93,10 +93,16 @@ const HEADING_STYLES: Record<HeadingKind, TextStyle> = {
   entry: { bold: true, size: 11, lineHeight: 15, gap: 5, tag: 'H3' }
 }
 
-// Helvetica covers Latin-1 and a few more (WinAnsi). Anything else loses its accents ("ő" → "o")
-// or becomes "?", so the file always builds.
+// The bullets a resume's lines start with ("●", "▪", "➢"), and the two Word's symbol fonts leave
+// in a file's text. Helvetica has only "•" and "·"
+const LEADING_BULLETS = /^[\s•·▪●◦‣○■□➢➤►\uf0a7\uf0b7]+/gmu
+
+// Helvetica covers Latin-1 and a few more (WinAnsi). A line's own bullet it lacks becomes "•"
+// (#299); anything else loses its accents ("ő" → "o") or becomes "?", so the file always builds.
 export function toEncodable (text: string, supported: Set<number>) {
-  return Array.from(text.replace(/\t/g, ' '), (char) => {
+  const has = (char: string) => supported.has(char.codePointAt(0) ?? 0)
+  const bulleted = has('•') ? text.replace(LEADING_BULLETS, (start) => start.replace(/\S/gu, (char) => (has(char) ? char : '•'))) : text
+  return Array.from(bulleted.replace(/\t/g, ' '), (char) => {
     if (supported.has(char.codePointAt(0) ?? 0)) return char
     const plain = char.normalize('NFKD').replace(/\p{M}/gu, '')
     return plain && Array.from(plain).every((c) => supported.has(c.codePointAt(0) ?? 0)) ? plain : '?'
