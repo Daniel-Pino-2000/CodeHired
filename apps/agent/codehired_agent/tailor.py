@@ -1266,7 +1266,7 @@ def _missing_skill(slug: str, text: str, other: str) -> str:
     written = technology_as_written(slug, text)
     if written and not _has_words(other, written):
         return f"the skill {written!r}"
-    # "Go services" names Go, "in Go for" doesn't, as far as the dictionary can tell
+    # "Go services" names Go, "services that Go far" doesn't
     return f"a clear mention of the skill {label!r}"
 
 

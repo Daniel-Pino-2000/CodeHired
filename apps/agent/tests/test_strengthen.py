@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from codehired_agent.claims import without_bullet
 from codehired_agent.models import Job, ResumeFact, ReviewedResume
 from codehired_agent.providers.scripted import ScriptedProvider, answer
 from codehired_agent.strengthen import (
@@ -572,7 +573,7 @@ async def test_a_removal_reason_names_the_words_that_are_missing() -> None:
     )
     texts = {
         "L2": "Built Spring APIs in Java for the ads team",
-        "L3": "Built services in Go for search",
+        "L3": "Built services that Go far for search",
         "L4": "Ran Docker for two teams",
     }
     provider = ScriptedProvider(
@@ -593,10 +594,33 @@ async def test_a_removal_reason_names_the_words_that_are_missing() -> None:
     assert result.suggestions == []
     reasons = {r.text: r.reason for r in result.removed}
     assert reasons[texts["L2"]].startswith("It leaves out the skill 'Spring Boot', which")
-    # "Go" is there, where the dictionary can't tell it from the verb: no word is missing
+    # "Go" is there, but not as the language: no word is missing
     assert reasons[texts["L3"]].startswith("It leaves out a clear mention of the skill 'Go', which")
     # The label is the plain name when the new line doesn't have it
     assert reasons[texts["L4"]].startswith("It leaves out the skill 'PostgreSQL', which")
+
+
+@pytest.mark.parametrize(
+    ("line", "text"),
+    [
+        ("Built Go services for search", "Built services in Go for search"),
+        ("Built services in Go for search", "Built Go services for search"),
+    ],
+)
+async def test_a_rewording_that_moves_go_is_kept(line: str, text: str) -> None:
+    # #297
+    resume = f"Backend Developer, Hooli, 2021 - 2024\n- {line}"
+    provider = ScriptedProvider(
+        [
+            answer(suggestions({"kind": "replace", "sources": ["L2"], "text": text, "why": "x"})),
+            answer(verdicts(("S1", True, ""))),
+        ]
+    )
+
+    result = await strengthen(provider, JOBS, resume, token_budget=100_000)
+
+    assert result.removed == []
+    assert [without_bullet(s.text) for s in result.suggestions] == [text]
 
 
 async def test_an_unsupported_claim_names_the_words_no_source_has() -> None:
