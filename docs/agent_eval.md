@@ -2258,8 +2258,9 @@ in PR #225), since it was the one leaving fields on neighbouring lines.
   five lines the same way. Both runs of the 8B model read this case perfectly. The education entry is
   lost too, but that one the review page does show.
 - **`promotion-same-company`: still no employer or place for the two later roles
-  ([#305](https://github.com/Daniel-Pino-2000/CodeHired/issues/305)).** The model leaves them
-  empty, and #219's climb to the employer line needs the employer's name to look for.
+  ([#305](https://github.com/Daniel-Pino-2000/CodeHired/issues/305), fixed since in code).** The
+  model leaves them empty, and #219's climb to the employer line needs the employer's name to look
+  for. The same reading now gives both roles the employer and place (a unit test, no model run).
 - **A headline with a masked email, "Data Engineer · [email]"
   ([#303](https://github.com/Daniel-Pino-2000/CodeHired/issues/303), fixed since in code),** and the
   whole line as the headline twice, as before.

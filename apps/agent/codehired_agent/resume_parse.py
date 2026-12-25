@@ -149,6 +149,15 @@ _WRAPPED_SHARE = 0.7
 _WRAPPED_MIN = 45
 _SENTENCE_END = (".", "!", "?", ":", ";")
 _YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+
+# A role with no employer line may be one with no employer at all: never given the group's (#305)
+_NO_EMPLOYER = re.compile(
+    r"\b(?:freelanc\w*|self|independent|contract\w*|consult\w*|founder|co-?founder|owner|"
+    r"volunteer\w*|sabbatical|break|leave|gap|travel\w*|student|parent\w*|caregiver)\b",
+    re.IGNORECASE,
+)
+# What joins a title to an employer: "Data Analyst, Hanbit", "Engineer at Pocketly"
+_TITLE_AND_MORE = re.compile(r"[,|·•(@/:;]|\s[-–—]\s|\b(?:at|for|with)\b", re.IGNORECASE)
 _SUMMARY_HEADINGS = frozenset(
     {"summary", "profile", "professional summary", "objective", "about", "about me"}
 )
@@ -631,7 +640,74 @@ def build(
         dropped.extend(DroppedField(field=f"{where}: {k}", text=v) for k, v in found.items())
         return False
 
+    def employer_above(role: ModelRole, entry: ResumeRole) -> tuple[str, str] | None:
+        """The employer and place a role with none takes from the role right above it (#305): a
+        model may name the employer of the first role after a promotion only. Just for a line with
+        nothing but a title and dates, under a role whose employer stands on a line of its own
+        above the group, and with every line in between one of that role's. A wrong employer is
+        worse than a blank one, so any doubt leaves it blank."""
+        own = [*headers[id(role)], *near[id(role)]]
+        if role.company.strip() or not entry.title or not (entry.start or entry.end) or not own:
+            return None
+        if _NO_EMPLOYER.search(entry.title) or _TITLE_AND_MORE.search(entry.title):
+            return None
+        mine = [normalize(v) for v in _role_fields(entry).values() if v]
+        if any(has_bullet(by_id[i].text) or _left_over(text_of[i], mine) > 0 for i in own):
+            return None
+        first, last = min(order[i] for i in own), max(order[i] for i in own)
+        above = max((n for n in group_of if n < first), default=-1)
+        if above < 0 or any(above < n < first for n in starts):
+            return None
+        upper, its_fields, company, place = group_of[above]
+        if entry.location and normalize(entry.location) != normalize(place):
+            return None
+        for n in range(above + 1, first):
+            line_id = lines[n].id
+            if role_lines.get(line_id) is not upper:
+                return None
+            # A line of its header, or a bullet: any other may be the next employer's, misread
+            if not _mostly(text_of[line_id], its_fields) and (
+                line_id in headers[id(upper)] or _may_be_employer(lines[n].text)
+            ):
+                return None
+        # Its employer may stand under it, on a line the model placed nowhere or in its bullets
+        if last + 1 < len(lines):
+            under = lines[last + 1]
+            free = under.id not in role_lines and unused(last + 1)
+            if free or (role_lines.get(under.id) is role and _may_be_employer(under.text)):
+                return None
+        return company, place
+
+    def own_employer_line(role: ModelRole, entry: ResumeRole) -> tuple[str, str] | None:
+        """The employer and place of a role that has them from a line of their own above it."""
+        chosen = [*headers[id(role)], *near[id(role)]]
+        titled = [order[i] for i in chosen if normalize(entry.title) in text_of[i]]
+        if not entry.company or not entry.title or not titled:
+            return None
+        employer = [normalize(v) for v in (entry.company, entry.location) if v]
+        other = [normalize(v) for v in (entry.title, entry.start, entry.end) if v]
+        for i in [*chosen, *employer_line[id(role)]]:
+            line = text_of[i]
+            if (
+                order[i] < min(titled)
+                and normalize(entry.company) in line
+                and _left_over(line, employer) <= _LEFT_OVER
+                and not any(value in line for value in other)
+            ):
+                place = entry.location if normalize(entry.location) in line else ""
+                return entry.company, place
+        return None
+
+    # Where each role starts, and the roles under an employer line, by where they start
+    starts = {
+        min(order[i] for i in own)
+        for role in roles
+        if (own := [*headers[id(role)], *near[id(role)]])
+    }
+    group_of: dict[int, tuple[ModelRole, list[str], str, str]] = {}
+
     summary = items(generated.summary)
+    read_roles: list[tuple[ModelRole, ResumeRole]] = []
     experience: list[ResumeRole] = []
     for number, role in enumerate(roles, 1):
         where, own, group = f"experience {number}", header(role), header(role, employer=True)
@@ -646,6 +722,20 @@ def build(
         )
         if kept(where, _role_fields(entry), "title", bool(entry.bullets)):
             experience.append(entry)
+            read_roles.append((role, entry))
+    placed_roles = [
+        (min(order[i] for i in own), role, entry)
+        for role, entry in read_roles
+        if (own := [*headers[id(role)], *near[id(role)]])
+    ]
+    # From the top of the resume down, so the third role of a group gets it from the second
+    for start, role, entry in sorted(placed_roles, key=lambda r: r[0]):
+        employer = own_employer_line(role, entry)
+        if employer is None and (employer := employer_above(role, entry)):
+            entry.company, entry.location = employer
+        if employer:
+            its_fields = [normalize(v) for v in _role_fields(entry).values() if v]
+            group_of.setdefault(start, (role, its_fields, *employer))
     experience = _without_repeats(experience, _role_fields, lambda r: bool(r.bullets))
 
     education: list[ResumeEducation] = []
@@ -747,6 +837,18 @@ def _school_fields(school: ResumeEducation) -> dict[str, str]:
         "start": school.start,
         "end": school.end,
     }
+
+
+def _may_be_employer(text: str) -> bool:
+    """Whether a line read as a bullet could be an employer's: no glyph, short, and not the end of
+    a wrapped line or a sentence."""
+    text = text.strip()
+    return (
+        not has_bullet(text)
+        and not text[:1].islower()
+        and not text.endswith(".")
+        and len(text.split()) <= 8
+    )
 
 
 def _without_repeats[E](
