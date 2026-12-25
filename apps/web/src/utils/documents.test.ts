@@ -77,8 +77,36 @@ test.each(['●', '▪', '◦', '‣', '○', '■', '□', '➢', '➤', '►',
 })
 
 test('other characters in the PDF stay as they were', async () => {
-  const paragraphs = ['• Café', '· Őrs', '- 東京 → A', '* B', '★ C']
-  expect(await pdfLines({ title: 'Resume', paragraphs })).toEqual(['• Café', '· Ors', '- ?? ? A', '* B', '? C'])
+  const paragraphs = ['• Café', '· Őrs', '- 東京 – A — “B” ‘C’ D’s…', '* B', '★ C', 'Zürich, naïve, €5, 2020 – 2024']
+  expect(await pdfLines({ title: 'Resume', paragraphs })).toEqual(
+    ['• Café', '· Ors', '- ?? – A — “B” ‘C’ D’s…', '* B', '? C', 'Zürich, naïve, €5, 2020 – 2024'])
+})
+
+// #312: characters Helvetica lacks that have a plain way to write them
+test.each([
+  ['a hyphen (U+2010)', 'event\u2010driven', 'event-driven'],
+  ['a non-breaking hyphen (U+2011)', 'event\u2011driven', 'event-driven'],
+  ['a minus (U+2212)', '\u22125% latency', '-5% latency'],
+  ['a figure dash and a bar', '2020\u20122024 \u2015 now', '2020–2024 — now'],
+  ['narrow and thin spaces', '40\u202f% of\u20095', '40 % of 5'],
+  ['zero-width characters', '\ufeffPy\u200bth\u200don\u2060', 'Python'],
+  ['soft hyphens', 'infra\u00adstructure', 'infrastructure'],
+  ['arrows and comparisons', 'JS → TS, ≥ 99%, ≤ 5 ms, ≈ 3', 'JS -> TS, >= 99%, <= 5 ms, ~ 3'],
+  ['primes', '5\u2032 6\u2033', '5\' 6"'],
+  ['an accent apart from its letter', 'Jose\u0301 Nu\u0301n\u0303ez', 'José Núñez'],
+  ['letters with a stroke', 'Łukasz Wałęsa, Đorđe', 'Lukasz Walesa, Dorde'],
+  ['a ligature', 'e\ufb03cient', 'efficient']
+])('%s in the PDF', async (_name, text, shown) => {
+  expect(await pdfLines({ title: 'Resume', paragraphs: [text] })).toEqual([shown])
+})
+
+test('a line break inside a paragraph is one in the PDF', async () => {
+  for (const lineBreak of ['\n', '\r\n', '\u2028']) {
+    expect(await pdfLines({ title: 'Cover letter', paragraphs: [`First line${lineBreak}Second line`, 'Sincerely,\nAda'] }))
+      .toEqual(['First line', 'Second line', 'Sincerely,', 'Ada'])
+  }
+  // Every line's own bullet, too
+  expect(await pdfLines({ title: 'Resume', paragraphs: ['● Built A\n  ● Built B'] })).toEqual(['• Built A', '• Built B'])
 })
 
 describe('toDocx', () => {

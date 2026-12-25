@@ -97,15 +97,34 @@ const HEADING_STYLES: Record<HeadingKind, TextStyle> = {
 // in a file's text. Helvetica has only "•" and "·"
 const LEADING_BULLETS = /^[\s•·▪●◦‣○■□➢➤►\uf0a7\uf0b7]+/gmu
 
+// What reads the same with characters Helvetica has (#312). The model writes U+2011, a hyphen no
+// line breaks at, inside words ("event‑driven"); the others come from a user's own file or edits
+const LOOKALIKES = new Map([
+  ['\u2010', '-'], ['\u2011', '-'], ['\u2212', '-'], ['\u2012', '–'], ['\u2015', '—'],
+  ['\u2032', "'"], ['\u2033', '"'], ['\u02bc', '’'],
+  ['→', '->'], ['←', '<-'], ['≥', '>='], ['≤', '<='], ['≈', '~'],
+  // Letters that are no accented letter to Unicode, so NFKD keeps them whole
+  ['ł', 'l'], ['Ł', 'L'], ['đ', 'd'], ['Đ', 'D'], ['ı', 'i']
+])
+// Line breaks other than "\n", and characters that show nothing: zero-width spaces and joiners,
+// soft hyphens, an emoji's variation selectors, control characters
+const OTHER_BREAKS = /\r\n|[\r\u2028\u2029]/gu
+const INVISIBLE = /(?!\n)[\p{Cf}\p{Cc}\ufe00-\ufe0f]/gu
+
 // Helvetica covers Latin-1 and a few more (WinAnsi). A line's own bullet it lacks becomes "•"
-// (#299); anything else loses its accents ("ő" → "o") or becomes "?", so the file always builds.
+// (#299). Anything else becomes what reads the same, loses its accents ("ő" → "o") or, with
+// nothing to stand for it, becomes "?", so the file always builds. Line breaks stay.
 export function toEncodable (text: string, supported: Set<number>) {
-  const has = (char: string) => supported.has(char.codePointAt(0) ?? 0)
-  const bulleted = has('•') ? text.replace(LEADING_BULLETS, (start) => start.replace(/\S/gu, (char) => (has(char) ? char : '•'))) : text
-  return Array.from(bulleted.replace(/\t/g, ' '), (char) => {
-    if (supported.has(char.codePointAt(0) ?? 0)) return char
-    const plain = char.normalize('NFKD').replace(/\p{M}/gu, '')
-    return plain && Array.from(plain).every((c) => supported.has(c.codePointAt(0) ?? 0)) ? plain : '?'
+  const has = (char: string) => char === '\n' || supported.has(char.codePointAt(0) ?? 0)
+  // NFC: an accent some files keep apart from its letter ("e" + "´") joins it again
+  const shown = text.normalize('NFC').replace(OTHER_BREAKS, '\n').replace(/[\t\v\f]/g, ' ').replace(INVISIBLE, '')
+  const bulleted = has('•') ? shown.replace(LEADING_BULLETS, (start) => start.replace(/\S/gu, (char) => (has(char) ? char : '•'))) : shown
+  return Array.from(bulleted, (char) => {
+    if (has(char)) return char
+    const plain = LOOKALIKES.get(char) ?? char.normalize('NFKD').replace(/\p{M}/gu, '')
+    // A mark that joined no letter shows nothing by itself
+    if (!plain) return ''
+    return Array.from(plain).every(has) ? plain : '?'
   }).join('')
 }
 
@@ -172,13 +191,14 @@ export async function toPdf ({ title, paragraphs }: PlainDocument): Promise<Blob
     const font = style.bold ? fonts.bold : fonts.regular
     const measure = (text: string) => font.widthOfTextAtSize(text, style.size)
     const text = paragraphText(paragraph)
-    const lines = toEncodable(text, supported).split('\n').flatMap((line) => wrapLine(line, width, measure))
+    const printed = toEncodable(text, supported)
+    const lines = printed.split('\n').flatMap((line) => wrapLine(line, width, measure))
     // A heading never ends a page: it needs room for the line after it
     if (kind && y - lines.length * style.lineHeight - BODY.lineHeight < PAGE.margin) {
       page = addPage()
       y = PAGE.height - PAGE.margin
     }
-    const item: Tagged | null = text.trim() ? { tag: style.tag, title: text.replace(/\s+/g, ' ').trim(), first: { page, y: y - style.lineHeight }, marks: [] } : null
+    const item: Tagged | null = printed.trim() ? { tag: style.tag, title: text.replace(/\s+/g, ' ').trim(), first: { page, y: y - style.lineHeight }, marks: [] } : null
     for (const line of lines) {
       if (y - style.lineHeight < PAGE.margin) {
         page = addPage()
