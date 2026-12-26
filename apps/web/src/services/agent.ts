@@ -127,6 +127,9 @@ export interface TailorSource {
   id: string
   kind: 'resume' | 'answer'
   text: string
+  // A bullet the file wraps over several lines: the ids of all of them, `id` first. Empty or
+  // absent for a source that is one line
+  lines?: string[]
 }
 
 export interface TailorParagraph {

@@ -15,6 +15,7 @@ from codehired_agent.claims import (
     redact,
     relink,
     resume_sources,
+    right_measure,
     skills,
     split_sentences,
     without_bullet,
@@ -441,3 +442,30 @@ def test_a_postings_tags_stay_the_dictionarys() -> None:
 )
 def test_a_line_without_its_bullet(line: str, text: str) -> None:
     assert without_bullet(line) == text
+
+
+MEASURED = Source("L1", "resume", "Good answers rose from 45% to 85% (held-out set: 35% to 85%)")
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        (
+            "I raised good answers from 45% to 85% on the held‑out set.",
+            "I raised good answers from 45% to 85%.",
+        ),
+        (
+            "Raised good answers from 45% to 85% on held-out set",
+            "Raised good answers from 45% to 85%",
+        ),
+        # The set's own numbers, or both
+        ("Raised good answers from 35% to 85% on the held-out set", None),
+        ("Good answers rose from 45% to 85%, and from 35% to 85% on the held-out set", None),
+        # Another line's held-out set
+        ("I wrote a 20-question held-out set.", None),
+        ("I raised good answers from 45% to 85%.", None),
+    ],
+)
+def test_a_result_isnt_told_of_another_test_set(text: str, kept: str | None) -> None:
+    # #318: the verifier passed it, since every number is in the line
+    assert right_measure(text, [MEASURED]) == (kept or text)

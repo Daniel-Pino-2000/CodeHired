@@ -28,8 +28,8 @@ from codehired_agent.providers.base import (
     Usage,
 )
 from codehired_agent.resume_parse import parse_resume
-from codehired_agent.structured import CUT_OFF_MESSAGE
-from codehired_agent.tailor import TailorError, ask_json
+from codehired_agent.structured import CUT_OFF_MESSAGE, ask_json
+from codehired_agent.tailor import OVER_BUDGET, UNREADABLE, TailorError
 from tests.conftest import job_detail_json
 
 BASE_URL = "http://llm.test/v1/"
@@ -550,7 +550,10 @@ async def test_a_refused_answer_that_is_valid_needs_no_second_call(llm: respx.Mo
         COUNT_SCHEMA,
         Count,
         Usage(),
-        token_budget=10_000,
+        10_000,
+        UNREADABLE,
+        error=TailorError,
+        over_budget=OVER_BUDGET,
     )
 
     assert answer.count == 7
@@ -574,7 +577,10 @@ async def test_a_refused_answer_that_is_not_valid_is_asked_for_once_more(
         COUNT_SCHEMA,
         Count,
         Usage(),
-        token_budget=10_000,
+        10_000,
+        UNREADABLE,
+        error=TailorError,
+        over_budget=OVER_BUDGET,
     )
 
     assert answer.count == 7
@@ -608,7 +614,10 @@ async def ask_count(base_url: str, schema: JsonSchema = COUNT_SCHEMA) -> int:
         schema,
         Count,
         Usage(),
-        token_budget=10_000,
+        10_000,
+        UNREADABLE,
+        error=TailorError,
+        over_budget=OVER_BUDGET,
     )
     return answer.count
 
@@ -648,7 +657,17 @@ async def test_a_long_prompt_leaves_room_for_itself_in_the_minute(groq: respx.Mo
         await provider.complete([message], [], response_schema=COUNT_SCHEMA)
     await provider.complete([message], [], response_schema=LOW_EFFORT.after_cut_off())
 
-    long, longer, retry = [body["max_completion_tokens"] for body in sent(route)]
+    # With little room, a schema that asks for it reasons briefly from the start (#318)
+    brief = replace(COUNT_SCHEMA, brief_when_tight=True)
+    for size in (3_000, 28_500):
+        message = Message(role="user", content="x" * size)
+        await provider.complete([message], [], response_schema=brief)
+
+    *plain, roomy, tight = sent(route)
+    assert "reasoning_effort" not in plain[1]
+    assert "reasoning_effort" not in roomy
+    assert (tight["reasoning_effort"], tight["max_completion_tokens"]) == ("low", 3_072)
+    long, longer, retry = [body["max_completion_tokens"] for body in plain]
     assert 3_500 < long < 8_000 - 3_750
     assert longer == 3_072  # never less than Groq's own default
     assert retry == 2 * MAX_ANSWER_TOKENS

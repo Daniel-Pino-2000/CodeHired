@@ -1,5 +1,5 @@
-"""The second try of a structured call whose first answer can't be used (tailoring, strengthening
-and resume parsing through `tailor.ask_json`, the fit check in fitcheck.py).
+"""Structured calls (`ask_json`: tailoring, strengthening and resume parsing), and the second try of
+one whose first answer can't be used (the fit check in fitcheck.py makes its own calls).
 
 An answer that breaks the schema goes back to the model with what is wrong. One that was cut off
 (#316) is another matter: a reasoning model can spend its whole completion limit thinking, and the
@@ -13,7 +13,9 @@ projects and nothing said so.
 
 from collections.abc import Callable
 
-from codehired_agent.providers.base import ChatResponse, JsonSchema, Message
+from pydantic import BaseModel, ValidationError
+
+from codehired_agent.providers.base import ChatProvider, ChatResponse, JsonSchema, Message, Usage
 
 CUT_OFF_MESSAGE = (
     "Your last answer was cut off before its JSON object was complete. Answer again with the JSON "
@@ -45,3 +47,51 @@ def second_try(
             "in the shape the instructions give.",
         ),
     ], schema
+
+
+async def ask_json[T: BaseModel](
+    provider: ChatProvider,
+    messages: list[Message],
+    schema: JsonSchema,
+    model: type[T],
+    usage: Usage,
+    token_budget: int,
+    failure: str,
+    *,
+    error: type[Exception],
+    over_budget: str,
+) -> tuple[T, Usage]:
+    """One structured call, retried once on an answer that isn't valid when the budget allows
+    (`second_try` says what the retry changes). Raises `error` with `failure` or `over_budget`."""
+    if usage.total >= token_budget:
+        raise error(over_budget)
+    spent_before = usage.total
+    for attempt in range(2):
+        response = await provider.complete(messages, [], response_schema=schema)
+        usage = Usage(
+            usage.input_tokens + response.usage.input_tokens,
+            usage.output_tokens + response.usage.output_tokens,
+        )
+        try:
+            return read_answer(response, lambda text: _parse(model, text)), usage
+        except ValueError as exc:
+            this_call = usage.total - spent_before
+            if attempt == 1 or usage.total + this_call > token_budget:
+                raise error(failure) from exc
+            messages, schema = second_try(messages, schema, response, exc)
+    raise error(failure)  # pragma: no cover: the loop returns or raises
+
+
+def _parse[T: BaseModel](model: type[T], text: str) -> T:
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end < start:
+        raise ValueError("The answer holds no JSON object.")
+    try:
+        return model.model_validate_json(text[start : end + 1])
+    except ValidationError as exc:
+        raise ValueError(
+            "; ".join(
+                f"{'.'.join(str(p) for p in e['loc']) or 'answer'}: {e['msg']}"
+                for e in exc.errors()[:5]
+            )
+        ) from exc

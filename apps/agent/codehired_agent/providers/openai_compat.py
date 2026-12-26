@@ -46,6 +46,8 @@ _GROQ_HOST = "api.groq.com"
 # Groq's own default, which is what a call with none gets.
 _GROQ_TOKENS_PER_MINUTE = 8_000
 _GROQ_DEFAULT_LIMIT = 3_072
+# What a tailoring may take at the default effort: 2,900 to 4,300 for a dense resume (#316)
+_ROOM_TO_REASON = 4_000
 # Measured with their schema: 3.7 to 3.9 on 15 resumes to read, 3.2 to 3.9 on one tailoring sent
 # three times (Groq doesn't always count a prompt the same)
 _BYTES_PER_TOKEN = 3.4
@@ -167,9 +169,12 @@ class OpenAICompatProvider:
                 },
             }
             if self._is_groq:
-                body["max_completion_tokens"] = _groq_limit(messages, response_schema)
-                if response_schema.reasoning_effort:
-                    body["reasoning_effort"] = response_schema.reasoning_effort
+                limit = _groq_limit(messages, response_schema)
+                body["max_completion_tokens"] = limit
+                tight = response_schema.brief_when_tight and limit < _ROOM_TO_REASON
+                effort = response_schema.reasoning_effort or ("low" if tight else None)
+                if effort:
+                    body["reasoning_effort"] = effort
         return body
 
 
@@ -243,8 +248,8 @@ def _rejected_answer(error: dict[str, Any] | None) -> ChatResponse | None:
     Groq checks a structured answer itself and answers 400 `json_validate_failed`, with the model's
     answer in `failed_generation`; other servers pass such an answer through. Handing it back as
     the answer keeps every server the same: the caller validates it as it validates any answer and,
-    when it isn't valid, asks once more (`tailor.ask_json`, `fitcheck.extract_requirements`). The
-    answer carries no usage, so the tokens of these calls are not counted.
+    when it isn't valid, asks once more (`structured.ask_json`, `fitcheck.extract_requirements`).
+    The answer carries no usage, so the tokens of these calls are not counted.
 
     An answer that reached the completion limit is refused with the same code and nothing that says
     so (#316): `failed_generation` is empty when the reasoning took it all, or stops midway."""

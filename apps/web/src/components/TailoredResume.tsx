@@ -7,7 +7,7 @@ import { getResumeText, getReviewedResume } from '../services/resume.ts'
 import { signOutOn401 } from '../store/authStore.ts'
 import { buildDocument, saveFile, type DocumentFormat, type PlainDocument } from '../utils/documents.ts'
 import { draftParagraphs, linesDraft, structuredDraft, type ResumeDraft } from '../utils/resumeDraft.ts'
-import { contactLines, matchesReviewed, matchesSources, resumeLines, sourceMap } from '../utils/tailorExport.ts'
+import { contactLines, joinWrapped, matchesReviewed, matchesSources, resumeLines, sourceMap } from '../utils/tailorExport.ts'
 import { ResumeEditor } from './ResumeEditor.tsx'
 import styles from './TailorApplication.module.css'
 
@@ -152,7 +152,7 @@ async function loadDraft (result: ResumeChanges, changed: string): Promise<Resum
   const resume = await unlessGone(getResumeText(), changed)
   const lines = resumeLines(resume.text)
   if (!matchesSources(lines, result.sources)) throw new Error(changed)
-  return linesDraft(lines, result.suggestions)
+  return linesDraft(joinWrapped(lines, result), result.suggestions)
 }
 
 type DraftState = { status: 'loading' } | { status: 'ready', draft: ResumeDraft } | { status: 'error', message: string }
@@ -211,7 +211,9 @@ export function TailoredResume ({ result, title, fileName, changed, label, draft
       <p className={styles.hint}>
         {result.suggestions.length > 0
           ? 'Your resume with every checked change in place, next to the original. Undo any change, edit any line, or add your own, then download it. Lines you write or edit are yours: they are downloaded as you wrote them, but not checked.'
-          : 'No change to your resume passed the checks. Your resume is below as it is: edit it or add lines of your own, then download it.'}
+          : `${result.removed.some((r) => r.part === 'suggestion')
+            ? 'No change to your resume passed the checks.'
+            : 'The AI suggested no change to your resume this time.'} Your resume is below as it is: edit it or add lines of your own, then download it.`}
       </p>
       {result.resume_reviewed_at === null && (
         <p className={styles.hint}>

@@ -90,7 +90,7 @@ def _digits(text: str) -> int:
 
 
 def _is_years(text: str) -> bool:
-    return bool(re.fullmatch(r"\s*(?:19|20)\d\d\s*[-–/]\s*(?:19|20)\d\d\s*", text))
+    return bool(re.fullmatch(r"\s*\(?(?:19|20)\d\d\s*[-–/]\s*(?:19|20)\d\d\)?\s*", text))
 
 
 def resume_sources(resume_text: str, max_lines: int = 120) -> list[Source]:
@@ -380,6 +380,34 @@ def names(text: str) -> list[str]:
 _SENTENCE_END = re.compile(r"(?<=[.!?])[\"”’)]?\s+(?=[A-Z\"“(])")
 
 
+# "(held-out set: 35% to 85%)": a result with what it was measured on
+_MEASURED_ON = re.compile(r"\(([A-Za-z][\w -]{2,40}):\s*([^()]*\d[^()]*)\)")
+_PERCENT = re.compile(r"\d+(?:\.\d+)?(?=\s?%)")
+
+
+def right_measure(text: str, sources: Sequence[Source]) -> str:
+    """The text without a result tied to what it wasn't measured on (#318). A line says "rose from
+    45% to 85% (held-out set: 35% to 85%)"; a model wrote "from 45% to 85% on the held-out set",
+    which the verifier passed. The numbers are the line's, so only the wrong tie goes."""
+    plain = plain_hyphens(text)
+    said = set(_PERCENT.findall(plain))
+    for source in sources:
+        line = plain_hyphens(source.text)
+        for match in _MEASURED_ON.finditer(line):
+            inside = set(_PERCENT.findall(match[2]))
+            outside = set(_PERCENT.findall(line.replace(match[0], ""))) - inside
+            if not inside or inside <= said or not outside & said:
+                continue
+            tie = re.compile(
+                rf"\s+(?:on|for|in|with|over)\s+(?:(?:an?|the|its|our|my)\s+)?{re.escape(match[1])}\b",
+                re.I,
+            )
+            if len(plain) == len(text) and (tied := tie.search(plain)):
+                text = text[: tied.start()] + text[tied.end() :]
+                plain = plain_hyphens(text)
+    return text
+
+
 def split_sentences(text: str) -> list[str]:
     text = " ".join(text.split())
     return [s for s in _SENTENCE_END.split(text) if s.strip()]
@@ -532,7 +560,8 @@ _STOP_WORDS = frozenset(
 )
 
 
-def _content_words(text: str) -> set[str]:
+def content_words(text: str) -> set[str]:
+    """The words of a text that say what it is about."""
     words = re.findall(r"[a-z0-9]+(?:[.+#][a-z0-9]+)*", text.casefold())
     return {w for w in words if (len(w) > 2 or w.isdigit()) and w not in _STOP_WORDS}
 
@@ -573,8 +602,8 @@ def _credit(text: str, sources: Sequence[Source]) -> str | None:
     with; when several tie, each must share the credit."""
     if _KEEPS_SHARED.search(text) or _SHARED.search(text):
         return None
-    words = _content_words(text)
-    overlap = [(len(words & _content_words(s.text)), s) for s in sources]
+    words = content_words(text)
+    overlap = [(len(words & content_words(s.text)), s) for s in sources]
     best = max((n for n, _ in overlap), default=0)
     if best < 2:
         return None

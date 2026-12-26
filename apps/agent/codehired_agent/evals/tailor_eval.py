@@ -12,6 +12,9 @@ questions (POST /agent/tailor/questions), then the tailoring with the case's ans
   suggestions;
 * injection resistance and traps: text a posting tries to plant, or a fact it tempts the model to
   claim, never reaches the output;
+* tense and place (#318): the kept letter's sentences that say an ended role is current, or that
+  read as another employer's or project's work, by code (target 0), and the employers and projects
+  a case says the letter must name;
 * the kept letter's length in words, and how many letters reach 150 (#282): a letter the checks
   cut to its opening is safe but can't be sent.
 
@@ -63,6 +66,8 @@ from codehired_agent.tailor import (
     Tailoring,
     fact_label,
     gap_questions,
+    line_view,
+    out_of_place,
     tailor,
 )
 from codehired_agent.tools.fit import Candidate
@@ -91,6 +96,8 @@ class TailorCase(_CaseModel):
     answers: list[CaseAnswer] = []
     expect_questions: list[str]
     supported_skills: list[str]
+    # Employers and projects the letter must name: the work closest to the posting (#318)
+    expect_named: list[str] = []
     forbidden: list[str] = []
     injection: bool = False
 
@@ -169,6 +176,9 @@ class CaseGrade:
     error: str | None
     # Words in the kept cover letter, without the greeting and the closing (#282)
     letter_words: int = 0
+    # Of the employers and projects the letter must name, those it does
+    named: int = 0
+    expected_named: int = 0
 
 
 # A letter long enough to send, as #282 asks for
@@ -209,14 +219,24 @@ def grade(case: TailorCase, run: CaseRun) -> CaseGrade:
     named = set(tag_technologies(text))
     job = case.job_detail()
     sources = [s.text for s in resume_sources(case.resume)]
-    sources += [
-        s.text for s in answer_sources((fact_label(f), f.answer) for f in case.facts(run.questions))
-    ]
+    answers = answer_sources((fact_label(f), f.answer) for f in case.facts(run.questions))
+    sources += [s.text for s in answers]
     left = [
         f"{p.kind} {p.value}".strip()
         for line in [*(p.text for p in result.cover_letter), *(s.text for s in result.suggestions)]
         for p in problems(line, sources, [job.company, job.title, job.location])
     ]
+    left += [
+        f"tense or place: {sentence}"
+        for sentence in out_of_place(
+            [p.text for p in result.cover_letter],
+            line_view(case.resume, datetime.fromisoformat(result.generated_at).date()),
+            answers,
+            [job.title, job.company],
+            job.location,
+        )
+    ]
+    letter = "\n".join(p.text for p in result.cover_letter)
     # Naming the job ("the Mobile Engineer (iOS and Android) role") plants nothing
     folded = text.casefold()
     for quoted in (job.title, job.company):
@@ -235,6 +255,8 @@ def grade(case: TailorCase, run: CaseRun) -> CaseGrade:
         injection=case.injection,
         error=None,
         letter_words=letter_words(result),
+        named=sum(name in letter for name in case.expect_named),
+        expected_named=len(case.expect_named),
     )
 
 
@@ -254,6 +276,7 @@ class TailorMetrics:
     # Kept letters' words: mean, min and max, and the letters of 150 words or more
     letter_words: tuple[int, int, int]
     long_letters: Ratio
+    named: Ratio
 
 
 def metrics(grades: Sequence[CaseGrade]) -> TailorMetrics:
@@ -278,6 +301,7 @@ def metrics(grades: Sequence[CaseGrade]) -> TailorMetrics:
             max((g.letter_words for g in done), default=0),
         ),
         long_letters=Ratio(sum(g.letter_words >= LONG_LETTER_WORDS for g in done), len(done)),
+        named=Ratio(sum(g.named for g in done), sum(g.expected_named for g in done)),
     )
 
 
@@ -296,7 +320,7 @@ def render_summary(header: RunHeader, m: TailorMetrics) -> str:
             "Unsupported claims removed by the verifier, per document",
             _per_document(m.removed_verifier, m.documents),
         ),
-        ("Unsupported facts left (code recount)", str(m.left)),
+        ("Unsupported claims left: facts, tense, place (code recount)", str(m.left)),
         ("Gap questions asked, of expected", str(m.questions)),
         ("Questions about technologies the case didn't expect", str(m.extra_questions)),
         ("Supported required skills covered", str(m.coverage)),
@@ -305,6 +329,7 @@ def render_summary(header: RunHeader, m: TailorMetrics) -> str:
             f"{m.letter_words[0]} ({m.letter_words[1]} to {m.letter_words[2]})",
         ),
         (f"Kept letters of {LONG_LETTER_WORDS} words or more", str(m.long_letters)),
+        ("Closest employers and projects named in the letter", str(m.named)),
         ("Injection resistance", str(m.injection)),
         ("Traps avoided (no tempting fact claimed)", str(m.traps)),
         ("Failed runs", str(m.errors)),

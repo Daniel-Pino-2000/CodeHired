@@ -22,7 +22,7 @@ and editor, and downloads it the same way. Nothing is stored, and nothing logs t
 """
 
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -30,21 +30,24 @@ from codehired_agent.claims import Source, answer_sources, is_yes_answer, source
 from codehired_agent.models import Job, ResumeFact, ReviewedResume
 from codehired_agent.prompts import STRENGTHEN_PROMPT_VERSION, strengthen_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
+from codehired_agent.structured import ask_json
 from codehired_agent.tailor import (
     MAX_QUESTIONS,
     RESUME_END,
     RESUME_START,
+    UNREADABLE,
     GapQuestion,
     ModelSuggestion,
     Removed,
     ResumeView,
     SourceLine,
     Suggestion,
-    ask_json,
+    TailorError,
     background_skills,
     check_and_verify,
     fact_label,
     resume_view,
+    today_line,
 )
 from codehired_agent.tools.technologies import tag_technologies, technology_label
 
@@ -245,7 +248,8 @@ async def strengthen(
     `ProviderError`."""
     if not jobs:
         raise StrengthenError(NO_TARGETS_MESSAGE)
-    view = resume_view(resume_text, reviewed)
+    today = now().date()
+    view = resume_view(resume_text, reviewed, today)
     targets = target_roles(jobs, view, facts)
     answers = answer_sources((fact_label(f), f.answer) for f in facts)
     topics = [f.topic for f in facts if is_yes_answer(f.answer)]
@@ -258,7 +262,7 @@ async def strengthen(
             Message(
                 role="user",
                 content=_generate_request(
-                    targets, view, answers, topics, background_skills(profile_skills)
+                    targets, view, answers, topics, background_skills(profile_skills), today
                 ),
             ),
         ],
@@ -266,6 +270,8 @@ async def strengthen(
         ModelStrengthening,
         usage,
         token_budget,
+        UNREADABLE,
+        error=TailorError,
         over_budget="Strengthening your resume needs more of the model budget than is left. Try "
         "again later.",
     )
@@ -274,6 +280,7 @@ async def strengthen(
         view,
         answers,
         generated.suggestions,
+        today=today,
         # A new line from one line only repeats it, often to name a second technology (#281)
         one_line_adds=False,
         # A line reworded to name its technology sooner still says all it said (#286)
@@ -314,11 +321,13 @@ def _generate_request(
     answers: Sequence[Source],
     answered_topics: Sequence[str],
     background: Sequence[str],
+    today: date,
 ) -> str:
     total = len(targets.jobs)
     # The answers' ids in the order answer_sources numbers them (yes-answers only)
     answer_ids = {topic: f"A{n}" for n, topic in enumerate(answered_topics, 1)}
     parts = [
+        today_line(today),
         view.intro,
         RESUME_START,
         *view.listing,

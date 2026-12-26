@@ -3,6 +3,7 @@ import type { ReviewedResume } from '@codehired/shared/api'
 import type { TailorSuggestion } from '../services/agent.ts'
 import {
   contactLines,
+  joinWrapped,
   letterParagraphs,
   matchesReviewed,
   matchesSources,
@@ -49,6 +50,30 @@ describe('resumeLines', () => {
     const lines = resumeLines(Array.from({ length: 125 }, (_, i) => `line ${i}`).join('\n'))
     expect(lines.at(119)?.id).toBe('L120')
     expect(lines.at(120)).toEqual({ id: null, text: 'line 120' })
+  })
+})
+
+describe('a bullet the file wraps (#318)', () => {
+  const lines = resumeLines('LeaseLens | Python\n• Built an assistant that quotes the\nclause behind each answer\n• Wrote the evals')
+  const wrapped = { id: 'L2', kind: 'resume', text: '• Built an assistant that quotes the clause behind each answer', lines: ['L2', 'L3'] } as const
+  const source = { ...wrapped, lines: [...wrapped.lines] }
+
+  test('matches all the lines it is on', () => {
+    expect(matchesSources(lines, [source])).toBe(true)
+    expect(matchesSources(lines, [{ ...source, lines: ['L2', 'L4'] }])).toBe(false)
+    expect(matchesSources(lines, [{ ...source, lines: ['L2', 'L9'] }])).toBe(false)
+  })
+
+  test('is one line when a change replaces it or follows it, and stays wrapped otherwise', () => {
+    const joined = [
+      { id: 'L1', text: 'LeaseLens | Python' },
+      { id: 'L2', text: '• Built an assistant that quotes the clause behind each answer' },
+      { id: 'L4', text: '• Wrote the evals' }
+    ]
+    const replaces = suggestion('S1', ['L2'], 'Built a RAG assistant')
+    expect(joinWrapped(lines, { sources: [source], suggestions: [replaces] })).toEqual(joined)
+    expect(joinWrapped(lines, { sources: [source], suggestions: [{ ...replaces, kind: 'add', replaces: '', after: 'L2' }] })).toEqual(joined)
+    expect(joinWrapped(lines, { sources: [source], suggestions: [suggestion('S1', ['L4'], 'Wrote evals')] })).toEqual(lines)
   })
 })
 

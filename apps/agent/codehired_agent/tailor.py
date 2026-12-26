@@ -42,17 +42,19 @@ import hashlib
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from codehired_agent.claims import (
+    MAX_LINE_CHARS,
     MAX_SKILL_CHARS,
     SOURCE_IDS,
     Problem,
     Source,
     answer_sources,
+    content_words,
     leans_on_previous,
     lost_facts,
     names_only_the_job,
@@ -60,6 +62,7 @@ from codehired_agent.claims import (
     plain_hyphens,
     relink,
     resume_sources,
+    right_measure,
     source_text,
     speaks_for_candidate,
     split_sentences,
@@ -67,6 +70,15 @@ from codehired_agent.claims import (
     without_bullet,
 )
 from codehired_agent.claims import skills as named_skills
+from codehired_agent.entries import (
+    Entries,
+    Entry,
+    file_entries,
+    placed,
+    said_plainly,
+    structured_entries,
+    without_place,
+)
 from codehired_agent.fitcheck import FitCheck
 from codehired_agent.models import (
     JobDetail,
@@ -75,9 +87,11 @@ from codehired_agent.models import (
     ResumeRole,
     ReviewedResume,
 )
+from codehired_agent.periods import has_ended, in_past, present_as_past
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION, tailor_prompt, tailor_verify_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
-from codehired_agent.structured import read_answer, second_try
+from codehired_agent.resume_parse import Line, wrapped_groups
+from codehired_agent.structured import ask_json
 from codehired_agent.tools.job import format_job
 from codehired_agent.tools.technologies import (
     tag_technologies,
@@ -179,12 +193,25 @@ LEANS_ON_REMOVED = (
     "meant."
 )
 
+# A letter sentence that says an ended role is current, in words code can't put in the past (#318)
+SAYS_CURRENT = (
+    "It says you still have a role that your resume says ended ({end}), so it would be wrong."
+)
+# A role or project given what another one's lines say (#318)
+ELSEWHERE = "Your resume says this of other work, not of {name}: {facts}."
+# How a role that is over is marked in what the models read
+ENDED = " [ended]"
+
 RESUME_START = "<<<RESUME>>>"
 RESUME_END = "<<<END_RESUME>>>"
 
 
 class TailorError(Exception):
     """Tailoring could not be done. The message is safe to show the user."""
+
+
+UNREADABLE = "The model's answer could not be read. Try again in a moment."
+OVER_BUDGET = "Tailoring needs more of the model budget than is left. Try again later."
 
 
 # --- 1. Gap questions --------------------------------------------------------------------------
@@ -308,16 +335,66 @@ class ResumeView:
     reviewed_at: str | None = None
     # A role's employer, by the role's id: a new line from an answer that names it goes there
     companies: dict[str, str] = field(default_factory=lambda: {})
+    # The roles, schools and projects, each with its lines (#318)
+    entries: list[Entry] = field(default_factory=lambda: [])
+    # The headers of the roles that are over
+    ended: set[str] = field(default_factory=lambda: set[str]())
+    # A bullet the file wraps over several lines is one source, with its first line's id: that
+    # id's lines
+    spans: dict[str, list[str]] = field(default_factory=lambda: {})
     intro: str = "The candidate's resume, one line each (contact details removed):"
 
+    def last_line(self, source_id: str) -> str:
+        """Where a line goes to be last under a role or project of the file's lines, or under a
+        project of a section: after the last line there. Any other id is itself."""
+        if source_id in self.headers and not source_id.startswith("L"):
+            return source_id
+        entry = next((e for e in self.entries if e.id == source_id and e.kind != "item"), None)
+        if entry is None:
+            return source_id
+        return [s.id for s in self.sources if s.id in entry.ids][-1]
 
-def line_view(resume_text: str) -> ResumeView:
-    lines = resume_sources(resume_text)
-    return ResumeView(
-        sources=lines,
-        listing=[f"{s.id}: {s.text}" for s in lines],
-        replaceable=[s.id for s in lines],
+
+def _ended_roles(entries: Sequence[Entry], today: date) -> set[str]:
+    return {e.id for e in entries if e.kind == "role" and has_ended(e.end, today)}
+
+
+def line_view(resume_text: str, today: date) -> ResumeView:
+    """The file's lines, a wrapped bullet as one, with the roles and projects their layout shows
+    (`file_entries`)."""
+    groups = wrapped_groups(resume_sources(resume_text))
+    lines = [
+        Line(
+            group[0].id,
+            "resume",
+            " ".join(line.text for line in group)[:MAX_LINE_CHARS],
+            group[0].goes_on,
+        )
+        for group in groups
+    ]
+    entries = file_entries(lines)
+    view = ResumeView(
+        sources=[Source(line.id, line.kind, line.text) for line in lines],
+        entries=entries,
+        ended=_ended_roles(entries, today),
+        spans={g[0].id: [line.id for line in g] for g in groups if len(g) > 1},
     )
+    for entry in entries:
+        if entry.kind == "item":
+            continue
+        view.headers.append(entry.id)
+        view.parents |= {i: entry.id for i in entry.ids if i != entry.id}
+        if entry.kind == "role" and entry.name:
+            view.companies[entry.id] = entry.name
+    headers = {i for e in entries if e.kind != "item" for i in (e.id, *e.header)}
+    for source in view.sources:
+        indent = "  " if source.id in view.parents and source.id not in headers else ""
+        mark = ENDED if source.id in view.ended else ""
+        view.listing.append(f"{indent}{source.id}: {source.text}{mark}")
+        # A role's or a project's own line is no line to reword
+        if source.id not in headers:
+            view.replaceable.append(source.id)
+    return view
 
 
 def _between(*parts: str) -> str:
@@ -330,15 +407,19 @@ def _role_header(role: ResumeRole) -> str:
     return ", ".join(p for p in (who, role.location.strip(), dates) if p)
 
 
-def structured_view(reviewed: ReviewedResume) -> ResumeView:
+def structured_view(reviewed: ReviewedResume, today: date) -> ResumeView:
     """The reviewed resume by section: each header (`r1: Backend Engineer at Initech, 2020 -
-    2024`) with its lines under it (`b3: Built Python APIs`)."""
+    2024`) with its lines under it (`b3: Built Python APIs`), and a project's lines under its
+    title line."""
     resume = reviewed.resume
+    entries = structured_entries(resume)
     view = ResumeView(
         reviewed_at=reviewed.reviewed_at,
+        entries=entries,
+        ended=_ended_roles(entries, today),
         intro="The candidate's resume by section, contact details removed. r1, e1 and s1 are a "
-        "role, an education entry and a section; b3 is a line, listed under the role, entry or "
-        "section it belongs to:",
+        "role, an education entry and a section; b3 is a line, listed under the role, entry, "
+        "section or project it belongs to:",
     )
     used: set[str] = set()
 
@@ -348,7 +429,9 @@ def structured_view(reviewed: ReviewedResume) -> ResumeView:
             return False
         used.add(source_id)
         view.sources.append(Source(source_id, "resume", text))
-        view.listing.append(f"{'  ' if parent else ''}{source_id}: {text}")
+        indent = "  " * (2 if parent in view.parents else 1 if parent else 0)
+        mark = ENDED if source_id in view.ended else ""
+        view.listing.append(f"{indent}{source_id}: {text}{mark}")
         if parent:
             view.parents[source_id] = parent
         if line:
@@ -356,9 +439,15 @@ def structured_view(reviewed: ReviewedResume) -> ResumeView:
         return True
 
     def lines(items: Sequence[ResumeItem], parent: str | None) -> None:
+        title: str | None = None
         for item in items:
-            if _STRUCTURED_ID.match(item.id):
-                add(item.id, item.text, parent, line=True)
+            if not _STRUCTURED_ID.match(item.id):
+                continue
+            if item.title and parent:
+                # A project's title line, with the lines below it under it: never reworded
+                title = item.id if add(item.id, item.text, parent) else None
+                continue
+            add(item.id, item.text, title or parent, line=True)
 
     def header(source_id: str, text: str) -> str | None:
         if _STRUCTURED_ID.match(source_id) and add(source_id, text):
@@ -425,7 +514,9 @@ class ModelVerification(BaseModel):
     items: list[ModelItemCheck]
 
 
-TAILOR_SCHEMA = JsonSchema(name="tailoring", schema=ModelTailoring.model_json_schema())
+TAILOR_SCHEMA = JsonSchema(
+    name="tailoring", schema=ModelTailoring.model_json_schema(), brief_when_tight=True
+)
 VERIFY_SCHEMA = JsonSchema(name="verification", schema=ModelVerification.model_json_schema())
 
 
@@ -436,6 +527,8 @@ class SourceLine(BaseModel):
     id: str
     kind: Literal["resume", "answer"]
     text: str
+    # A bullet the file wraps over several lines: all their ids, the source's own first (#318)
+    lines: list[str] = Field(default_factory=lambda: [])
 
 
 class LetterParagraph(BaseModel):
@@ -510,6 +603,11 @@ class _Sentence:
     before: int | None = None
     # It only says the candidate applies for the job (#205): kept without the verifier
     names_job: bool = False
+    # The role, school or project it is about (#318)
+    about: Entry | None = None
+    # It tells of other work than the sentence before, and code can't name it there: it starts a
+    # paragraph
+    apart: bool = False
 
 
 @dataclass
@@ -601,14 +699,22 @@ def _place(
     """Where a new line goes: the line or header `after` names; else after the last line it
     cites, else last under the first header it cites, else under the one role whose employer the
     answers it cites name. "" when it names no place."""
+    titles = {e.id for e in view.entries if e.kind == "project"}
     named = by_id.get(after.strip().casefold())
-    if named is not None and (named.id in view.replaceable or named.id in view.headers):
-        return named.id
+    if named is not None:
+        # The employer's line of a file's role stands for that role
+        header = view.parents.get(named.id, "")
+        if named.id in view.replaceable:
+            return named.id
+        if named.id in view.headers or named.id in titles:
+            return view.last_line(named.id)
+        if header.startswith("L"):
+            return view.last_line(header)
     if lines:
         return lines[-1]
-    header = next((s.id for s in direct if s.id in view.headers), "")
+    header = next((s.id for s in direct if s.id in view.headers or s.id in titles), "")
     if header:
-        return header
+        return view.last_line(header)
     # An answer that names one employer of the resume ("a Redis cache at Hooli"): under that role
     answers = " ".join(s.text for s in direct if s.kind == "answer").casefold()
     roles = [
@@ -616,7 +722,7 @@ def _place(
         for role, company in view.companies.items()
         if re.search(rf"(?<!\w){re.escape(company.casefold())}(?!\w)", answers)
     ]
-    return roles[0] if len(roles) == 1 else ""
+    return view.last_line(roles[0]) if len(roles) == 1 else ""
 
 
 def is_skills_line(text: str) -> bool:
@@ -813,7 +919,8 @@ async def tailor(
     """Tailors from the structured resume when the user reviewed one (`reviewed`), else from the
     file's lines. `profile_skills` (names, as the profile shows them) are background only: never
     a source. Raises `TailorError`, or the provider's `ProviderError`."""
-    view = resume_view(resume_text, reviewed)
+    today = now().date()
+    view = resume_view(resume_text, reviewed, today)
     answers = answer_sources((fact_label(f), f.answer) for f in facts)
 
     usage = Usage()
@@ -823,13 +930,18 @@ async def tailor(
             Message(role="system", content=tailor_prompt(structured=reviewed is not None)),
             Message(
                 role="user",
-                content=_generate_request(job, view, answers, background_skills(profile_skills)),
+                content=_generate_request(
+                    job, view, answers, background_skills(profile_skills), today
+                ),
             ),
         ],
         TAILOR_SCHEMA,
         ModelTailoring,
         usage,
         token_budget,
+        UNREADABLE,
+        error=TailorError,
+        over_budget=OVER_BUDGET,
     )
     # The role and the company only, never the description: naming them is not a claim about the
     # candidate, and the posting's text never reaches the verifier
@@ -842,6 +954,7 @@ async def tailor(
         generated.cover_letter,
         letter_extra=[job.company, job.title, job.location],
         job=[job.title, job.company],
+        today=today,
         verify_intro=[
             f'The candidate is applying for this role: "{role}". Naming the role or the company,'
             " or saying the candidate wants it, is not a claim about the candidate.",
@@ -867,10 +980,12 @@ async def tailor(
     )
 
 
-def resume_view(resume_text: str, reviewed: ReviewedResume | None) -> ResumeView:
+def resume_view(resume_text: str, reviewed: ReviewedResume | None, today: date) -> ResumeView:
     """The structured resume the user reviewed, else the file's lines. Raises `TailorError` when
     there is nothing to work from."""
-    view = structured_view(reviewed) if reviewed is not None else line_view(resume_text)
+    view = (
+        structured_view(reviewed, today) if reviewed is not None else line_view(resume_text, today)
+    )
     if not view.sources:
         raise TailorError("Your resume has no text to work from. Upload it again as a PDF or DOCX.")
     return view
@@ -897,6 +1012,7 @@ async def check_and_verify(
     letter_extra: Sequence[str] = (),
     job: Sequence[str] = (),
     verify_intro: Sequence[str] = (),
+    today: date,
     one_line_adds: bool = True,
     keep_facts: bool = False,
     keep_skills_lines: bool = False,
@@ -908,15 +1024,17 @@ async def check_and_verify(
     for target roles (strengthen.py) both run it. `letter_extra`: words a letter may name that are
     no claim (the company); `job`: the job's title and company, so a sentence that only says the
     candidate applies for it is kept without the verifier (#205); `verify_intro`: what the
-    verifier is told first; `one_line_adds`: False removes a new line whose facts all come from
-    one line of the resume (strengthening, #281: it only repeats that line); `keep_facts`: True
-    removes a new wording that drops a number, a name or a technology of the line it replaces
-    (strengthening, #286: with no job in mind, nothing the line says is beside the point);
+    verifier is told first, after `today`'s date; `one_line_adds`: False removes a new line whose
+    facts all come from one line of the resume (strengthening, #281: it only repeats that line);
+    `keep_facts`: True removes a new wording that drops a number, a name or a technology of the
+    line it replaces (strengthening, #286: with no job in mind, nothing the line says is beside
+    the point);
     `keep_skills_lines`: True removes a new wording of a skills line ("Skills: Python, AWS") that
     is no longer that list (strengthening, #292)."""
     every = [*view.sources, *answers]
     by_id = {s.id.casefold(): s for s in every}
     order = {source_id: n for n, source_id in enumerate(view.replaceable)}
+    entries = Entries(view.entries, view.sources)
 
     removed: list[Removed] = []
     # The letter's sentences and the suggestions that pass the code checks
@@ -924,6 +1042,8 @@ async def check_and_verify(
     # The sentence before, as written, when it passed: its place in `sentences`
     previous: int | None = None
     written = 0
+    # The role or project the letter is speaking of, as a reader would take it (#318)
+    speaking_of: list[Entry] = []
     for index, paragraph in enumerate(_paragraphs(letter)):
         _, cited = _cited(paragraph.sources, by_id, view.parents)
         # Source ids belong in `sources`, not in the letter's text
@@ -936,7 +1056,19 @@ async def check_and_verify(
                     Removed(part="cover_letter", text=sentence, reason=LEANS_ON_REMOVED, by="code")
                 )
                 continue
+            names_job = bool(job) and names_only_the_job(sentence, job, letter_extra)
+            wrong, apart = "", False
+            if not names_job:
+                sentence, speaking_of, wrong, apart = _in_its_place(
+                    sentence, entries, view, speaking_of, answers, letter_extra, leans=leans
+                )
+            if wrong:
+                removed.append(Removed(part="cover_letter", text=sentence, reason=wrong, by="code"))
+                previous = None
+                continue
+            sentence = right_measure(sentence, every)
             linked, problems = relink(sentence, cited, every, letter_extra)
+            linked = _with_headers(linked, by_id, view.parents)
             if not problems:
                 problems = overstatements(
                     sentence, linked, letter_extra, speaks_for_candidate(sentence)
@@ -958,7 +1090,9 @@ async def check_and_verify(
                     sentence,
                     linked,
                     previous if leans else None,
-                    names_job=bool(job) and names_only_the_job(sentence, job, letter_extra),
+                    names_job=names_job,
+                    about=None if names_job else _subject(sentence, linked, entries),
+                    apart=apart,
                 )
             )
             previous = len(sentences) - 1
@@ -1049,7 +1183,23 @@ async def check_and_verify(
                 )
             )
             continue
+        # A line of one role or project never takes what only another one's lines say (#318)
+        home = entries.of(after or lines[0])
+        borrowed = entries.elsewhere(text, entries.same_employer(home), answers) if home else []
+        if home and borrowed:
+            facts = _facts(borrowed, text, "")
+            removed.append(
+                Removed(
+                    part="suggestion",
+                    text=text,
+                    reason=ELSEWHERE.format(name=_called(home), facts=facts),
+                    by="code",
+                )
+            )
+            continue
+        text = right_measure(text, every)
         linked, problems = relink(text, cited, every)
+        linked = _with_headers(linked, by_id, view.parents)
         if not problems:
             problems = overstatements(text, linked)
         if problems:
@@ -1088,14 +1238,19 @@ async def check_and_verify(
             provider,
             [
                 Message(role="system", content=tailor_verify_prompt()),
-                Message(role="user", content=_verify_request(verify_intro, items, view.parents)),
+                Message(
+                    role="user",
+                    content=_verify_request([today_line(today), *verify_intro], items, view),
+                ),
             ],
             VERIFY_SCHEMA,
             ModelVerification,
             usage,
             token_budget,
-            failure="The check of the tailored text could not be completed, so nothing is shown. "
+            "The check of the tailored text could not be completed, so nothing is shown. "
             "Try again in a moment.",
+            error=TailorError,
+            over_budget=OVER_BUDGET,
         )
         verdicts = {v.id.strip(): v for v in verification.items}
 
@@ -1111,9 +1266,9 @@ async def check_and_verify(
         removed.append(Removed(part=part, text=text, reason=reason, by="verifier"))
         return False
 
-    paragraphs: dict[int, tuple[list[str], list[str]]] = {}
     words = 0
     kept: set[int] = set()
+    letter_sentences: list[_Sentence] = []
     for number, sentence in enumerate(sentences):
         if sentence.before is not None and sentence.before not in kept:
             removed.append(
@@ -1136,9 +1291,7 @@ async def check_and_verify(
             )
             continue
         kept.add(number)
-        texts, ids = paragraphs.setdefault(sentence.paragraph, ([], []))
-        texts.append(sentence.text)
-        ids.extend(s.id for s in sentence.linked if s.id not in ids)
+        letter_sentences.append(sentence)
 
     kept_suggestions: list[Suggestion] = []
     for number, change in enumerate(changes, 1):
@@ -1152,8 +1305,8 @@ async def check_and_verify(
         kept_suggestions.append(change.suggestion(f"S{len(kept_suggestions) + 1}"))
 
     kept_letter = [
-        LetterParagraph(text=" ".join(texts), sources=ids)
-        for _, (texts, ids) in sorted(paragraphs.items())
+        _letter_paragraph(paragraph, entries)
+        for paragraph in _regrouped(letter_sentences, in_paragraphs=len(letter) <= MAX_PARAGRAPHS)
     ]
     # With the line or header a new line goes after, so the page can check it is still there
     cited_ids = {i for p in kept_letter for i in p.sources} | {
@@ -1163,29 +1316,184 @@ async def check_and_verify(
         letter=kept_letter,
         suggestions=kept_suggestions,
         removed=removed,
-        sources=[SourceLine(id=s.id, kind=s.kind, text=s.text) for s in every if s.id in cited_ids],
+        sources=[
+            SourceLine(id=s.id, kind=s.kind, text=s.text, lines=view.spans.get(s.id, []))
+            for s in every
+            if s.id in cited_ids
+        ],
         usage=usage,
     )
 
 
+def _in_its_place(
+    sentence: str,
+    entries: Entries,
+    view: ResumeView,
+    speaking_of: list[Entry],
+    answers: Sequence[Source],
+    extra: Sequence[str],
+    *,
+    leans: bool,
+) -> tuple[str, list[Entry], str, bool]:
+    """A letter sentence as it may stand after the ones before it (#318): the sentence, put right
+    where code can, the roles or projects it speaks of, why it must go ("" when it may stay), and
+    whether it needs a paragraph of its own.
+
+    An ended role goes in the past, with its own dates. A role or project keeps only what its own
+    lines say. And a sentence about one, right after another's, says which one it is about, or
+    starts a paragraph when code can't say it."""
+    before, apart = speaking_of, False
+    about = entries.named(sentence)
+    sentence = said_plainly(sentence, about)
+    named = bool(about)
+    if not named and not leans and (main := entries.main(sentence)) is not None:
+        about = [main]
+        same = any(e in entries.same_employer(main) for e in speaking_of)
+        if speaking_of and not same and main.kind != "education":
+            put = placed(sentence, main)
+            apart = put is None
+            sentence = put or sentence
+    # With one role at the employer still held, "at Initech since 2019" may be true
+    roles = [e for e in about or entries.titled(sentence) if e.kind == "role"]
+    if roles and all(e.id in view.ended for e in roles):
+        past = _past_tense(sentence, roles, entries)
+        if past is None:
+            return sentence, before, SAYS_CURRENT.format(end=roles[0].end), False
+        sentence = past
+    if named:
+        homes = [e for one in about for e in entries.same_employer(one)]
+        borrowed = entries.elsewhere(sentence, homes, answers, extra)
+        if borrowed:
+            facts = _facts(borrowed, sentence, "")
+            reason = ELSEWHERE.format(name=_called(about[0]), facts=facts)
+            return sentence, before, reason, False
+    return sentence, about or speaking_of, "", apart
+
+
+def _past_tense(sentence: str, roles: Sequence[Entry], entries: Entries) -> str | None:
+    """A sentence about roles that are over, in the past; None when code can't put it there."""
+    for role in roles:
+        past = in_past(sentence, role.start, role.end, entries.name_pattern(role) or _NOTHING)
+        if past != sentence:
+            return past
+    work = " ".join(
+        s.text for r in roles for s in entries.sources(r) if s.id not in (r.id, *r.header)
+    )
+    return present_as_past(sentence, work)
+
+
+def out_of_place(
+    letter: Sequence[str],
+    view: ResumeView,
+    answers: Sequence[Source],
+    job: Sequence[str],
+    location: str = "",
+) -> list[str]:
+    """The sentences of a finished letter that say an ended role is current, or give one role or
+    project what another did (#318): the evaluation's recount. `job`: its title and company."""
+    entries = Entries(view.entries, view.sources)
+    speaking_of: list[Entry] = []
+    found: list[str] = []
+    extra = [*job, location]
+    for paragraph in letter:
+        for n, sentence in enumerate(split_sentences(paragraph)):
+            if names_only_the_job(sentence, job, extra):
+                continue
+            leans = leans_on_previous(sentence)
+            put, speaking_of, wrong, apart = _in_its_place(
+                sentence, entries, view, speaking_of, answers, extra, leans=leans
+            )
+            if wrong or put != sentence or (apart and n > 0):
+                found.append(sentence)
+    return found
+
+
+_NOTHING = re.compile(r"(?!)")
+
+
+def _called(entry: Entry) -> str:
+    """How a reason names a role or project."""
+    if entry.kind == "role" and entry.name:
+        return f"your work at {entry.name}"
+    return entry.name or entry.title or "this one"
+
+
 def _paragraphs(letter: Sequence[ModelParagraph]) -> list[ModelParagraph]:
-    """The letter in at most `MAX_PARAGRAPHS` paragraphs. A model that gives each sentence its own
-    paragraph (#282) loses nothing: those past the last one join it, whole, while they fit in one
-    paragraph's characters. The letter's word cap still applies."""
-    if len(letter) <= MAX_PARAGRAPHS:
-        return list(letter)
+    """The letter's paragraphs, while what comes past `MAX_PARAGRAPHS` fits in one paragraph's
+    characters. A model that gives each sentence its own paragraph (#282) loses nothing:
+    `_regrouped` puts them together. The letter's word cap still applies."""
+    kept = list(letter[:MAX_PARAGRAPHS])
+    room = MAX_ITEM_CHARS * 4
+    for paragraph in letter[MAX_PARAGRAPHS:]:
+        room -= len(" ".join(paragraph.text.split())) + 1
+        if room < 0:
+            break
+        kept.append(paragraph)
+    return kept
+
+
+def _subject(sentence: str, linked: Sequence[Source], entries: Entries) -> Entry | None:
+    """What a letter sentence is about: the entry it names, or the one its lines are under."""
+    named = entries.named(sentence)
+    if named:
+        return named[0]
+    return next((e for s in linked if (e := entries.of(s.id)) is not None), None)
+
+
+def _regrouped(sentences: Sequence[_Sentence], *, in_paragraphs: bool) -> list[list[_Sentence]]:
+    """The kept sentences by paragraph: the model's own, or when it gave most sentences one of
+    their own, one for the opening, for each role or project, and for the close (#318)."""
+    groups: list[list[_Sentence]] = []
+    if in_paragraphs:
+        for sentence in sentences:
+            if groups and groups[-1][0].paragraph == sentence.paragraph and not sentence.apart:
+                groups[-1].append(sentence)
+            else:
+                groups.append([sentence])
+        return groups
+
+    def part(sentence: _Sentence, last: str) -> str:
+        about = sentence.about
+        if about is not None and about.kind != "education":
+            return f"work {about.name or about.id}"
+        if last in ("", "opening"):
+            return "opening"
+        if about is None and not sentence.linked:
+            return "close"
+        # An answer, or a line under no role, goes on with what is being told
+        return "after" if about is not None else last
+
+    last = ""
+    for sentence in sentences:
+        now = part(sentence, last)
+        if groups and (now == last or sentence.before is not None):
+            groups[-1].append(sentence)
+        else:
+            groups.append([sentence])
+            last = now
+    while len(groups) > MAX_PARAGRAPHS:
+        # The two shortest neighbours, never the opening or the close
+        sizes = [sum(len(s.text) for s in g) for g in groups]
+        n = min(range(1, len(groups) - 2), key=lambda i: sizes[i] + sizes[i + 1])
+        groups[n : n + 2] = [[*groups[n], *groups[n + 1]]]
+    return groups
+
+
+def _letter_paragraph(sentences: Sequence[_Sentence], entries: Entries) -> LetterParagraph:
+    """A paragraph as the letter shows it. A place is said once: "At Hooli, I..." right after
+    another sentence about Hooli is "I..."."""
     texts: list[str] = []
     sources: list[str] = []
-    for paragraph in letter[MAX_PARAGRAPHS - 1 :]:
-        text = " ".join(paragraph.text.split())
-        if texts and len(" ".join([*texts, text])) > MAX_ITEM_CHARS * 4:
-            break
+    before: Entry | None = None
+    for sentence in sentences:
+        about, text = sentence.about, sentence.text
+        if about is not None and before is not None and about.id == before.id:
+            name = entries.name_pattern(about)
+            text = without_place(text, name) if name else text
         texts.append(text)
-        sources += [s for s in paragraph.sources if s not in sources]
-    return [
-        *letter[: MAX_PARAGRAPHS - 1],
-        ModelParagraph(text=" ".join(texts), sources=sources),
-    ]
+        sources += [s.id for s in sentence.linked if s.id not in sources]
+        before = about
+    return LetterParagraph(text=" ".join(texts), sources=sources)
 
 
 def _cited(
@@ -1203,12 +1511,36 @@ def _cited(
         if source is None or source in direct:
             continue
         direct.append(source)
-        related = [parents.get(source.id, "")]
-        related += [line for line, header in parents.items() if header == source.id]
+        related = _above(source.id, parents)
+        # A header of the file's lines brings none: `relink` finds the line a fact is on
+        if not source.id.startswith("L"):
+            related += [line for line in parents if source.id in _above(line, parents)]
         for one in [source, *(by_id.get(i.casefold()) for i in related if i)]:
             if one is not None and one not in found:
                 found.append(one)
     return direct, found
+
+
+def _above(source_id: str, parents: dict[str, str]) -> list[str]:
+    """What a line is under: its role, or its project and that project's section."""
+    found: list[str] = []
+    while (source_id := parents.get(source_id, "")) and source_id not in found:
+        found.append(source_id)
+    return found
+
+
+def _with_headers(
+    linked: Sequence[Source], by_id: dict[str, Source], parents: dict[str, str]
+) -> list[Source]:
+    """The sources with the role or project each line is under, also of a line the model didn't
+    cite: the verifier reads where its work was done, and whether that role is over (#318)."""
+    found = list(linked)
+    for source in linked:
+        for header in _above(source.id, parents)[:1]:
+            one = by_id.get(header.casefold())
+            if one is not None and one not in found:
+                found.append(one)
+    return found
 
 
 def _repeats_a_line(
@@ -1245,14 +1577,15 @@ def _letter_item(number: int, sentences: Sequence[_Sentence]) -> _Item:
     return _Item(f"C{number + 1}", sentence.text, sources, before.text)
 
 
-def _source_line(source: Source, sources: Sequence[Source], parents: dict[str, str]) -> str:
+def _source_line(source: Source, sources: Sequence[Source], view: ResumeView) -> str:
     """A source as the verifier reads it. A line under a role names that role ("b2 (under r1)")
     when the role is among the item's sources: with two roles there, the verifier can tell
-    where each line's work was done."""
-    parent = parents.get(source.id)
+    where each line's work was done. A role that is over says so."""
+    parent = view.parents.get(source.id)
+    mark = ENDED if source.id in view.ended else ""
     if parent and any(s.id == parent for s in sources):
-        return f"- {source.id} (under {parent}): {source.text}"
-    return f"- {source.id}: {source.text}"
+        return f"- {source.id} (under {parent}): {source.text}{mark}"
+    return f"- {source.id}: {source.text}{mark}"
 
 
 def _facts(problems: Sequence[Problem], text: str, other: str) -> str:
@@ -1285,59 +1618,15 @@ def _reason(problems: Sequence[Problem], text: str, sources: Sequence[Source]) -
     return f"Not in your resume or answers: {facts}."
 
 
-async def ask_json[T: BaseModel](
-    provider: ChatProvider,
-    messages: list[Message],
-    schema: JsonSchema,
-    model: type[T],
-    usage: Usage,
-    token_budget: int,
-    failure: str = "The model's answer could not be read. Try again in a moment.",
-    *,
-    error: type[Exception] = TailorError,
-    over_budget: str = "Tailoring needs more of the model budget than is left. Try again later.",
-) -> tuple[T, Usage]:
-    """One structured call, retried once on an answer that isn't valid when the budget allows
-    (`structured.second_try` says what the retry changes).
-    Raises `error` with `failure` or `over_budget`. Resume parsing (resume_parse.py) uses it too."""
-    if usage.total >= token_budget:
-        raise error(over_budget)
-    spent_before = usage.total
-    for attempt in range(2):
-        response = await provider.complete(messages, [], response_schema=schema)
-        usage = Usage(
-            usage.input_tokens + response.usage.input_tokens,
-            usage.output_tokens + response.usage.output_tokens,
-        )
-        try:
-            return read_answer(response, lambda text: _parse(model, text)), usage
-        except ValueError as exc:
-            this_call = usage.total - spent_before
-            if attempt == 1 or usage.total + this_call > token_budget:
-                raise error(failure) from exc
-            messages, schema = second_try(messages, schema, response, exc)
-    raise error(failure)  # pragma: no cover: the loop returns or raises
-
-
-def _parse[T: BaseModel](model: type[T], text: str) -> T:
-    start, end = text.find("{"), text.rfind("}")
-    if start == -1 or end < start:
-        raise ValueError("The answer holds no JSON object.")
-    try:
-        return model.model_validate_json(text[start : end + 1])
-    except ValidationError as exc:
-        raise ValueError(
-            "; ".join(
-                f"{'.'.join(str(p) for p in e['loc']) or 'answer'}: {e['msg']}"
-                for e in exc.errors()[:5]
-            )
-        ) from exc
-
-
 def _generate_request(
-    job: JobDetail, view: ResumeView, answers: Sequence[Source], background: Sequence[str]
+    job: JobDetail,
+    view: ResumeView,
+    answers: Sequence[Source],
+    background: Sequence[str],
+    today: date,
 ) -> str:
     parts = [
+        today_line(today),
         view.intro,
         RESUME_START,
         *view.listing,
@@ -1355,26 +1644,67 @@ def _generate_request(
             ", ".join(background),
             "",
         ]
+    parts += ["The posting:", format_job(job), ""]
+    closest = closest_entries(job, view)
+    if closest:
+        parts += [
+            "The candidate's work closest to this posting, by the words they share, closest first: "
+            + ", ".join(closest)
+            + ".",
+            "",
+        ]
     parts += [
-        "The posting:",
-        format_job(job),
-        "",
         "Answer with the JSON object only.",
     ]
     return "\n".join(parts)
 
 
-def _verify_request(
-    intro: Sequence[str], items: Sequence[_Item], parents: dict[str, str] | None = None
-) -> str:
-    parts = [*intro, *([""] if intro else []), "Check each item against its own sources."]
+def today_line(today: date) -> str:
+    return (
+        f"Today is {today.day} {today:%B %Y}. A role marked{ENDED} is over: the candidate no "
+        "longer has it."
+    )
+
+
+# Words every posting has
+_POSTING_WORDS = frozenset(
+    """
+    ability about and are build building built code company developer development engineer
+    engineering experience help including join knowledge like looking new our plus product products
+    role skills software strong systems team teams the tools using we well what who will with work
+    working years you your
+    """.split()  # noqa: SIM905
+)
+MAX_CLOSEST = 4
+
+
+def closest_entries(job: JobDetail, view: ResumeView) -> list[str]:
+    """The ids of the roles and projects that share the most with the posting: a technology it
+    lists counts for three words. Said to the model, which otherwise starts from the latest role
+    and may leave out the projects a new graduate's letter needs (#318)."""
+    wanted = content_words(f"{job.title} {job.description}") - _POSTING_WORDS
+    technologies = set(job.technologies)
+    scored: list[tuple[int, str]] = []
+    for entry in view.entries:
+        if entry.kind == "education" or not (entry.is_project or entry.kind == "role"):
+            continue
+        text = " ".join(s.text for s in view.sources if s.id in entry.ids)
+        score = 3 * len(technologies & set(named_skills(text))) + len(wanted & content_words(text))
+        if score >= 3:
+            scored.append((score, entry.id))
+    scored.sort(key=lambda pair: -pair[0])
+    return [source_id for _, source_id in scored[:MAX_CLOSEST]]
+
+
+def _verify_request(intro: Sequence[str], items: Sequence[_Item], view: ResumeView) -> str:
+    parts = [*intro, "", "Check each item against its own sources."]
     for item in items:
         parts += ["", f"Item {item.id}: {item.text}"]
         if item.before:
             parts.append(f"Sentence before it (context only, not a source): {item.before}")
         parts.append("Sources:")
         # A sentence that only names the role or thanks the reader cites nothing, and needs nothing
-        parts += [_source_line(s, item.sources, parents or {}) for s in item.sources] or [
+        parts += [_source_line(s, item.sources, view) for s in item.sources] or [
             "- none (fine for a sentence with no claim about the candidate)"
         ]
     parts += ["", "Answer with the JSON object only, one entry for each item."]

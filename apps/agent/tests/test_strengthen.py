@@ -2,6 +2,7 @@
 changes, with a scripted model."""
 
 import json
+from datetime import date
 from typing import Any
 
 import pytest
@@ -64,6 +65,7 @@ def job(number: int, technologies: list[str], **extra: Any) -> Job:
     )
 
 
+TODAY = date(2026, 12, 26)
 JOBS = [
     job(1, ["python", "aws", "kubernetes"]),
     job(2, ["python", "kubernetes", "terraform"]),
@@ -84,7 +86,7 @@ def verdicts(*items: tuple[str, bool, str]) -> str:
 def test_counts_what_the_target_jobs_ask_for_and_where_the_resume_names_it() -> None:
     facts = [ResumeFact(topic="kubernetes", question="Kubernetes?", answer="Yes, EKS at Initech")]
 
-    targets = target_roles(JOBS, structured_view(REVIEWED), facts)
+    targets = target_roles(JOBS, structured_view(REVIEWED, TODAY), facts)
 
     assert [(d.topic, d.jobs) for d in targets.demand] == [
         ("python", 3),
@@ -109,14 +111,14 @@ def test_counts_what_the_target_jobs_ask_for_and_where_the_resume_names_it() -> 
 
 
 def test_the_files_lines_are_named_by_number() -> None:
-    targets = target_roles(JOBS, line_view(RESUME), [])
+    targets = target_roles(JOBS, line_view(RESUME, TODAY), [])
 
     assert {d.topic: d.found_in for d in targets.demand}["aws"] == ["Line 5", "Line 6"]
 
 
 def test_asks_about_what_several_target_jobs_want_and_the_resume_doesnt_name() -> None:
     facts = [ResumeFact(topic="kubernetes", question="Kubernetes?", answer="Yes, EKS at Initech")]
-    targets = target_roles(JOBS, structured_view(REVIEWED), facts)
+    targets = target_roles(JOBS, structured_view(REVIEWED, TODAY), facts)
 
     questions = strengthen_questions(targets, facts)
 
@@ -126,7 +128,7 @@ def test_asks_about_what_several_target_jobs_want_and_the_resume_doesnt_name() -
 
 
 def test_with_one_target_job_every_missing_technology_is_asked_about() -> None:
-    targets = target_roles(JOBS[2:], structured_view(REVIEWED), [])
+    targets = target_roles(JOBS[2:], structured_view(REVIEWED, TODAY), [])
 
     questions = strengthen_questions(targets, [])
 
@@ -430,7 +432,7 @@ async def test_the_verifier_reads_resume_lines_with_no_job_named() -> None:
     assert result.suggestions == []
     assert result.removed[0].by == "verifier"
     request = provider.requests[1].messages[-1].content
-    assert request.startswith("Check each item against its own sources.")
+    assert "The candidate is applying" not in request
     assert "applying for" not in request
 
 

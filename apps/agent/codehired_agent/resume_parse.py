@@ -62,7 +62,7 @@ from codehired_agent.models import (
 )
 from codehired_agent.prompts import RESUME_PARSE_PROMPT_VERSION, resume_parse_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
-from codehired_agent.tailor import ask_json
+from codehired_agent.structured import ask_json
 from codehired_agent.tools.technologies import tag_technologies
 
 # More than tailoring reads (120): a parse should see the whole resume
@@ -167,7 +167,7 @@ _DANGLING = re.compile(
     r"that|which|its|their))$",
     re.IGNORECASE,
 )
-_SCHOOL = re.compile(
+SCHOOL = re.compile(
     r"\b(?:universit\w*|college|school|institut\w*|academy|polytechnic|bootcamp)\b", re.IGNORECASE
 )
 # A sentence's last words, and not an employer's name ("Software Developer at Initech Inc.")
@@ -184,7 +184,7 @@ _HONOURS = re.compile(
 )
 
 # A role with no employer line may be one with no employer at all: never given the group's (#305)
-_NO_EMPLOYER = re.compile(
+NO_EMPLOYER = re.compile(
     r"\b(?:freelanc\w*|self|independent|contract\w*|consult\w*|founder|co-?founder|owner|"
     r"volunteer\w*|sabbatical|break|leave|gap|travel\w*|student|parent\w*|caregiver)\b",
     re.IGNORECASE,
@@ -447,7 +447,15 @@ def _dangling(text: str) -> bool:
 
 
 def join_wrapped(lines: Sequence[Source]) -> list[Line]:
-    """The lines with a wrapped bullet or summary line made one again, and numbered anew (#304).
+    """The lines with a wrapped bullet or summary line made one again, and numbered anew (#304)."""
+    return [
+        Line(f"L{n}", "resume", " ".join(line.text for line in group), group[0].goes_on)
+        for n, group in enumerate(wrapped_groups(lines), 1)
+    ]
+
+
+def wrapped_groups(lines: Sequence[Source]) -> list[list[Line]]:
+    """The lines, with those of one wrapped bullet or summary line together.
 
     Only when it is clear: the line above is a bullet or is in the summary, is nearly as long as
     the longest line and ends no sentence, and this one goes on in lower case (or in a capital,
@@ -455,33 +463,29 @@ def join_wrapped(lines: Sequence[Source]) -> list[Line]:
     employer does), with no bullet, no year and no separator. Anything else stays as it is: a line
     left split costs little, two lines joined wrongly could hide a role in a bullet."""
     full = max((len(s.text) for s in lines), default=0) * _WRAPPED_SHARE
-    layout = with_layout(lines)
-    joined: list[str] = []
-    goes_on: list[bool] = []
-    # Whether the last joined line may go on, and its last line as the file has it
-    open_text, above = False, ""
-    for n, source in enumerate(lines):
-        text = source.text
+    groups: list[list[Line]] = []
+    # The last group's text, and whether it may go on
+    joined, open_text = "", False
+    for n, line in enumerate(with_layout(lines)):
+        text = line.text
+        above = groups[-1][-1].text if groups else ""
         after = lines[n + 1].text if n + 1 < len(lines) else ""
         if (
             open_text
             and len(above) >= max(full, _WRAPPED_MIN)
             and not above.endswith(_SENTENCE_END)
             and _goes_on(text, after, clear=_dangling(above) or bool(_FULL_SENTENCE.match(text)))
-            and len(joined[-1]) + 1 + len(text) <= MAX_LINE_CHARS
-            and not gives_instructions(joined[-1])
+            and len(joined) + 1 + len(text) <= MAX_LINE_CHARS
+            and not gives_instructions(joined)
         ):
-            joined[-1] += f" {text}"
+            groups[-1].append(line)
+            joined += f" {text}"
         else:
-            in_summary = bool(joined) and (normalize(joined[-1]).rstrip(" :") in _SUMMARY_HEADINGS)
+            in_summary = bool(groups) and normalize(joined).rstrip(" :") in _SUMMARY_HEADINGS
             open_text = has_bullet(text) or in_summary
-            joined.append(text)
-            goes_on.append(layout[n].goes_on)
-        above = text
-    return [
-        Line(f"L{n}", "resume", text, on)
-        for n, (text, on) in enumerate(zip(joined, goes_on, strict=True), 1)
-    ]
+            groups.append([line])
+            joined = text
+    return groups
 
 
 def _goes_on(text: str, after: str, *, clear: bool) -> bool:
@@ -586,7 +590,7 @@ def build(
     schools = [
         e.model_copy(
             update={
-                "school": _name_without_honours(e.school, _SCHOOL),
+                "school": _name_without_honours(e.school, SCHOOL),
                 "degree": _name_without_honours(e.degree),
             }
         )
@@ -825,7 +829,7 @@ def build(
         own = [*headers[id(role)], *near[id(role)]]
         if role.company.strip() or not entry.title or not (entry.start or entry.end) or not own:
             return None
-        if _NO_EMPLOYER.search(entry.title) or _TITLE_AND_MORE.search(entry.title):
+        if NO_EMPLOYER.search(entry.title) or _TITLE_AND_MORE.search(entry.title):
             return None
         mine = [normalize(v) for v in _role_fields(entry).values() if v]
         if any(has_bullet(by_id[i].text) or _left_over(text_of[i], mine) > 0 for i in own):

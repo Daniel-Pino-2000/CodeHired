@@ -492,7 +492,7 @@ def output_stem(out_dir: Path, model: str, today: str, structured: bool = False)
 
 def case_questions(case: StrengthenCase, reviewed: ReviewedResume | None) -> list[GapQuestion]:
     """The gap questions the questions step asks, from the resume the case runs with."""
-    view = resume_view(case.resume, reviewed)
+    view = resume_view(case.resume, reviewed, datetime.now(UTC).date())
     return strengthen_questions(target_roles(case.target_jobs(), view), [])
 
 
