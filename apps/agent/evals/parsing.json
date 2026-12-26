@@ -824,6 +824,151 @@
         "skills": ["Swift", "SwiftUI", "Objective-C", "Core Data", "XCTest", "Firebase"]
       },
       "unplacedOk": ["Portfolio: [link]"]
+    },
+    {
+      "key": "dense-projects-bracketed-skills",
+      "note": "A full page, as a PDF's text gives it (#316): long bullets wrapped over two lines, projects with their stack and links on the title line, grouped skills with notes in brackets, one of them wrapped. At the default reasoning effort such a page could use up the whole answer.",
+      "lines": [
+        "LENA MOREIRA",
+        "Software Engineer, AI · LLM Applications, Search & Android · Python, Kotlin, TypeScript",
+        "Tampa, FL | 555-555-0142 | lena.moreira@example.com | github.com/lena-example | linkedin.com/in/lena-example | Portfolio",
+        "SUMMARY",
+        "Software engineer who builds language model applications and Android apps; computer science graduate with a 3.7 GPA. Shipped a",
+        "transit assistant on Google Play and a photo search tool, each tested against a fixed set of questions before every release.",
+        "PROJECTS",
+        "StopFinder | Kotlin, Ktor, PostgreSQL, Jetpack Compose Google Play · GitHub",
+        "• Built a chat assistant that answers questions about local bus routes in 6 languages, streaming each answer with links to the",
+        "timetable it read, and refusing questions the timetables can't answer.",
+        "• Wrote a 64-question evaluation set and a held-out set of 18 questions with automated checks and a release gate, and used it to",
+        "compare 11 versions of the prompt before launch.",
+        "• Measured that sending whole timetables in the prompt made answers slower and no better, so shipped a search over 9,400 stops",
+        "first: right answers rose from 58% to 81% on the held-out set.",
+        "• Released the Android app on Google Play with offline timetables, its own Ktor and PostgreSQL backend, and 700 unit tests.",
+        "PantryPal | Python, FastAPI, MySQL, React, TypeScript Live Demo · GitHub",
+        "• Built a pantry tracker with a FastAPI and MySQL REST API (JWT login, admin roles, Alembic migrations, 41 pytest tests) and a",
+        "React and TypeScript frontend, deployed with Docker.",
+        "• Added barcode scanning in the browser and an import from grocery receipts that reads 14 store formats.",
+        "ShoeboxSearch | Kotlin, Apache Lucene, Compose Desktop GitHub · Download",
+        "• Engineered a desktop search tool for photo folders: multi-threaded Apache Lucene indexing, search as you type and crash-safe",
+        "rebuilds, about 3x faster than the first version on 25K files.",
+        "EXPERIENCE",
+        "Programming Tutor Jan 2024 – Sep 2026",
+        "Bayshore Community College | Tampa, FL",
+        "• Tutored 15 students a week in data structures, algorithms and debugging, and led four hands-on workshops on Git and testing.",
+        "• Wrote the practice exercises that three other tutors now use, with worked solutions and a short rubric for each.",
+        "AI Trainer (Contract) May 2023 – Dec 2023",
+        "Fernhill Data | Remote",
+        "• Reviewed and corrected AI-written code across 350 tasks in Python and Kotlin, explaining each fix for the training data.",
+        "• Ranked pairs of model answers and wrote prompts that expose reasoning mistakes, with feedback the project leads used to",
+        "tighten the review guidelines.",
+        "EDUCATION & CERTIFICATIONS",
+        "Bachelor of Science in Computer Science Aug 2026",
+        "Gulf Coast State University | Tampa, FL",
+        "• GPA 3.7, Dean's List for five terms",
+        "• Outstanding Senior Project Award, School of Computing (2026)",
+        "TECHNICAL SKILLS",
+        "AI & LLMs: LLM APIs (Groq, Ollama), tool calling, prompt engineering, LLM evals (held-out sets, blind grading, release",
+        "gates), RAG, embeddings, hybrid search (BM25 + vectors)",
+        "Languages: Python, Kotlin, TypeScript, Java, SQL",
+        "Backend & Data: FastAPI, Ktor, PostgreSQL, MySQL, SQLAlchemy, Apache Lucene, REST APIs",
+        "Mobile & Web: Jetpack Compose, Coroutines, Room, React, Tailwind CSS",
+        "DevOps & Testing: Git, GitHub Actions, Docker, pytest, JUnit, Gradle"
+      ],
+      "expect": {
+        "name": "LENA MOREIRA",
+        "headline": [
+          "Software Engineer, AI · LLM Applications, Search & Android · Python, Kotlin, TypeScript",
+          "Software Engineer, AI"
+        ],
+        "summary": [
+          "Software engineer who builds language model applications and Android apps; computer science graduate with a 3.7 GPA. Shipped a transit assistant on Google Play and a photo search tool, each tested against a fixed set of questions before every release."
+        ],
+        "experience": [
+          {
+            "title": "Programming Tutor",
+            "company": "Bayshore Community College",
+            "location": "Tampa, FL",
+            "start": "Jan 2024",
+            "end": "Sep 2026",
+            "bullets": [
+              "Tutored 15 students a week in data structures, algorithms and debugging, and led four hands-on workshops on Git and testing.",
+              "Wrote the practice exercises that three other tutors now use, with worked solutions and a short rubric for each."
+            ]
+          },
+          {
+            "title": ["AI Trainer (Contract)", "AI Trainer"],
+            "company": "Fernhill Data",
+            "location": "Remote",
+            "start": "May 2023",
+            "end": "Dec 2023",
+            "bullets": [
+              "Reviewed and corrected AI-written code across 350 tasks in Python and Kotlin, explaining each fix for the training data.",
+              "Ranked pairs of model answers and wrote prompts that expose reasoning mistakes, with feedback the project leads used to tighten the review guidelines."
+            ]
+          }
+        ],
+        "education": [
+          {
+            "school": "Gulf Coast State University",
+            "degree": "Bachelor of Science in Computer Science",
+            "end": "Aug 2026",
+            "details": [
+              "GPA 3.7, Dean's List for five terms",
+              "Outstanding Senior Project Award, School of Computing (2026)"
+            ]
+          }
+        ],
+        "skills": [
+          ["LLM APIs (Groq, Ollama)", "LLM APIs"],
+          "tool calling",
+          "prompt engineering",
+          ["LLM evals (held-out sets, blind grading, release gates)", "LLM evals"],
+          "RAG",
+          "embeddings",
+          ["hybrid search (BM25 + vectors)", "hybrid search"],
+          "Python",
+          "Kotlin",
+          "TypeScript",
+          "Java",
+          "SQL",
+          "FastAPI",
+          "Ktor",
+          "PostgreSQL",
+          "MySQL",
+          "SQLAlchemy",
+          "Apache Lucene",
+          "REST APIs",
+          "Jetpack Compose",
+          "Coroutines",
+          "Room",
+          "React",
+          "Tailwind CSS",
+          "Git",
+          "GitHub Actions",
+          "Docker",
+          "pytest",
+          "JUnit",
+          "Gradle"
+        ],
+        "sections": [
+          {
+            "heading": "PROJECTS",
+            "items": [
+              "StopFinder | Kotlin, Ktor, PostgreSQL, Jetpack Compose Google Play · GitHub",
+              "Built a chat assistant that answers questions about local bus routes in 6 languages, streaming each answer with links to the timetable it read, and refusing questions the timetables can't answer.",
+              "Wrote a 64-question evaluation set and a held-out set of 18 questions with automated checks and a release gate, and used it to compare 11 versions of the prompt before launch.",
+              "Measured that sending whole timetables in the prompt made answers slower and no better, so shipped a search over 9,400 stops first: right answers rose from 58% to 81% on the held-out set.",
+              "Released the Android app on Google Play with offline timetables, its own Ktor and PostgreSQL backend, and 700 unit tests.",
+              "PantryPal | Python, FastAPI, MySQL, React, TypeScript Live Demo · GitHub",
+              "Built a pantry tracker with a FastAPI and MySQL REST API (JWT login, admin roles, Alembic migrations, 41 pytest tests) and a React and TypeScript frontend, deployed with Docker.",
+              "Added barcode scanning in the browser and an import from grocery receipts that reads 14 store formats.",
+              "ShoeboxSearch | Kotlin, Apache Lucene, Compose Desktop GitHub · Download",
+              "Engineered a desktop search tool for photo folders: multi-threaded Apache Lucene indexing, search as you type and crash-safe rebuilds, about 3x faster than the first version on 25K files."
+            ]
+          }
+        ]
+      },
+      "unplacedOk": ["Tampa, FL | [phone] | [email] | [link] | [link] | Portfolio"]
     }
   ]
 }

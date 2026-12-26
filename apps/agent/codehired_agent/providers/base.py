@@ -6,7 +6,7 @@ same types without any network.
 """
 
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol
 
 
@@ -19,12 +19,29 @@ class ToolSpec:
     parameters: dict[str, Any]
 
 
+# How long a structured answer may be, its reasoning included (#316). Groq's own default was 3,072
+# when measured, which a dense resume's reasoning used up alone. Groq counts the tokens written,
+# not this limit, against the free plan's 8,000 a minute (measured 2026-12-26), so room costs
+# nothing until it is used; the limit only stops a model that never ends.
+MAX_ANSWER_TOKENS = 6_000
+
+
 @dataclass(frozen=True)
 class JsonSchema:
-    """The shape a structured answer must have: a name and a JSON schema."""
+    """The shape a structured answer must have (a name and a JSON schema), and what the model may
+    spend on it. The provider sends the last two only where they are known to work
+    (openai_compat.py)."""
 
     name: str
     schema: dict[str, Any]
+    # Tokens the answer and the reasoning before it may take together
+    max_tokens: int = MAX_ANSWER_TOKENS
+    # None: the model's default
+    reasoning_effort: Literal["low", "medium", "high"] | None = None
+
+    def with_more_room(self) -> "JsonSchema":
+        """For asking again after an answer was cut off: less reasoning, twice the room."""
+        return replace(self, max_tokens=self.max_tokens * 2, reasoning_effort="low")
 
 
 @dataclass(frozen=True)
@@ -55,6 +72,10 @@ class ChatResponse:
     text: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
     usage: Usage = Usage()
+    # The server refused the structured answer (#279): `text` is what it refused, or empty
+    refused: bool = False
+    # The answer ended at the completion limit, not where the model meant to end it (#316)
+    cut_off: bool = False
 
 
 @dataclass(frozen=True)

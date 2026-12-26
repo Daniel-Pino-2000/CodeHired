@@ -281,7 +281,10 @@ class MonitoredProvider:
             raise
         finally:
             retry_waits.reset(token)
-        await record(OK, response)
+        # A structured answer the server refused, or cut off at the completion limit, is a failure
+        # even though the caller may read it or ask again (#316)
+        failed = response_schema is not None and (response.refused or response.cut_off)
+        await record(ERROR if failed else OK, response)
         return response
 
     async def stream(

@@ -4,6 +4,7 @@ that a rate limit stops and `--resume` finishes."""
 import argparse
 import itertools
 import json
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -128,9 +129,11 @@ def test_every_expectation_is_the_resumes_own_text(parse_case: ParseCase) -> Non
     fields += [getattr(r, f) for r in want.experience for f in ("start", "end")]
     fields += [getattr(e, f) for e in want.education for f in ("school", "degree", "start", "end")]
     fields += [s.heading for s in want.sections]
+    # A long skill may be wrapped over two lines
+    pairs = [f"{a} {b}" for a, b in pairwise(folded)]
     for value in fields:
         for reading in [value] if isinstance(value, str) else value:
-            assert any(normalize(reading) in line for line in folded), reading
+            assert any(normalize(reading) in line for line in [*folded, *pairs]), reading
     items = [b for r in want.experience for b in r.bullets]
     items += [d for e in want.education for d in e.details]
     items += [i for s in want.sections for i in s.items]

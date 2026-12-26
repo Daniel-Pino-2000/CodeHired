@@ -12,18 +12,23 @@ of the hosted function shares it:
   few thousand tokens past the budget. The hosted 160,000 is about 30 to 60 model calls, which
   leaves room under the provider's 100 requests for that and for the evaluations
   (docs/deploy.md).
-- `AGENT_CHATS_PER_USER_PER_DAY`: chat messages one account may send a day.
+- `AGENT_CHATS_PER_USER_PER_DAY`: chat messages one account may send a day. Reading a resume,
+  tailoring and strengthening count as some of them, given back when the request fails (#316).
 
 Zero turns a limit off, the default outside the hosted demo.
 """
 
+import logging
 import math
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from codehired_agent.db import Database
+from codehired_agent.db import Database, DatabaseError
+
+logger = logging.getLogger(__name__)
 
 # Days of counts to keep, for a look back at the demo's use
 KEEP_DAYS = 30
@@ -110,6 +115,32 @@ class DailyUsage:
         if not found.rows:
             raise ChatsUsedUp(self.chats_per_user)
         return max(self.chats_per_user - int(found.rows[0][0] or 0), 0)
+
+    @asynccontextmanager
+    async def chats_for(self, user_id: int, units: int = 1) -> AsyncGenerator[None]:
+        """Counts `units` messages (`take_chat`) for the work done inside, and gives them back when
+        it fails: a reading or a tailoring the user never got costs them nothing (#316). Stopping
+        the request (a cancelled task) is not a failure."""
+        day = self.today()
+        await self.take_chat(user_id, units)
+        try:
+            yield
+        except Exception:
+            await self._give_back(day, user_id, units)
+            raise
+
+    async def _give_back(self, day: str, user_id: int, units: int) -> None:
+        if self.chats_per_user <= 0:
+            return
+        try:
+            await self._db.execute(
+                "UPDATE agent_user_chats SET chats = MAX(chats - ?, 0)"
+                " WHERE day = ? AND user_id = ?",
+                (units, day, user_id),
+            )
+        except DatabaseError as exc:
+            # The failure that brought us here is the one to report
+            logger.warning("Couldn't give back a failed request's messages: %s", exc)
 
     async def _forget_old(self, day: str) -> None:
         oldest = (datetime.fromisoformat(day) - timedelta(days=KEEP_DAYS)).date().isoformat()

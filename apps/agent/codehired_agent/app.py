@@ -25,6 +25,8 @@ lives in the agent's database (db.py), so the hosted demo can run as a serverles
 
 import logging
 import math
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
@@ -683,17 +685,17 @@ def create_app(
             raise HTTPException(422, NO_RESUME_MESSAGE)
         return resume_text
 
-    async def take_tailor_units(user_id: int, message: str) -> None:
-        """Tailoring and strengthening each count as several of the day's agent messages."""
-        if usage.chats_per_user <= 0:
-            return
-        units = settings.agent_tailor_chat_units
+    @asynccontextmanager
+    async def agent_messages(user_id: int, units: int, used_up: str) -> AsyncGenerator[None]:
+        """Tailoring, strengthening and reading a resume each count as some of the day's agent
+        messages, unless they fail (#316). A 429 with `used_up` when too few are left."""
         try:
-            await usage.take_chat(user_id, units)
+            async with usage.chats_for(user_id, units):
+                yield
         except ChatsUsedUp as exc:
             raise HTTPException(
                 429,
-                message.format(units=units, limit=exc.limit),
+                used_up.format(units=units, limit=exc.limit),
                 headers={"Retry-After": str(usage.seconds_until_reset())},
             ) from exc
 
@@ -745,25 +747,25 @@ def create_app(
         skills = [technology_label(slug) or slug for slug in profile.skills]
         rate_limit(request)
         tokens_left = await tokens_left_or_stop()
-        await take_tailor_units(user_id, TAILORS_USED_MESSAGE)
         budget = settings.agent_tailor_token_budget
         if tokens_left is not None:
             budget = min(budget, tokens_left)
         assert model is not None
-        try:
-            result = await tailor(
-                model,
-                job,
-                resume_text,
-                facts,
-                reviewed=reviewed,
-                profile_skills=[*skills, *profile.other_skills],
-                token_budget=budget,
-            )
-        except ProviderRateLimited as exc:
-            raise model_busy(exc) from exc
-        except (ProviderError, TailorError) as exc:
-            raise HTTPException(502, str(exc)) from exc
+        async with agent_messages(user_id, settings.agent_tailor_chat_units, TAILORS_USED_MESSAGE):
+            try:
+                result = await tailor(
+                    model,
+                    job,
+                    resume_text,
+                    facts,
+                    reviewed=reviewed,
+                    profile_skills=[*skills, *profile.other_skills],
+                    token_budget=budget,
+                )
+            except ProviderRateLimited as exc:
+                raise model_busy(exc) from exc
+            except (ProviderError, TailorError) as exc:
+                raise HTTPException(502, str(exc)) from exc
         await count_tokens("tailoring", result.input_tokens + result.output_tokens)
         await recorder.note_removals(result.removed)
         return result
@@ -829,27 +831,29 @@ def create_app(
         skills = [technology_label(slug) or slug for slug in profile.skills]
         rate_limit(request)
         tokens_left = await tokens_left_or_stop()
-        await take_tailor_units(user_id, STRENGTHENS_USED_MESSAGE)
         budget = settings.agent_tailor_token_budget
         if tokens_left is not None:
             budget = min(budget, tokens_left)
         assert model is not None
-        try:
-            result = await strengthen(
-                model,
-                jobs,
-                resume_text,
-                facts,
-                reviewed=reviewed,
-                profile_skills=[*skills, *profile.other_skills],
-                token_budget=budget,
-            )
-        except ProviderRateLimited as exc:
-            raise model_busy(exc) from exc
-        except StrengthenError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        except (ProviderError, TailorError) as exc:
-            raise HTTPException(502, str(exc)) from exc
+        async with agent_messages(
+            user_id, settings.agent_tailor_chat_units, STRENGTHENS_USED_MESSAGE
+        ):
+            try:
+                result = await strengthen(
+                    model,
+                    jobs,
+                    resume_text,
+                    facts,
+                    reviewed=reviewed,
+                    profile_skills=[*skills, *profile.other_skills],
+                    token_budget=budget,
+                )
+            except ProviderRateLimited as exc:
+                raise model_busy(exc) from exc
+            except StrengthenError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            except (ProviderError, TailorError) as exc:
+                raise HTTPException(502, str(exc)) from exc
         await count_tokens("strengthening", result.input_tokens + result.output_tokens)
         await recorder.note_removals(result.removed)
         return result
@@ -879,32 +883,25 @@ def create_app(
         user_id = await verified_user_id(client, SIGN_IN_TO_READ_RESUME_MESSAGE)
         rate_limit(request)
         tokens_left = await tokens_left_or_stop()
-        if usage.chats_per_user > 0:
-            units = settings.agent_resume_parse_chat_units
-            try:
-                await usage.take_chat(user_id, units)
-            except ChatsUsedUp as exc:
-                raise HTTPException(
-                    429,
-                    RESUME_PARSES_USED_MESSAGE.format(units=units, limit=exc.limit),
-                    headers={"Retry-After": str(usage.seconds_until_reset())},
-                ) from exc
         budget = settings.agent_resume_parse_token_budget
         if tokens_left is not None:
             budget = min(budget, tokens_left)
         assert model is not None
-        try:
-            result = await parse_resume(
-                model,
-                resume.text,
-                uploaded_at=resume.uploaded_at,
-                text_truncated=resume.truncated,
-                token_budget=budget,
-            )
-        except ProviderRateLimited as exc:
-            raise model_busy(exc) from exc
-        except (ProviderError, ResumeParseError) as exc:
-            raise HTTPException(502, str(exc)) from exc
+        async with agent_messages(
+            user_id, settings.agent_resume_parse_chat_units, RESUME_PARSES_USED_MESSAGE
+        ):
+            try:
+                result = await parse_resume(
+                    model,
+                    resume.text,
+                    uploaded_at=resume.uploaded_at,
+                    text_truncated=resume.truncated,
+                    token_budget=budget,
+                )
+            except ProviderRateLimited as exc:
+                raise model_busy(exc) from exc
+            except (ProviderError, ResumeParseError) as exc:
+                raise HTTPException(502, str(exc)) from exc
         await count_tokens("resume parse", result.input_tokens + result.output_tokens)
         return result
 

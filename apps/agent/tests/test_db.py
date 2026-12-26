@@ -1,5 +1,6 @@
 """The agent's database (db.py) and the hosted demo's daily limits (usage.py)."""
 
+import asyncio
 import json
 import sqlite3
 from datetime import UTC, datetime
@@ -154,6 +155,45 @@ async def test_each_user_gets_their_own_chats_a_day() -> None:
 
     clock.now += 24 * 3600
     assert await usage.take_chat(1) == 1
+
+
+async def test_a_request_that_fails_gives_its_messages_back() -> None:
+    clock = Clock("2026-12-09T23:59:00+00:00")
+    usage = DailyUsage(SqliteDatabase(), chats_per_user=3, clock=clock)
+    await usage.take_chat(1)
+
+    with pytest.raises(RuntimeError):
+        async with usage.chats_for(1, 2):
+            with pytest.raises(ChatsUsedUp):
+                await usage.take_chat(1)  # counted while it runs
+            raise RuntimeError
+    async with usage.chats_for(1, 2):
+        pass
+    with pytest.raises(ChatsUsedUp):
+        await usage.take_chat(1)  # one that worked stays counted
+
+    # A user who stops the request still used it
+    with pytest.raises(asyncio.CancelledError):
+        async with usage.chats_for(2, 2):
+            raise asyncio.CancelledError
+    assert await usage.take_chat(2) == 0
+
+    # Given back to the day it was taken from, not the one it failed on
+    with pytest.raises(RuntimeError):
+        async with usage.chats_for(3):
+            clock.now += 120
+            await usage.take_chat(3)
+            raise RuntimeError
+    assert await usage.take_chat(3) == 1
+
+
+async def test_messages_that_cannot_be_given_back_leave_the_first_error() -> None:
+    db = SqliteDatabase()
+    usage = DailyUsage(db, chats_per_user=3)
+    with pytest.raises(RuntimeError, match="the model"):
+        async with usage.chats_for(1):
+            await db.execute("DROP TABLE agent_user_chats")
+            raise RuntimeError("the model")
 
 
 async def test_old_days_are_dropped() -> None:

@@ -7,6 +7,7 @@ import contextlib
 import json
 import sqlite3
 from collections.abc import AsyncIterator, Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -44,6 +45,7 @@ from codehired_agent.providers.base import (
 )
 from codehired_agent.providers.retry import RetryOnRateLimit
 from codehired_agent.providers.scripted import ScriptedProvider, answer, call, tools
+from codehired_agent.resume_parse import PARSE_SCHEMA
 from codehired_agent.trajectory import TrajectoryLog
 from codehired_agent.usage import DailyUsage
 from tests.conftest import API_URL, job_json, me_json, page_json
@@ -373,6 +375,38 @@ async def test_each_failure_has_its_outcome() -> None:
         ("daily-limit", 0, 0)
     ]
     assert await outcomes(ProviderError("down")) == [("error", 0, 0)]
+
+
+@pytest.mark.parametrize(
+    ("response", "outcome"),
+    [
+        # Groq's 400 `json_validate_failed`, which reports no tokens, and its 200 that stops early
+        (ChatResponse(refused=True, cut_off=True), "error"),
+        (ChatResponse(text='{"a": "b"}', refused=True), "error"),
+        (answer('{"a": 1}'), "ok"),
+        (replace(answer('{"a": 1}'), cut_off=True), "error"),
+    ],
+)
+async def test_a_refused_or_cut_off_structured_answer_is_an_error(
+    response: ChatResponse, outcome: str
+) -> None:
+    """#316: /admin/ai showed no errors while every reading of a resume failed. The caller still
+    gets the answer, and the row still counts its tokens."""
+    db = SqliteDatabase()
+    provider = MonitoredProvider(RetryOnRateLimit(ScriptedProvider([response])), CallRecorder(db))
+    with monitored("resume-parse", "1"):
+        assert await provider.complete([], [], response_schema=PARSE_SCHEMA) == response
+    found = await db.execute("SELECT step, outcome, input_tokens FROM agent_model_calls")
+    assert found.rows == [("resume", outcome, response.usage.input_tokens)]
+
+
+async def test_a_chat_step_that_reaches_its_limit_is_not_an_error() -> None:
+    db = SqliteDatabase()
+    step = replace(answer("One remote job fits"), cut_off=True)
+    provider = MonitoredProvider(RetryOnRateLimit(ScriptedProvider([step])), CallRecorder(db))
+    with monitored("chat", "3"):
+        await provider.complete([], [])
+    assert (await db.execute("SELECT outcome FROM agent_model_calls")).rows == [("ok",)]
 
 
 # The privacy line: no text, no resume, no user id

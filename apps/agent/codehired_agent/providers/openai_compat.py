@@ -11,6 +11,7 @@ import re
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -34,6 +35,11 @@ DEFAULT_TIMEOUT = httpx.Timeout(90.0, connect=10.0)
 # Server-side failures that a later attempt can get past
 _TRANSIENT_STATUSES = frozenset({500, 502, 503, 504})
 
+# The server whose completion limit and reasoning effort are set for structured answers (#316).
+# Others get neither: Ollama has no low default to get past, and refuses `reasoning_effort` on
+# models without effort levels.
+_GROQ_HOST = "api.groq.com"
+
 # A tool call's standard fields; anything else is provider data to send back as it came
 _CALL_FIELDS = ("id", "type", "function", "index")
 
@@ -49,6 +55,7 @@ class OpenAICompatProvider:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._url = base_url.rstrip("/") + "/chat/completions"
+        self._is_groq = urlsplit(base_url).hostname == _GROQ_HOST
         self._model = model
         self._api_key = api_key
         self._timeout = timeout
@@ -149,6 +156,10 @@ class OpenAICompatProvider:
                     "strict": False,
                 },
             }
+            if self._is_groq:
+                body["max_completion_tokens"] = response_schema.max_tokens
+                if response_schema.reasoning_effort:
+                    body["reasoning_effort"] = response_schema.reasoning_effort
         return body
 
 
@@ -213,11 +224,39 @@ def _rejected_answer(error: dict[str, Any] | None) -> ChatResponse | None:
     answer in `failed_generation`; other servers pass such an answer through. Handing it back as
     the answer keeps every server the same: the caller validates it as it validates any answer and,
     when it isn't valid, asks once more (`tailor.ask_json`, `fitcheck.extract_requirements`). The
-    answer carries no usage, so the tokens of these calls are not counted."""
+    answer carries no usage, so the tokens of these calls are not counted.
+
+    An answer that reached the completion limit is refused with the same code and nothing that says
+    so (#316): `failed_generation` is empty when the reasoning took it all, or stops midway."""
     if error is None or error.get("code") != "json_validate_failed":
         return None
     generated = error.get("failed_generation")
-    return ChatResponse(text=generated if isinstance(generated, str) else "")
+    text = generated if isinstance(generated, str) else ""
+    return ChatResponse(text=text, refused=True, cut_off=_stops_midway(text))
+
+
+def _stops_midway(text: str) -> bool:
+    """Whether a JSON object never ends: no object at all, or one with a string or a bracket left
+    open."""
+    start = text.find("{")
+    if start == -1:
+        return not text.strip()
+    depth, in_string, escaped = 0, False, False
+    for char in text[start:]:
+        if escaped:
+            escaped = False
+        elif in_string:
+            escaped = char == "\\"
+            in_string = char != '"'
+        elif char == '"':
+            in_string = True
+        elif char in "{[":
+            depth += 1
+        elif char in "}]":
+            depth -= 1
+            if depth == 0:
+                return False
+    return True
 
 
 def _chunk_json(data: str) -> dict[str, Any]:
@@ -349,7 +388,8 @@ def _message_json(message: Message) -> dict[str, Any]:
 
 def _parse_response(data: Any) -> ChatResponse:
     body = cast(dict[str, Any], data)
-    message = cast(dict[str, Any], body["choices"][0]["message"])
+    choice = cast(dict[str, Any], body["choices"][0])
+    message = cast(dict[str, Any], choice["message"])
     calls: list[ToolCall] = []
     for index, raw in enumerate(cast(list[dict[str, Any]], message.get("tool_calls") or [])):
         function = cast(dict[str, Any], raw["function"])
@@ -377,6 +417,7 @@ def _parse_response(data: Any) -> ChatResponse:
             input_tokens=int(usage.get("prompt_tokens") or 0),
             output_tokens=int(usage.get("completion_tokens") or 0),
         ),
+        cut_off=choice.get("finish_reason") == "length",
     )
 
 

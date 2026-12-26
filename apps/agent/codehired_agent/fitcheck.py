@@ -50,11 +50,11 @@ from codehired_agent.models import JobDetail, Level, Workplace
 from codehired_agent.prompts import FIT_CHECK_PROMPT_VERSION, fit_check_prompt
 from codehired_agent.providers.base import (
     ChatProvider,
-    ChatResponse,
     JsonSchema,
     Message,
     Usage,
 )
+from codehired_agent.structured import read_answer, second_try
 from codehired_agent.tools.fit import Candidate, Match, either, score
 from codehired_agent.tools.job import MAX_DESCRIPTION_CHARS, format_job, untrusted_text
 from codehired_agent.tools.search import US_STATES
@@ -350,16 +350,17 @@ async def extract_requirements(
         Message(role="system", content=fit_check_prompt()),
         Message(role="user", content=_request_text(job)),
     ]
+    schema = REPORT_SCHEMA
     usage = Usage()
     report: ModelReport | None = None
     for attempt in range(2):
-        response = await provider.complete(messages, [], response_schema=REPORT_SCHEMA)
+        response = await provider.complete(messages, [], response_schema=schema)
         usage = Usage(
             usage.input_tokens + response.usage.input_tokens,
             usage.output_tokens + response.usage.output_tokens,
         )
         try:
-            report = parse_report(response.text)
+            report = read_answer(response, parse_report)
             break
         except ValueError as exc:
             # The retry sends the whole conversation again: about the first call's cost
@@ -367,7 +368,7 @@ async def extract_requirements(
                 raise FitCheckError(
                     "The model's answer could not be read. Try again in a moment."
                 ) from exc
-            messages += _correction(response, exc)
+            messages, schema = second_try(messages, schema, response, exc)
     assert report is not None
     return build_requirements(job, report, provider.model, usage, now())
 
@@ -388,18 +389,6 @@ def _short_errors(exc: ValidationError) -> str:
         f"{'.'.join(str(p) for p in error['loc']) or 'answer'}: {error['msg']}"
         for error in exc.errors()[:5]
     )
-
-
-def _correction(response: ChatResponse, error: ValueError) -> list[Message]:
-    return [
-        # No empty assistant turn: a refused answer (#279) can come back with no text
-        *([Message(role="assistant", content=response.text[:4000])] if response.text else []),
-        Message(
-            role="user",
-            content=f"That answer is not valid ({error}). Answer again with the JSON object only, "
-            "in the shape the instructions give.",
-        ),
-    ]
 
 
 def build_requirements(

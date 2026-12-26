@@ -38,16 +38,17 @@ class Settings(BaseSettings):
     # posting with the model (#151)
     agent_rate_limit_per_minute: int = 10
     # Tokens one fit check may use (fitcheck.py): one model call is about 4,000 to 6,000, and the
-    # retry after an invalid answer is skipped when it would go past this
-    agent_fit_check_token_budget: int = 16_000
+    # retry after an invalid answer is skipped when it would go past this. Room for one answer cut
+    # off at its limit (providers/base.py, #316) and the retry
+    agent_fit_check_token_budget: int = 24_000
     # Tokens one tailoring may use (tailor.py, #135): the generation call is about 5,000 to 8,000
     # and the verifier about 3,000 to 5,000; a retry is skipped when it would go past this
     agent_tailor_token_budget: int = 24_000
     # A tailoring counts as this many chat messages against AGENT_CHATS_PER_USER_PER_DAY
     agent_tailor_chat_units: int = 2
     # Tokens one resume parse may use (resume_parse.py, #135): a two-page resume is about 2,000
-    # to 4,000 tokens in and 1,000 to 2,000 out, and a retry is skipped when it would go past this
-    agent_resume_parse_token_budget: int = 16_000
+    # to 5,000 tokens in and 1,000 to 4,000 out, and a retry is skipped when it would go past this
+    agent_resume_parse_token_budget: int = 24_000
     # A resume parse counts as this many chat messages against AGENT_CHATS_PER_USER_PER_DAY
     agent_resume_parse_chat_units: int = 1
     # Where pending writes, stored job requirements and the daily counts live (db.py):

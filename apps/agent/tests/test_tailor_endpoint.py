@@ -195,6 +195,17 @@ async def test_tailoring_takes_two_of_the_users_daily_messages(
     assert "2 of your 3 daily agent messages" in used_up.json()["detail"]
 
 
+async def test_tailoring_that_fails_takes_no_messages(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    mock_api(api)
+    script = [answer("?"), answer("?"), answer(LETTER), answer(CHECKED)]
+    agent = make_agent(ScriptedProvider(script), agent_chats_per_user_per_day=2)
+
+    assert (await post(agent, "/agent/tailor")).status_code == 502
+    assert (await post(agent, "/agent/tailor")).status_code == 200
+
+
 async def test_a_verifier_that_cannot_answer_returns_nothing(
     make_agent: AgentFactory, api: respx.MockRouter
 ) -> None:
