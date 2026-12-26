@@ -7,6 +7,7 @@ request and response shapes are the part worth seeing.
 
 import json
 import logging
+import math
 import re
 import uuid
 from collections.abc import AsyncGenerator
@@ -39,6 +40,15 @@ _TRANSIENT_STATUSES = frozenset({500, 502, 503, 504})
 # Others get neither: Ollama has no low default to get past, and refuses `reasoning_effort` on
 # models without effort levels.
 _GROQ_HOST = "api.groq.com"
+# Before a call, Groq sets aside its prompt plus as many tokens as some recent answer took, up to
+# the call's limit (measured 2026-12-26). More than the free plan's tokens a minute is a 413,
+# however long one waits, so prompt and limit together stay under it. The limit is never less than
+# Groq's own default, which is what a call with none gets.
+_GROQ_TOKENS_PER_MINUTE = 8_000
+_GROQ_DEFAULT_LIMIT = 3_072
+# Measured with their schema: 3.7 to 3.9 on 15 resumes to read, 3.2 to 3.9 on one tailoring sent
+# three times (Groq doesn't always count a prompt the same)
+_BYTES_PER_TOKEN = 3.4
 
 # A tool call's standard fields; anything else is provider data to send back as it came
 _CALL_FIELDS = ("id", "type", "function", "index")
@@ -157,10 +167,20 @@ class OpenAICompatProvider:
                 },
             }
             if self._is_groq:
-                body["max_completion_tokens"] = response_schema.max_tokens
+                body["max_completion_tokens"] = _groq_limit(messages, response_schema)
                 if response_schema.reasoning_effort:
                     body["reasoning_effort"] = response_schema.reasoning_effort
         return body
+
+
+def _groq_limit(messages: list[Message], schema: JsonSchema) -> int:
+    """The completion limit of a structured call: the schema's, or what the prompt leaves of the
+    minute's tokens."""
+    if not schema.fit_the_minute:
+        return schema.max_tokens
+    texts = [*(m.content for m in messages), json.dumps(schema.schema)]
+    prompt = math.ceil(sum(len(t.encode()) for t in texts) / _BYTES_PER_TOKEN)
+    return min(schema.max_tokens, max(_GROQ_TOKENS_PER_MINUTE - prompt, _GROQ_DEFAULT_LIMIT))
 
 
 def _refused(response: httpx.Response) -> ChatResponse | None:

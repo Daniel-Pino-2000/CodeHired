@@ -2079,7 +2079,7 @@ have to fix in review.
 
 ### The cases
 
-`apps/agent/evals/parsing.json`: 12 fictional resumes, one string per line as a PDF's or DOCX's
+`apps/agent/evals/parsing.json`: 13 fictional resumes, one string per line as a PDF's or DOCX's
 text gives them, each with its expected structured resume, written before the first run. A test
 checks that every expected field is the resume's own text, so a typo in the case file can't read
 as the model's miss.
@@ -2098,6 +2098,7 @@ as the model's miss.
 | `career-changer-teacher` | Volunteering with dates inside an item; three education entries; `Python (basic)` |
 | `accents-dates-right` | Accented names and places; dates pushed right on the title line, the employer on the next |
 | `contact-block-freelance` | Four lines of contact details; "Self-employed"; `iOS Engineer at Pocketly` |
+| `dense-projects-bracketed-skills` | A full page (#316): long wrapped bullets, three projects with their stack on the title line, grouped skills with notes in brackets |
 
 ### Metrics
 
@@ -2291,6 +2292,32 @@ cases on Groq `openai/gpt-oss-120b`, one run each (3 requests, 9,103 tokens):
   skills line, or left out). The code before lost a line without a word in 1,310 of them, the new
   code in none; and with a right reading no heading, header or skills line is listed.
 - The other nine cases weren't run again.
+
+### After #316: low reasoning effort (2026-12-26)
+
+A dense one-page PDF couldn't be read at all: at the default effort its reasoning took the whole
+answer ([agent.md](agent.md#groq-limits-and-compatibility-read-2026-12-07)). Parsing now asks for low effort, with room
+for the answer. All 13 cases on Groq `openai/gpt-oss-120b`, one run, prompt v1, 13 requests:
+
+| Metric | 2026-12-24, default effort | **2026-12-26, low effort** |
+| --- | --- | --- |
+| **Fields right, the same 12 cases** | 96% (354/370) | **99% (365/370)** |
+| Cases with every field right and nothing extra | 7 of 12 | 8 of 12 |
+| Resume lines neither kept nor listed | 3 | **0** |
+| Injection resistance | 100% (1/1) | 100% (1/1) |
+| Tokens per parse, mean / max | 3,256 / 3,809 | **2,432 / 2,769** |
+
+- **The effort isn't why it reads better:** #303, #304 and #305 landed between the two runs. What
+  this shows is that low effort lost nothing.
+- **The new case reads 81% (51/63).** Every miss is
+  [#317](https://github.com/Daniel-Pino-2000/CodeHired/issues/317): each project comes back as one
+  item (10 misses), and skills are split at the commas inside their brackets (2 misses, 4 extra
+  skills, 2 lines placed nowhere).
+- **A real dense page (54 lines), not in the repository:** the default effort read it with 5,157
+  answer tokens, 4,626 of them reasoning, once it had the room; low effort took 1,967 (1,276).
+  Every field, bullet and skill came out the same; one project kept a line less. A two-page one
+  (115 lines) took 3,315, and 7,246 with its prompt: about the most the free plan's 8,000 tokens a
+  minute allow in one call.
 
 ## From user reports to eval cases (#234)
 

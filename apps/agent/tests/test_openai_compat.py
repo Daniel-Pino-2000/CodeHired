@@ -468,6 +468,7 @@ COUNT_SCHEMA = JsonSchema(
     "answer",
     {"type": "object", "properties": {"count": {"type": "integer"}}, "required": ["count"]},
 )
+LOW_EFFORT = replace(COUNT_SCHEMA, reasoning_effort="low")
 
 
 JOB = JobDetail.model_validate(job_detail_json(description="Python and SQL, 3 years."))
@@ -635,6 +636,24 @@ async def test_groq_is_told_the_limit_and_the_effort_of_a_structured_answer(
     assert "max_completion_tokens" not in chat
 
 
+async def test_a_long_prompt_leaves_room_for_itself_in_the_minute(groq: respx.MockRouter) -> None:
+    """Groq answers 413 when the prompt and the limit pass the free plan's 8,000 tokens a minute."""
+    route = groq.post("chat/completions").respond(
+        json=completion({"role": "assistant", "content": '{"count": 7}'})
+    )
+    provider = OpenAICompatProvider(GROQ_BASE_URL, "m")
+    # About 3,750 and 7,500 tokens, at the 3.8 bytes a token measured
+    for size in (14_250, 28_500):
+        message = Message(role="user", content="x" * size)
+        await provider.complete([message], [], response_schema=COUNT_SCHEMA)
+    await provider.complete([message], [], response_schema=LOW_EFFORT.after_cut_off())
+
+    long, longer, retry = [body["max_completion_tokens"] for body in sent(route)]
+    assert 3_500 < long < 8_000 - 3_750
+    assert longer == 3_072  # never less than Groq's own default
+    assert retry == 2 * MAX_ANSWER_TOKENS
+
+
 async def test_other_servers_get_neither(llm: respx.MockRouter) -> None:
     """Ollama refuses `reasoning_effort` on models without effort levels, and has no low limit."""
     route = llm.post("chat/completions").mock(
@@ -661,7 +680,7 @@ async def test_other_servers_get_neither(llm: respx.MockRouter) -> None:
     ],
     ids=["empty", "open string", "open bracket", "closed for it", "empty 200"],
 )
-async def test_a_cut_off_answer_is_asked_for_again_with_less_thinking_and_more_room(
+async def test_a_cut_off_answer_is_asked_for_again_with_less_reasoning(
     groq: respx.MockRouter, first: httpx.Response
 ) -> None:
     route = groq.post("chat/completions").mock(
@@ -675,12 +694,28 @@ async def test_a_cut_off_answer_is_asked_for_again_with_less_thinking_and_more_r
     before, retry = sent(route)
     assert "reasoning_effort" not in before
     assert retry["reasoning_effort"] == "low"
-    assert retry["max_completion_tokens"] == 2 * before["max_completion_tokens"]
+    assert retry["max_completion_tokens"] == before["max_completion_tokens"]
     # Half an answer isn't sent back
     assert retry["messages"] == [
         *before["messages"],
         {"role": "user", "content": CUT_OFF_MESSAGE},
     ]
+
+
+async def test_with_little_reasoning_already_the_retry_gets_more_room(
+    groq: respx.MockRouter,
+) -> None:
+    route = groq.post("chat/completions").mock(
+        side_effect=[
+            cut_off_with_200('{"count": 1}'),
+            httpx.Response(200, json=completion({"role": "assistant", "content": '{"count": 7}'})),
+        ]
+    )
+    assert await ask_count(GROQ_BASE_URL, LOW_EFFORT) == 7
+
+    before, retry = sent(route)
+    assert retry["reasoning_effort"] == before["reasoning_effort"] == "low"
+    assert retry["max_completion_tokens"] == 2 * before["max_completion_tokens"]
 
 
 async def test_an_answer_cut_off_twice_is_an_error(groq: respx.MockRouter) -> None:
@@ -692,7 +727,7 @@ async def test_an_answer_cut_off_twice_is_an_error(groq: respx.MockRouter) -> No
     assert route.call_count == 2
 
 
-async def test_the_fit_check_asks_a_cut_off_answer_again_with_more_room(
+async def test_the_fit_check_asks_a_cut_off_answer_again_with_less_reasoning(
     groq: respx.MockRouter,
 ) -> None:
     report = completion({"role": "assistant", "content": '{"findings": [], "not_stated": []}'})
@@ -705,7 +740,7 @@ async def test_the_fit_check_asks_a_cut_off_answer_again_with_more_room(
     await extract_requirements(OpenAICompatProvider(GROQ_BASE_URL, "m"), JOB, token_budget=24_000)
 
     before, retry = sent(route)
-    assert retry["max_completion_tokens"] == 2 * before["max_completion_tokens"]
+    assert "reasoning_effort" not in before
     assert retry["reasoning_effort"] == "low"
 
 

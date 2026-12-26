@@ -3,8 +3,8 @@ and resume parsing through `tailor.ask_json`, the fit check in fitcheck.py).
 
 An answer that breaks the schema goes back to the model with what is wrong. One that was cut off
 (#316) is another matter: a reasoning model can spend its whole completion limit thinking, and the
-same request would end the same way. So its retry changes the request: little reasoning and twice
-the room.
+same request would end the same way. So its retry changes the request: less reasoning or, when it
+had little already, more room.
 
 A cut-off answer never counts, even one that reads as valid JSON: Groq answers some with a 200 and
 the JSON closed for the model (seen 2026-12-26), so a resume came back without its skills and
@@ -34,7 +34,7 @@ def second_try(
     """The messages and the schema to ask again with, after `response` failed with `error`."""
     if response.cut_off:
         # Half an answer isn't worth its tokens: the model starts again
-        return [*messages, Message(role="user", content=CUT_OFF_MESSAGE)], schema.with_more_room()
+        return [*messages, Message(role="user", content=CUT_OFF_MESSAGE)], schema.after_cut_off()
     return [
         *messages,
         # No empty assistant turn: a refused answer (#279) can come back with no text

@@ -20,9 +20,8 @@ class ToolSpec:
 
 
 # How long a structured answer may be, its reasoning included (#316). Groq's own default was 3,072
-# when measured, which a dense resume's reasoning used up alone. Groq counts the tokens written,
-# not this limit, against the free plan's 8,000 a minute (measured 2026-12-26), so room costs
-# nothing until it is used; the limit only stops a model that never ends.
+# when measured, which a dense resume's reasoning used up alone. The provider lowers it for a long
+# prompt, to stay within Groq's tokens a minute (openai_compat.py).
 MAX_ANSWER_TOKENS = 6_000
 
 
@@ -38,10 +37,16 @@ class JsonSchema:
     max_tokens: int = MAX_ANSWER_TOKENS
     # None: the model's default
     reasoning_effort: Literal["low", "medium", "high"] | None = None
+    # Whether the provider may lower `max_tokens` for a long prompt
+    fit_the_minute: bool = True
 
-    def with_more_room(self) -> "JsonSchema":
-        """For asking again after an answer was cut off: less reasoning, twice the room."""
-        return replace(self, max_tokens=self.max_tokens * 2, reasoning_effort="low")
+    def after_cut_off(self) -> "JsonSchema":
+        """For asking again after an answer was cut off: with less reasoning or, when it had little
+        already, with twice the room and all of it. That may be refused as too large for the
+        minute, but the same room again would likely be too little again."""
+        if self.reasoning_effort != "low":
+            return replace(self, reasoning_effort="low")
+        return replace(self, max_tokens=self.max_tokens * 2, fit_the_minute=False)
 
 
 @dataclass(frozen=True)

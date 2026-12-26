@@ -99,16 +99,21 @@ Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](http
   was 3,072 tokens when none was sent (measured 2026-12-26; Groq's docs give no figure for this
   model). A dense resume's reasoning used up 3,070 of them, so no JSON was written, and asking again
   ended the same way. A structured answer (`JsonSchema` in `providers/base.py`) now says how much it
-  may take: `max_completion_tokens` 6,000. Resume parsing also sends `reasoning_effort: "low"`; the
-  other structured calls and the chat send no effort, which is `medium`, as before. A limit costs
-  nothing until it is used: Groq accepts one above the free plan's 8,000 tokens a minute.
-  Only Groq gets the two fields. Ollama takes no `reasoning_effort` for models without effort
-  levels, and its requests are what they were.
+  may take: `max_completion_tokens` 6,000, or what the prompt leaves of 8,000 when that is less,
+  and never under 3,072. Resume parsing also sends `reasoning_effort: "low"`; the other structured
+  calls and the chat send no effort, which is `medium`, as before. Only Groq gets the two fields.
+  Ollama takes no `reasoning_effort` for models without effort levels, and its requests are what
+  they were.
+- **What a call sets aside of the minute (measured 2026-12-26, not in Groq's docs):** its prompt plus
+  as many tokens as some recent answer of the account took, up to the call's limit. Past what is
+  left it is a 429 with a `retry-after`; past the whole 8,000 it is a **413**, however long one
+  waits. That happened to a tailoring's verifier with a flat limit of 6,000, so the prompt and
+  the limit are kept under 8,000 together (`_groq_limit`, estimated at 3.4 bytes a token).
 - **A cut-off answer comes in two shapes:** a 400 `json_validate_failed` with an empty or unfinished
   `failed_generation`, or a **200** with `finish_reason: "length"` whose JSON has been closed, so it
   reads as whole while its last fields are missing. Neither is used. The one retry
-  (`structured.py`) changes the request, to low effort and twice the room, where an answer that
-  is merely invalid goes back with what is wrong.
+  (`structured.py`) changes the request: low effort or, for a call that had it already, twice the
+  room. An answer that is merely invalid goes back with what is wrong, as before.
 - **Not accepted** (400 if present, per the docs): `logprobs`, `logit_bias` and `top_logprobs`.
   The docs list `messages[].name` too, but Groq accepts `name` on tool-result messages: the
   first real tool round trip (TOOL-01, tools v11, 2026-12-08) passed, so the provider needs no
