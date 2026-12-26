@@ -10,7 +10,7 @@ export const STRUCTURE_LIMITS = {
   items: 60,
   skills: 100,
   fieldChars: 200,
-  skillChars: 60,
+  skillChars: 120,
   itemChars: 1000
 } as const
 
@@ -29,8 +29,12 @@ export function highestId (resume: StructuredResume) {
   return allIds(resume).reduce((max, id) => Math.max(max, Number(id.slice(1)) || 0), 0)
 }
 
-export const splitSkills = (text: string) =>
-  [...new Set(text.split(/[,\n]/).map((skill) => skill.trim()).filter(Boolean))]
+// Commas and new lines separate skills, but not inside brackets: "LLM APIs (Groq, Ollama)" is one
+// skill (#317). A bracket that never closes, or was never opened, separates nothing
+export function splitSkills (text: string) {
+  const skills = text.split('\n').flatMap((line) => line.match(/(?:\([^()]*\)|\[[^[\]]*\]|[^,])+/g) ?? [])
+  return [...new Set(skills.map((skill) => skill.trim()).filter(Boolean))]
+}
 
 const trimItems = (items: ResumeItem[]) =>
   items.map((item) => ({ ...item, text: item.text.trim() })).filter((item) => item.text !== '')

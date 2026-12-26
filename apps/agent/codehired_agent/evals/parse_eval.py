@@ -325,7 +325,8 @@ def lost_lines(resume_text: str, parsed: ResumeParse) -> list[str]:
     """The resume's lines that the user would neither find in the result nor in the list of lines
     placed nowhere (#304). Checked from the words alone, not from how resume_parse.py placed them:
     an item or a listed line holds the line's text; or it is a heading, or contact details; or half
-    its words (all of them, for a bullet) are one entry's fields, the skills, or the name."""
+    its words (all of them, for a bullet) are one entry's fields, a degree's details among them, the
+    skills, or the name."""
     resume = parsed.resume
     items = [
         *resume.summary,
@@ -339,7 +340,11 @@ def lost_lines(resume_text: str, parsed: ResumeParse) -> list[str]:
         " ".join(resume.skills),
         " ".join(s.heading for s in resume.sections),
         *(" ".join(getattr(r, f) for f in ROLE_FIELDS) for r in resume.experience),
-        *(" ".join(getattr(e, f) for f in EDUCATION_FIELDS) for e in resume.education),
+        # With its details: honours on the school's line are among them (#317)
+        *(
+            " ".join([*(getattr(e, f) for f in EDUCATION_FIELDS), *(d.text for d in e.details)])
+            for e in resume.education
+        ),
     ]
     known = [set(_words(f)) for f in fields]
     lost: list[str] = []

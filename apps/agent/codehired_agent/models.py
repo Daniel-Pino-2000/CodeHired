@@ -126,6 +126,9 @@ class ResumeItem(BaseModel):
     # Unique in the resume (`b12`): tailored lines cite it
     id: str
     text: str
+    # In a section: the title line of the items below it (a project's name and tools). It is
+    # downloaded without a bullet
+    title: bool = False
 
 
 class ResumeRole(BaseModel):

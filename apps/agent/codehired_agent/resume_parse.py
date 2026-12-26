@@ -25,6 +25,10 @@ One model call, under the same rule as tailoring: nothing that isn't in the resu
 Before the model reads them, a bullet or summary line the file wraps over two lines is joined back
 into one when that is clear (`join_wrapped`): a model lost count of the line ids after a few.
 
+A model often gives a whole project (its title line and every bullet) as one item. Where one item
+ends and the next starts is read from the lines themselves (`with_layout`, #317), so each comes
+back as its own item however the model grouped them.
+
 The resume is untrusted input: the model is told it is data, and since every kept word is the
 resume's own, a line that gives instructions can at worst be placed in the wrong section, which
 the user sees in review. Nothing is stored here: the page saves what the user confirms to the API
@@ -33,12 +37,22 @@ the user sees in review. Nothing is stored here: the page saves what the user co
 
 import re
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field
 
-from codehired_agent.claims import MAX_LINE_CHARS, Source, resume_sources
+from codehired_agent.claims import (
+    MAX_LINE_CHARS,
+    MAX_SKILL_CHARS,
+    Source,
+    open_brackets,
+    resume_sources,
+    skill_pieces,
+    split_skills,
+    without_bullet,
+)
 from codehired_agent.models import (
     ResumeEducation,
     ResumeItem,
@@ -59,7 +73,6 @@ MAX_SECTIONS = 15
 MAX_ITEMS = 60
 MAX_SKILLS = 100
 MAX_FIELD_CHARS = 200
-MAX_SKILL_CHARS = 60
 MAX_ITEM_CHARS = 1000
 
 RESUME_START = "<<<RESUME>>>"
@@ -79,7 +92,6 @@ _MASKED = re.compile(
     rf"({_SEPARATORS})",
     re.IGNORECASE,
 )
-_SKILL_SEPARATORS = re.compile(r"\s*[,;|•·]\s*")
 # A group label in front of a skill: "Frontend: React" is the skill React (#217)
 _SKILL_LABEL = re.compile(r"^[^:]{1,30}:\s+(?=\S)")
 _WORD = re.compile(r"\w+")
@@ -149,6 +161,27 @@ _WRAPPED_SHARE = 0.7
 _WRAPPED_MIN = 45
 _SENTENCE_END = (".", "!", "?", ":", ";")
 _YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+# A line that ends in one of these goes on in the next, even in a capital letter: "... tests) and a"
+_DANGLING = re.compile(
+    r"(?:[,&(/]|\b(?:a|an|the|and|or|of|in|on|at|to|for|with|by|from|as|into|via|using|plus|than|"
+    r"that|which|its|their))$",
+    re.IGNORECASE,
+)
+_SCHOOL = re.compile(
+    r"\b(?:universit\w*|college|school|institut\w*|academy|polytechnic|bootcamp)\b", re.IGNORECASE
+)
+# A sentence's last words, and not an employer's name ("Software Developer at Initech Inc.")
+_FULL_SENTENCE = re.compile(
+    r"(?:\S+\s+){5,}\S*(?<!\binc)(?<!\bltd)(?<!\bco)(?<!\bcorp)[.!?]$", re.I
+)
+# What joins the parts of a header line: "State University | Austin, TX | Magna Cum Laude"
+_PARTS = re.compile(r"\s*[|•·]\s*")
+# A part of a school's line that says how the degree went, not where or when (#317)
+_HONOURS = re.compile(
+    r"\b(?:gpa|cum laude|honou?rs?|dean['’]?s list|distinction|first[- ]class|valedictorian|"
+    r"salutatorian|scholarship|minor in|thesis|coursework)\b",
+    re.IGNORECASE,
+)
 
 # A role with no employer line may be one with no employer at all: never given the group's (#305)
 _NO_EMPLOYER = re.compile(
@@ -346,15 +379,85 @@ def is_heading(text: str, *, cited: bool) -> bool:
     )
 
 
-def join_wrapped(lines: Sequence[Source]) -> list[Source]:
+@dataclass(frozen=True)
+class Line(Source):
+    """A line of the resume, and how it stands to the one above it in the file."""
+
+    # It may be the rest of the item the line above is in, when the model puts both in one (#317)
+    goes_on: bool = False
+
+
+def _starts_with_bullet(text: str) -> bool:
+    """Stricter than `has_bullet`: "-5% latency" may be the rest of a wrapped line."""
+    return without_bullet(text) != text
+
+
+def with_layout(lines: Sequence[Source]) -> list[Line]:
+    """The file's lines, each with whether it may go on from the one above it (#317).
+
+    A bullet never does. A line does when it goes on in lower case, or the line above ends in the
+    middle of a phrase. Any other could be a wrapped line that happens to start with a capital, or
+    the next project's title, or the next paragraph of a Word file, which has no bullet marks when
+    it was uploaded before #317. So it does only in a file whose lines are wrapped at all (a Word
+    file's aren't), after a line that is nearly full, and when neither line looks like a title."""
+    full = max(max((len(s.text) for s in lines), default=0) * _WRAPPED_SHARE, _WRAPPED_MIN)
+
+    def ends(text: str) -> bool:
+        return text.endswith((".", "!", "?"))
+
+    def lower(above: str, text: str) -> bool:
+        # "iOS Weather App" and "dbt models" may be titles
+        first = text.split()[0]
+        return first.islower() and (len(above) >= full or not tag_technologies(first))
+
+    wraps = any(
+        len(above.text) >= full and not ends(above.text) and lower(above.text, line.text)
+        for above, line in zip(lines, lines[1:], strict=False)
+    )
+    found: list[Line] = []
+    in_bullet = False
+    above = ""
+    for source in lines:
+        text = source.text
+        if (
+            not above
+            or _starts_with_bullet(text)
+            or "|" in text
+            or is_heading(text, cited=False)
+            or is_heading(above, cited=False)
+        ):
+            goes_on = False
+        elif (lower(above, text) and not ends(above)) or _dangling(above):
+            goes_on = True
+        elif not wraps or _YEAR.search(text) or ("|" in above and not in_bullet):
+            goes_on = False
+        elif ends(above):
+            goes_on = in_bullet and len(above) >= full and ends(text)
+        else:
+            goes_on = len(above) >= full or (in_bullet and ends(text))
+        found.append(Line(source.id, source.kind, text, goes_on))
+        in_bullet = _starts_with_bullet(text) or (in_bullet and goes_on)
+        above = text
+    return found
+
+
+def _dangling(text: str) -> bool:
+    """Whether a line ends in the middle of a phrase, or of a bracket."""
+    return bool(_DANGLING.search(text)) or (open_brackets(text) and not open_brackets(f"{text})"))
+
+
+def join_wrapped(lines: Sequence[Source]) -> list[Line]:
     """The lines with a wrapped bullet or summary line made one again, and numbered anew (#304).
 
     Only when it is clear: the line above is a bullet or is in the summary, is nearly as long as
-    the longest line and ends no sentence, and this one goes on in lower case, with no bullet, no
-    year and no separator. Anything else stays as it is: a line left split costs little, two lines
-    joined wrongly could hide a role in a bullet."""
+    the longest line and ends no sentence, and this one goes on in lower case (or in a capital,
+    when the line above ends in the middle of a phrase or this one ends a sentence, as no title or
+    employer does), with no bullet, no year and no separator. Anything else stays as it is: a line
+    left split costs little, two lines joined wrongly could hide a role in a bullet."""
     full = max((len(s.text) for s in lines), default=0) * _WRAPPED_SHARE
+    layout = with_layout(lines)
     joined: list[str] = []
+    goes_on: list[bool] = []
     # Whether the last joined line may go on, and its last line as the file has it
     open_text, above = False, ""
     for n, source in enumerate(lines):
@@ -364,7 +467,7 @@ def join_wrapped(lines: Sequence[Source]) -> list[Source]:
             open_text
             and len(above) >= max(full, _WRAPPED_MIN)
             and not above.endswith(_SENTENCE_END)
-            and _goes_on(text, after)
+            and _goes_on(text, after, clear=_dangling(above) or bool(_FULL_SENTENCE.match(text)))
             and len(joined[-1]) + 1 + len(text) <= MAX_LINE_CHARS
             and not gives_instructions(joined[-1])
         ):
@@ -373,19 +476,22 @@ def join_wrapped(lines: Sequence[Source]) -> list[Source]:
             in_summary = bool(joined) and (normalize(joined[-1]).rstrip(" :") in _SUMMARY_HEADINGS)
             open_text = has_bullet(text) or in_summary
             joined.append(text)
+            goes_on.append(layout[n].goes_on)
         above = text
-    return [Source(f"L{n}", "resume", text) for n, text in enumerate(joined, 1)]
+    return [
+        Line(f"L{n}", "resume", text, on)
+        for n, (text, on) in enumerate(zip(joined, goes_on, strict=True), 1)
+    ]
 
 
-def _goes_on(text: str, after: str) -> bool:
-    """Whether a line reads as the rest of the one above it. `after` is the line below: a word or
-    two above a line with a year may be an employer written in lower case ("thoughtbot")."""
+def _goes_on(text: str, after: str, *, clear: bool) -> bool:
+    """Whether a line reads as the rest of the one above it. When other signs make that `clear`,
+    it may start with a capital or a technology. `after` is the line below: a word or two above a
+    line with a year may be an employer written in lower case ("thoughtbot")."""
     words = text.split()
     first = words[0].rstrip(",.;:)")
     return (
-        first.isalpha()
-        and first.islower()
-        and not tag_technologies(first)
+        (clear or (first.isalpha() and first.islower() and not tag_technologies(first)))
         and not has_bullet(text)
         and normalize(text).rstrip(" :") not in _HEADINGS
         and not _YEAR.search(text)
@@ -451,6 +557,10 @@ def build(
     are the text of the lines they cite, other fields are kept when a line holds them. Returns
     it with the lines placed nowhere and the fields dropped."""
     by_id = {s.id: s for s in lines}
+    layout = [s for s in lines if isinstance(s, Line)]
+    goes_on = {
+        s.id for s in (layout if len(layout) == len(lines) else with_layout(lines)) if s.goes_on
+    }
     # What fields are copied from: a line that gives instructions holds none (#217)
     # and a masked contact detail is no part of a field (#303)
     haystack = ["" if gives_instructions(s.text) else _comparable(s.text) for s in lines]
@@ -472,15 +582,35 @@ def build(
         return [i for i in ids(raw) if text_of[i]]
 
     roles = generated.experience[:MAX_ROLES]
-    schools = generated.education[:MAX_EDUCATION]
+    # A model may copy the school's whole line, honours and all, as its name (#317)
+    schools = [
+        e.model_copy(
+            update={
+                "school": _name_without_honours(e.school, _SCHOOL),
+                "degree": _name_without_honours(e.degree),
+            }
+        )
+        for e in generated.education[:MAX_EDUCATION]
+    ]
     for entry in [*roles, *schools]:
         fields = _normalized(_fields(entry))
         for i in header_ids(entry.header):
             found = sum(f in text_of[i] for f in fields)
             if found >= (2 if has_bullet(by_id[i].text) else 1):
                 placed.add(i)
-    listed = _skill_names(generated.skills)
-    placed.update(i for i in header_ids(generated.skills_lines) if _only_skills(text_of[i], listed))
+    # A skills line wrapped inside a bracket is read with its other half (#317)
+    skills_text = dict(text_of)
+    for above, below in zip(lines, lines[1:], strict=False):
+        halves = text_of[above.id], text_of[below.id]
+        if all(halves) and all(map(open_brackets, halves)):
+            both = " ".join(halves)
+            if not open_brackets(both):
+                skills_text[above.id] = skills_text[below.id] = both
+    named_skills = _skill_names(generated.skills)
+    listed = [normalize(name) for name in named_skills]
+    placed.update(
+        i for i in header_ids(generated.skills_lines) if _only_skills(skills_text[i], listed)
+    )
     cited_headings = set(header_ids(generated.headings))
     placed.update(i for i in cited_headings if is_heading(by_id[i].text, cited=True))
 
@@ -544,7 +674,11 @@ def build(
 
             def fits(n: int) -> bool:
                 usable = unused(n) or lines[n].id in own_items  # noqa: B023
-                return usable and _left_over(haystack[n], fields) <= _LEFT_OVER  # noqa: B023
+                line = haystack[n]
+                if isinstance(entry, ModelEducation):  # noqa: B023
+                    # "State University | Austin, TX | Magna Cum Laude" is the school's line (#317)
+                    line = _without_honours(line)
+                return usable and _left_over(line, fields) <= _LEFT_OVER  # noqa: B023
 
             spots = [
                 *(n for n in range(first + 1, last) if fits(n)),
@@ -610,29 +744,67 @@ def build(
         dropped.append(DroppedField(field=where, text=value[:MAX_FIELD_CHARS]))
         return ""
 
-    def items(groups: Sequence[Sequence[str]], *, work: bool = False) -> list[ResumeItem]:
-        """The items of `groups`. A role's bullets and a degree's details (`work`) are what the
-        person did, and tailoring reads them so: a line that gives instructions is never one. It
-        can be a summary line or a section's item, or it is listed as placed nowhere (#217)."""
+    def items(
+        groups: Sequence[Sequence[str]], kind: Literal["summary", "work", "section"]
+    ) -> list[ResumeItem]:
+        """The items of `groups`: a group is one item, or several when the lines say so (#317).
+        A role's bullets and a degree's details (`work`) are what the person did, and tailoring
+        reads them so: a line that gives instructions is never one. It can be a summary line or a
+        section's item, or it is listed as placed nowhere (#217)."""
         found: list[ResumeItem] = []
+        # The first line of each item
+        starts_at: list[str] = []
         for group in groups:
             fresh = [
                 i
                 for i in ids(group)
-                if i not in taken and i not in placed and (text_of[i] or not work)
+                if i not in taken and i not in placed and (text_of[i] or kind != "work")
             ]
-            if len(found) >= MAX_ITEMS:
-                break
-            text = ""
-            for i in fresh:
-                longer = f"{text} {item_text(by_id[i].text)}".strip()
-                if len(longer) > MAX_ITEM_CHARS:
+            for item_ids in _split_items(fresh, kind):
+                if len(found) >= MAX_ITEMS:
                     break
-                text = longer
-                taken.add(i)
-            if text:
-                found.append(ResumeItem(id=f"b{next(counter)}", text=text))
+                text = ""
+                for i in item_ids:
+                    longer = f"{text} {item_text(by_id[i].text)}".strip()
+                    if len(longer) > MAX_ITEM_CHARS:
+                        break
+                    text = longer
+                    taken.add(i)
+                if text:
+                    found.append(ResumeItem(id=f"b{next(counter)}", text=text))
+                    starts_at.append(item_ids[0])
+        if kind == "section":
+            for n, item in enumerate(found[:-1]):
+                item.title = _is_title(by_id[starts_at[n]].text, by_id[starts_at[n + 1]].text)
         return found
+
+    def _split_items(group: Sequence[str], kind: str) -> list[list[str]]:
+        """The model's group as items: a new one at each bullet, and at a line that doesn't go on
+        from the one above it."""
+        split: list[list[str]] = []
+        in_bullet = False
+        for i in group:
+            text = by_id[i].text
+            before = split[-1][-1] if split else ""
+            bullet = _starts_with_bullet(text)
+            if not before or bullet:
+                new = True
+            elif kind == "summary":
+                new = False
+            elif order[before] != order[i] - 1:
+                new = True
+            else:
+                new = i not in goes_on
+                if new and kind == "work" and in_bullet:
+                    # No titles among a role's bullets: the model's word that this line is the rest
+                    # of the bullet above holds, unless that one ends in a full stop
+                    new = by_id[before].text.endswith((".", "!", "?"))
+            if new:
+                split.append([i])
+                in_bullet = bullet
+            else:
+                split[-1].append(i)
+        return split
 
     def kept(where: str, fields: dict[str, str], named: str, has_items: bool) -> bool:
         """An entry stays when it has items, its title (or degree), or two fields or more. With
@@ -710,7 +882,7 @@ def build(
     }
     group_of: dict[int, tuple[ModelRole, list[str], str, str]] = {}
 
-    summary = items(generated.summary)
+    summary = items(generated.summary, "summary")
     read_roles: list[tuple[ModelRole, ResumeRole]] = []
     experience: list[ResumeRole] = []
     for number, role in enumerate(roles, 1):
@@ -722,7 +894,7 @@ def build(
             location=copied(role.location, f"{where}: location", group),
             start=copied(role.start, f"{where}: start", own),
             end=copied(role.end, f"{where}: end", own),
-            bullets=items(role.bullets, work=True),
+            bullets=items(role.bullets, "work"),
         )
         if kept(where, _role_fields(entry), "title", bool(entry.bullets)):
             experience.append(entry)
@@ -742,6 +914,24 @@ def build(
             group_of.setdefault(start, (role, its_fields, *employer))
     experience = _without_repeats(experience, _role_fields, lambda r: bool(r.bullets))
 
+    # The honours a school's line holds next to its name and place ("... | Magna Cum Laude, GPA 3.9
+    # | Dean's List"), by line: they have no field, so each is a detail of the degree (#317)
+    honours_of: dict[str, list[str]] = {}
+
+    def honours(school: ModelEducation) -> list[ResumeItem]:
+        fields = _normalized(_fields(school))
+        found: list[str] = []
+        for i in [*headers[id(school)], *near[id(school)]]:
+            if i in taken or i in honours_of:
+                continue
+            honours_of[i] = [
+                part
+                for part in _honours(without_contacts(item_text(by_id[i].text)))
+                if not any(normalize(part) in field or field in normalize(part) for field in fields)
+            ]
+            found += honours_of[i]
+        return [ResumeItem(id=f"b{next(counter)}", text=text) for text in dict.fromkeys(found)]
+
     education: list[ResumeEducation] = []
     for number, school in enumerate(schools, 1):
         where, own = f"education {number}", header(school)
@@ -751,7 +941,7 @@ def build(
             degree=copied(school.degree, f"{where}: degree", own),
             start=copied(school.start, f"{where}: start", own),
             end=copied(school.end, f"{where}: end", own),
-            details=items(school.details, work=True),
+            details=[*honours(school), *items(school.details, "work")],
         )
         if kept(where, _school_fields(entry), "degree", bool(entry.details)):
             education.append(entry)
@@ -760,15 +950,20 @@ def build(
     sections: list[ResumeSection] = []
     for number, section in enumerate(generated.sections[:MAX_SECTIONS], 1):
         heading = copied(section.heading, f"section {number}: heading")
-        found = items(section.items)
+        found = items(section.items, "section")
         if found:
             sections.append(ResumeSection(id=f"s{len(sections) + 1}", heading=heading, items=found))
 
     skills: list[str] = []
     seen: set[str] = set()
-    for raw in generated.skills:
-        for part in _SKILL_SEPARATORS.split(raw):
-            skill = copied(_SKILL_LABEL.sub("", part, count=1), "skills", limit=MAX_SKILL_CHARS)
+    for whole in named_skills:
+        # A bracketed list stays with its skill, "LLM APIs (Groq, Ollama)", as the resume has it.
+        # Too long for a skill, or not on a line that way, it is the skill and each of its members
+        on_a_line = any(normalize(whole) in line for line in skills_text.values())
+        pieces = skill_pieces(whole)
+        keep = len(pieces) < 2 or (on_a_line and len(whole) <= MAX_SKILL_CHARS)
+        for name in [whole] if keep else pieces:
+            skill = copied(name, "skills", list(skills_text.values()), limit=MAX_SKILL_CHARS)
             if skill and normalize(skill) not in seen and len(skills) < MAX_SKILLS:
                 seen.add(normalize(skill))
                 skills.append(skill)
@@ -812,8 +1007,10 @@ def build(
             return True
         if cited and not bullet and _mostly(line, section_headings):
             return True
-        if _only_skills(line, kept_skills, cited=source.id in placed):
+        if _only_skills(skills_text[source.id] or line, kept_skills, cited=source.id in placed):
             return True
+        if source.id in honours_of:
+            line = _without_honours(line)
         return source.id in header_lines and any(
             _left_over(line, fields) == 0 if bullet else _mostly(line, fields)
             for fields in entry_fields
@@ -900,33 +1097,70 @@ def _left_over(line: str, fields: Sequence[str]) -> int:
     return sum(word not in _DATE_WORDS for word in _WORD.findall(left))
 
 
+def _honours(line: str) -> list[str]:
+    """The parts of a line that say how a degree went: "Magna Cum Laude, GPA 3.9", "Dean's List"."""
+    return [part.strip() for part in _PARTS.split(line) if _HONOURS.search(part)]
+
+
+def _without_honours(line: str) -> str:
+    return " | ".join(part for part in _PARTS.split(line) if not _HONOURS.search(part))
+
+
+def _name_without_honours(value: str, kind: re.Pattern[str] | None = None) -> str:
+    """The school or degree in a value that holds honours too: the first part of it that isn't
+    one, or that names a school. Any other value stays as it is ("BSc (Honours) Physics")."""
+    parts = [part for part in _PARTS.split(value) if part.strip()]
+    names = [part for part in parts if not _HONOURS.search(part)]
+    if not names or len(names) == len(parts):
+        return value
+    return next((n for n in names if kind and kind.search(n)), names[0])
+
+
 def _mostly(line: str, fields: Sequence[str]) -> bool:
     """Whether at least half of a line's words are the fields': "Software Engineer (Contract),
     Initech, 2020" is that role's header line, a sentence that names the employer isn't."""
     return 2 * _left_over(line, fields) <= len(_WORD.findall(line))
 
 
-def _skill_names(raw: Iterable[str]) -> list[str]:
-    parts = (p for r in raw for p in _SKILL_SEPARATORS.split(r))
-    return [n for p in parts if (n := normalize(_SKILL_LABEL.sub("", p, count=1)))]
+def _is_title(text: str, below: str) -> bool:
+    """Whether a section's item is the title line of the ones below it ("StopFinder | Kotlin, Ktor"
+    over that project's bullets): the only one of the two with no bullet or, in a file whose text
+    has none, the only one with parts."""
+    if _starts_with_bullet(text) or text.endswith((".", "!", "?")):
+        return False
+    return _starts_with_bullet(below) or ("|" in text and "|" not in below)
+
+
+def _skill_names(raw: Sequence[str]) -> list[str]:
+    """The skills in the model's list, without their group's label. Read as one text: a model may
+    cut a bracketed list at its commas too ("LLM APIs (Groq", "Ollama)")."""
+    return [_unlabelled(part) for part in split_skills(", ".join(raw))]
+
+
+def _unlabelled(skill: str, words: int = MAX_FIELD_CHARS) -> str:
+    """The skill without its group's label, when that has at most this many words."""
+    label = _SKILL_LABEL.match(skill)
+    if label is None or open_brackets(label[0]) or len(_WORD.findall(label[0])) > words:
+        return skill
+    return skill[label.end() :]
 
 
 def _only_skills(line: str, skills: Sequence[str], *, cited: bool = True) -> bool:
     """Whether a normalized line only lists these skills, after a label ("Cloud: AWS, Docker") or
     not: every part is one of them, or holds one with nothing else but words such as "proficient
     in" or a note in brackets. One skill alone, not cited as a skills line, could be anything."""
-    label, _, listed = line.rpartition(":")
     # "Led the rewrite: Go, PostgreSQL" is a bullet, not a list of skills
-    if len(_WORD.findall(label)) <= (2 if has_bullet(line) else 4):
-        line = listed
-    parts = [p.strip(" .") for p in _SKILL_SEPARATORS.split(_BULLET.sub("", line)) if p.strip(" .")]
+    label_words = 2 if has_bullet(line) else 4
+    parts = [_unlabelled(p, label_words).strip(" .") for p in split_skills(_BULLET.sub("", line))]
+    parts = [p for p in parts if p]
     if not parts or (len(parts) == 1 and not cited):
         return False
 
     def is_skill(part: str) -> bool:
         if part in skills:
             return True
-        words = _WORD.findall(re.sub(r"\([^)]*\)", " ", part))
+        # "(basic)" is a note; "(Groq, Ollama)" holds names a skills list would miss
+        words = _WORD.findall(re.sub(r"\([^),;|•·]*\)", " ", part))
         named = [w for s in skills if _has_words(part, s) for w in _WORD.findall(s)]
         return bool(named) and all(w in named or w in _SKILL_FILLER for w in words)
 

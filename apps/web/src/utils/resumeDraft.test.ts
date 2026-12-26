@@ -182,6 +182,35 @@ describe('from the structured resume', () => {
     expect(lineOf(draft, 'k1')).toMatchObject({ original: 'Python, AWS', text: 'AWS, Python, Kafka' })
   })
 
+  test("a project's title line reads as a heading over its bullets, also when a change rewords it", () => {
+    const projects = {
+      ...RESUME,
+      sections: [{
+        id: 's1',
+        heading: 'Projects',
+        items: [
+          { id: 'b4', text: 'Pantry | Python, React', title: true },
+          { id: 'b5', text: 'Built the API' },
+          { id: 'b6', text: 'Recipe Box | Go', title: true },
+          { id: 'b7', text: 'Planned meals' }
+        ]
+      }]
+    }
+    const draft = structuredDraft(projects, [], [
+      replace('S1', ['b6'], 'Recipe Box | Go, SQL'),
+      replace('S2', ['b5'], 'Built the REST API'),
+      add('S3', 'b5', 'Wrote 41 tests')
+    ])
+    expect(draftParagraphs(draft).slice(-6)).toEqual([
+      { text: 'Projects', kind: 'section' },
+      { text: 'Pantry | Python, React', kind: 'entry' },
+      '• Built the REST API',
+      '• Wrote 41 tests',
+      { text: 'Recipe Box | Go, SQL', kind: 'entry' },
+      '• Planned meals'
+    ])
+  })
+
   test('a skills list from a change when the resume has none; nothing at all without one', () => {
     const none = { ...RESUME, skills: [] }
     expect(draftParagraphs(structuredDraft(none, [], []))).not.toContain('Skills')

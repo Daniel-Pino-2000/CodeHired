@@ -16,7 +16,7 @@ export const STRUCTURE_LIMITS = {
   items: 60,
   skills: 100,
   fieldChars: 200,
-  skillChars: 60,
+  skillChars: 120,
   itemChars: 1000
 } as const
 
@@ -26,7 +26,9 @@ const ID = /^[a-z][0-9]{1,4}$/
 const field = z.string().trim().max(L.fieldChars)
 const items = z.array(z.object({
   id: z.string().regex(ID),
-  text: z.string().trim().min(1).max(L.itemChars)
+  text: z.string().trim().min(1).max(L.itemChars),
+  // In a section: the title line of the items below it
+  title: z.boolean().optional()
 })).max(L.items)
 
 const roleSchema = z.object({

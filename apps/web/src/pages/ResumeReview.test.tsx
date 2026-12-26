@@ -130,6 +130,32 @@ describe('ResumeReviewPage', () => {
     expect(resume.experience[0]!.bullets.map((bullet) => bullet.text)).toContain(lost)
   })
 
+  test('keeps a bracketed skill whole, and lets the user say which line is a title', async () => {
+    const sections = [{
+      id: 's1',
+      heading: 'Projects',
+      items: [
+        { id: 'b3', text: 'Pantry | Python, React', title: true },
+        { id: 'b4', text: 'Built the API', title: false },
+        { id: 'b5', text: 'Recipe Box', title: false }
+      ]
+    }]
+    const calls = stubApi({ parse: { ...PARSE, resume: { ...RESUME, skills: ['LLM APIs (Groq, Ollama)', 'RAG'], sections } } })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Read my resume' }))
+
+    await userEvent.type(await screen.findByLabelText('Skills, separated by commas'), ', Go')
+    await userEvent.click(screen.getByRole('button', { name: 'Make title: Projects line 3' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Make bullet: Projects line 1' }))
+    expect(screen.queryByRole('button', { name: /Make title: Role 1/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save my resume' }))
+
+    expect(await screen.findByText(/Saved\./)).toBeInTheDocument()
+    const { resume } = calls.find((call) => call.method === 'PUT')!.body as { resume: ReviewedResume['resume'] }
+    expect(resume.skills).toEqual(['LLM APIs (Groq, Ollama)', 'RAG', 'Go'])
+    expect(resume.sections[0]!.items.map((item) => item.title)).toEqual([false, false, true])
+  })
+
   test('asks for a fix before saving a role with no title or company', async () => {
     const calls = stubApi()
     renderPage()

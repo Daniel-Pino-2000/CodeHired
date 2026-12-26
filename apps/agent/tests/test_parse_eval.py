@@ -137,8 +137,10 @@ def test_every_expectation_is_the_resumes_own_text(parse_case: ParseCase) -> Non
     items = [b for r in want.experience for b in r.bullets]
     items += [d for e in want.education for d in e.details]
     items += [i for s in want.sections for i in s.items]
+    # Honours next to a school's name are a part of its line
+    parts = {part.strip() for line in folded for part in line.split("|")}
     for text in items:
-        assert normalize(text) in runs, text
+        assert normalize(text) in runs | parts, text
     summary = normalize(" ".join(item_text(line) for line in lines))
     for text in want.summary:
         assert normalize(text) in summary, text

@@ -287,7 +287,7 @@ function ResumeEditor ({ initial, notes, reviewedAt, busy, error, saved, onChang
 
       <fieldset className={profileStyles.section}>
         <legend>Other sections</legend>
-        <p className={styles.muted}>Projects, certifications, awards, languages… A section with no lines is left out.</p>
+        <p className={styles.muted}>Projects, certifications, awards, languages… A section with no lines is left out. A title, such as a project's name, has its bullets under it.</p>
         {sections.map((section, index) => {
           const set = (change: Partial<typeof section>) => update({ sections: sections.map((s) => (s.id === section.id ? { ...s, ...change } : s)) })
           return (
@@ -299,7 +299,7 @@ function ResumeEditor ({ initial, notes, reviewedAt, busy, error, saved, onChang
               onMoveUp={index > 0 ? () => update({ sections: moveUp(sections, index) }) : null}
             >
               <Field label='Heading' value={section.heading} maxLength={STRUCTURE_LIMITS.fieldChars} onChange={(e) => set({ heading: e.target.value })} />
-              <ItemsEditor label='Lines' itemLabel={`${section.heading || `Section ${index + 1}`} line`} items={section.items} onChange={(items) => set({ items })} newItem={newItem} />
+              <ItemsEditor label='Lines' itemLabel={`${section.heading || `Section ${index + 1}`} line`} items={section.items} onChange={(items) => set({ items })} newItem={newItem} titles />
             </Entry>
           )
         })}
@@ -395,25 +395,39 @@ interface ItemsEditorProps {
   items: ResumeItem[]
   onChange: (items: ResumeItem[]) => void
   newItem: () => ResumeItem
+  // A line can be the title of the ones below it: a project over its bullets
+  titles?: boolean
 }
 
-function ItemsEditor ({ label, itemLabel, items, onChange, newItem }: ItemsEditorProps) {
+function ItemsEditor ({ label, itemLabel, items, onChange, newItem, titles = false }: ItemsEditorProps) {
   return (
     <div className={fieldStyles.field}>
       <span className={fieldStyles.label}>{label}</span>
       {items.map((item, index) => (
         <div key={item.id} className={styles.item}>
           <textarea
-            className={`input ${styles.itemText}`}
+            className={`input ${styles.itemText} ${titles && item.title ? styles.itemTitle : ''}`}
             rows={2}
             maxLength={STRUCTURE_LIMITS.itemChars}
             aria-label={`${itemLabel} ${index + 1}`}
             value={item.text}
             onChange={(e) => onChange(items.map((i) => (i.id === item.id ? { ...i, text: e.target.value } : i)))}
           />
-          <button type='button' className={styles.linkButton} onClick={() => onChange(items.filter((i) => i.id !== item.id))} aria-label={`Remove ${itemLabel.toLowerCase()} ${index + 1}`}>
-            Remove
-          </button>
+          <div className={styles.itemActions}>
+            <button type='button' className={styles.linkButton} onClick={() => onChange(items.filter((i) => i.id !== item.id))} aria-label={`Remove ${itemLabel.toLowerCase()} ${index + 1}`}>
+              Remove
+            </button>
+            {titles && (
+              <button
+                type='button'
+                className={styles.linkButton}
+                onClick={() => onChange(items.map((i) => (i.id === item.id ? { ...i, title: !i.title } : i)))}
+                aria-label={`Make ${item.title ? 'bullet' : 'title'}: ${itemLabel} ${index + 1}`}
+              >
+                {item.title ? 'Make bullet' : 'Make title'}
+              </button>
+            )}
+          </div>
         </div>
       ))}
       {items.length < STRUCTURE_LIMITS.items && (

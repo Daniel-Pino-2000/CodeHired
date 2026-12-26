@@ -405,6 +405,9 @@ export interface ResumeItem {
   // Unique in the resume (`b12`): tailored lines cite it
   id: string
   text: string
+  // In a section: the title line of the items below it (a project's name and tools), downloaded as
+  // a heading and not as a bullet
+  title?: boolean
 }
 
 export interface ResumeRole {

@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from codehired_agent.claims import Source
 from codehired_agent.fitcheck import Finding, FitCheck
 from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.prompts import tailor_prompt
@@ -17,6 +18,7 @@ from codehired_agent.tailor import (
     SKILLS_NEED_REVIEW,
     TailorError,
     _listed,  # pyright: ignore[reportPrivateUsage]
+    _skills_change,  # pyright: ignore[reportPrivateUsage]
     _states,  # pyright: ignore[reportPrivateUsage]
     gap_questions,
     requirement_topic,
@@ -503,6 +505,20 @@ async def test_the_skills_list_gains_only_what_a_line_or_an_answer_states() -> N
     # The verifier reads only the names the list gains
     verify = provider.requests[1].messages[-1].content
     assert "Item S1: Skills: Kafka, AWS Lambda" in verify
+
+
+def test_a_bracketed_skill_stays_whole_when_the_list_is_reordered() -> None:
+    """#317: cut at its commas, "Ollama)" would be added as a skill of its own."""
+    original = ["Python", "LLM APIs (Groq, Ollama)", "RAG"]
+    listed = Source("k1", "resume", "Skills: " + ", ".join(original))
+
+    change = _skills_change(
+        "Skills: LLM APIs (Groq, Ollama), RAG, Python", "", original, [listed], [listed], []
+    )
+
+    assert change is not None
+    assert change.skills == ["LLM APIs (Groq, Ollama)", "RAG", "Python"]
+    assert change.added == []
 
 
 def test_a_skill_counts_as_named_only_as_a_whole_word() -> None:

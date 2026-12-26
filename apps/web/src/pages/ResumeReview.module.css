@@ -87,8 +87,19 @@
   resize: vertical;
 }
 
-.item .linkButton {
+.itemTitle {
+  font-weight: 600;
+}
+
+.itemActions {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 6px;
   padding-top: 10px;
+}
+
+.item .linkButton {
   font-size: 14px;
 }
 
