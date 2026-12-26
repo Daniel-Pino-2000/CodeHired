@@ -75,6 +75,7 @@ from codehired_agent.models import (
 )
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION, tailor_prompt, tailor_verify_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
+from codehired_agent.structured import read_answer, second_try
 from codehired_agent.tools.job import format_job
 from codehired_agent.tools.technologies import (
     tag_technologies,
@@ -1289,7 +1290,8 @@ async def ask_json[T: BaseModel](
     error: type[Exception] = TailorError,
     over_budget: str = "Tailoring needs more of the model budget than is left. Try again later.",
 ) -> tuple[T, Usage]:
-    """One structured call, retried once on an answer that isn't valid when the budget allows.
+    """One structured call, retried once on an answer that isn't valid when the budget allows
+    (`structured.second_try` says what the retry changes).
     Raises `error` with `failure` or `over_budget`. Resume parsing (resume_parse.py) uses it too."""
     if usage.total >= token_budget:
         raise error(over_budget)
@@ -1301,25 +1303,12 @@ async def ask_json[T: BaseModel](
             usage.output_tokens + response.usage.output_tokens,
         )
         try:
-            return _parse(model, response.text), usage
+            return read_answer(response, lambda text: _parse(model, text)), usage
         except ValueError as exc:
             this_call = usage.total - spent_before
             if attempt == 1 or usage.total + this_call > token_budget:
                 raise error(failure) from exc
-            messages = [
-                *messages,
-                # No empty assistant turn: a refused answer (#279) can come back with no text
-                *(
-                    [Message(role="assistant", content=response.text[:4000])]
-                    if response.text
-                    else []
-                ),
-                Message(
-                    role="user",
-                    content=f"That answer is not valid ({exc}). Answer again with the JSON object "
-                    "only, in the shape the instructions give.",
-                ),
-            ]
+            messages, schema = second_try(messages, schema, response, exc)
     raise error(failure)  # pragma: no cover: the loop returns or raises
 
 

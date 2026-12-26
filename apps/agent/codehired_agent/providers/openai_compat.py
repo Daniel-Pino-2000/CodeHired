@@ -7,10 +7,12 @@ request and response shapes are the part worth seeing.
 
 import json
 import logging
+import math
 import re
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -34,6 +36,20 @@ DEFAULT_TIMEOUT = httpx.Timeout(90.0, connect=10.0)
 # Server-side failures that a later attempt can get past
 _TRANSIENT_STATUSES = frozenset({500, 502, 503, 504})
 
+# The server whose completion limit and reasoning effort are set for structured answers (#316).
+# Others get neither: Ollama has no low default to get past, and refuses `reasoning_effort` on
+# models without effort levels.
+_GROQ_HOST = "api.groq.com"
+# Before a call, Groq sets aside its prompt plus as many tokens as some recent answer took, up to
+# the call's limit (measured 2026-12-26). More than the free plan's tokens a minute is a 413,
+# however long one waits, so prompt and limit together stay under it. The limit is never less than
+# Groq's own default, which is what a call with none gets.
+_GROQ_TOKENS_PER_MINUTE = 8_000
+_GROQ_DEFAULT_LIMIT = 3_072
+# Measured with their schema: 3.7 to 3.9 on 15 resumes to read, 3.2 to 3.9 on one tailoring sent
+# three times (Groq doesn't always count a prompt the same)
+_BYTES_PER_TOKEN = 3.4
+
 # A tool call's standard fields; anything else is provider data to send back as it came
 _CALL_FIELDS = ("id", "type", "function", "index")
 
@@ -49,6 +65,7 @@ class OpenAICompatProvider:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._url = base_url.rstrip("/") + "/chat/completions"
+        self._is_groq = urlsplit(base_url).hostname == _GROQ_HOST
         self._model = model
         self._api_key = api_key
         self._timeout = timeout
@@ -149,7 +166,21 @@ class OpenAICompatProvider:
                     "strict": False,
                 },
             }
+            if self._is_groq:
+                body["max_completion_tokens"] = _groq_limit(messages, response_schema)
+                if response_schema.reasoning_effort:
+                    body["reasoning_effort"] = response_schema.reasoning_effort
         return body
+
+
+def _groq_limit(messages: list[Message], schema: JsonSchema) -> int:
+    """The completion limit of a structured call: the schema's, or what the prompt leaves of the
+    minute's tokens."""
+    if not schema.fit_the_minute:
+        return schema.max_tokens
+    texts = [*(m.content for m in messages), json.dumps(schema.schema)]
+    prompt = math.ceil(sum(len(t.encode()) for t in texts) / _BYTES_PER_TOKEN)
+    return min(schema.max_tokens, max(_GROQ_TOKENS_PER_MINUTE - prompt, _GROQ_DEFAULT_LIMIT))
 
 
 def _refused(response: httpx.Response) -> ChatResponse | None:
@@ -213,11 +244,39 @@ def _rejected_answer(error: dict[str, Any] | None) -> ChatResponse | None:
     answer in `failed_generation`; other servers pass such an answer through. Handing it back as
     the answer keeps every server the same: the caller validates it as it validates any answer and,
     when it isn't valid, asks once more (`tailor.ask_json`, `fitcheck.extract_requirements`). The
-    answer carries no usage, so the tokens of these calls are not counted."""
+    answer carries no usage, so the tokens of these calls are not counted.
+
+    An answer that reached the completion limit is refused with the same code and nothing that says
+    so (#316): `failed_generation` is empty when the reasoning took it all, or stops midway."""
     if error is None or error.get("code") != "json_validate_failed":
         return None
     generated = error.get("failed_generation")
-    return ChatResponse(text=generated if isinstance(generated, str) else "")
+    text = generated if isinstance(generated, str) else ""
+    return ChatResponse(text=text, refused=True, cut_off=_stops_midway(text))
+
+
+def _stops_midway(text: str) -> bool:
+    """Whether a JSON object never ends: no object at all, or one with a string or a bracket left
+    open."""
+    start = text.find("{")
+    if start == -1:
+        return not text.strip()
+    depth, in_string, escaped = 0, False, False
+    for char in text[start:]:
+        if escaped:
+            escaped = False
+        elif in_string:
+            escaped = char == "\\"
+            in_string = char != '"'
+        elif char == '"':
+            in_string = True
+        elif char in "{[":
+            depth += 1
+        elif char in "}]":
+            depth -= 1
+            if depth == 0:
+                return False
+    return True
 
 
 def _chunk_json(data: str) -> dict[str, Any]:
@@ -349,7 +408,8 @@ def _message_json(message: Message) -> dict[str, Any]:
 
 def _parse_response(data: Any) -> ChatResponse:
     body = cast(dict[str, Any], data)
-    message = cast(dict[str, Any], body["choices"][0]["message"])
+    choice = cast(dict[str, Any], body["choices"][0])
+    message = cast(dict[str, Any], choice["message"])
     calls: list[ToolCall] = []
     for index, raw in enumerate(cast(list[dict[str, Any]], message.get("tool_calls") or [])):
         function = cast(dict[str, Any], raw["function"])
@@ -377,6 +437,7 @@ def _parse_response(data: Any) -> ChatResponse:
             input_tokens=int(usage.get("prompt_tokens") or 0),
             output_tokens=int(usage.get("completion_tokens") or 0),
         ),
+        cut_off=choice.get("finish_reason") == "length",
     )
 
 

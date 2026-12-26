@@ -205,8 +205,27 @@ BOTH = pytest.mark.parametrize("joined", [False, True], ids=["file lines", "join
 EACH = pytest.mark.parametrize("case", CASES, ids=lambda c: c.key)
 
 
+DENSE = "dense-projects-bracketed-skills"
+
+
 @BOTH
-@EACH
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            c,
+            id=c.key,
+            marks=[
+                pytest.mark.xfail(
+                    strict=True, reason="#317: a skill with commas in its brackets is split there"
+                )
+            ]
+            if c.key == DENSE
+            else [],
+        )
+        for c in CASES
+    ],
+)
 def test_a_right_reading_leaves_nothing_unplaced(case: ParseCase, joined: bool) -> None:
     """Headings, header lines and skills lines aren't listed as lines to add."""
     lines = join_wrapped(file_lines(case)) if joined else file_lines(case)
@@ -391,14 +410,19 @@ def joined(text: str) -> list[str]:
     return [s.text for s in join_wrapped(resume_sources(text, max_lines=200))]
 
 
+# How many lines each case with wrapped bullets has too many. "React and TypeScript frontend..."
+# in the dense one stays apart: it goes on in a capital letter
+WRAPPED = {"wrapped-bullets": 4, DENSE: 6}
+
+
 @EACH
-def test_only_the_wrapped_case_has_lines_to_join(case: ParseCase) -> None:
+def test_only_the_wrapped_cases_have_lines_to_join(case: ParseCase) -> None:
     lines = [s.text for s in file_lines(case)]
-    if case.key != "wrapped-bullets":
+    if case.key not in WRAPPED:
         assert joined(case.resume_text) == lines
         return
     whole = [normalize(t) for t in joined(case.resume_text)]
-    assert len(whole) == len(lines) - 4
+    assert len(whole) == len(lines) - WRAPPED[case.key]
     items = [*case.expect.summary, *(b for r in case.expect.experience for b in r.bullets)]
     assert all(any(normalize(i) == normalize(item_text(t)) for t in whole) for i in items)
 

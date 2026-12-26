@@ -95,7 +95,25 @@ Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](http
   jobs in three steps where a model with parallel calls uses one. The loop handles both.
 - **Reasoning:** `gpt-oss` returns its reasoning in a separate `reasoning` field. The provider
   reads only `content` and `tool_calls`, so reasoning is neither shown nor sent back.
-  `reasoning_effort` (`low`, `medium`, `high`) is not sent: Groq's default is used.
+- **Reasoning effort and answer length (#316).** Reasoning counts toward the completion limit, which
+  was 3,072 tokens when none was sent (measured 2026-12-26; Groq's docs give no figure for this
+  model). A dense resume's reasoning used up 3,070 of them, so no JSON was written, and asking again
+  ended the same way. A structured answer (`JsonSchema` in `providers/base.py`) now says how much it
+  may take: `max_completion_tokens` 6,000, or what the prompt leaves of 8,000 when that is less,
+  and never under 3,072. Resume parsing also sends `reasoning_effort: "low"`; the other structured
+  calls and the chat send no effort, which is `medium`, as before. Only Groq gets the two fields.
+  Ollama takes no `reasoning_effort` for models without effort levels, and its requests are what
+  they were.
+- **What a call sets aside of the minute (measured 2026-12-26, not in Groq's docs):** its prompt plus
+  as many tokens as some recent answer of the account took, up to the call's limit. Past what is
+  left it is a 429 with a `retry-after`; past the whole 8,000 it is a **413**, however long one
+  waits. That happened to a tailoring's verifier with a flat limit of 6,000, so the prompt and
+  the limit are kept under 8,000 together (`_groq_limit`, estimated at 3.4 bytes a token).
+- **A cut-off answer comes in two shapes:** a 400 `json_validate_failed` with an empty or unfinished
+  `failed_generation`, or a **200** with `finish_reason: "length"` whose JSON has been closed, so it
+  reads as whole while its last fields are missing. Neither is used. The one retry
+  (`structured.py`) changes the request: low effort or, for a call that had it already, twice the
+  room. An answer that is merely invalid goes back with what is wrong, as before.
 - **Not accepted** (400 if present, per the docs): `logprobs`, `logit_bias` and `top_logprobs`.
   The docs list `messages[].name` too, but Groq accepts `name` on tool-result messages: the
   first real tool round trip (TOOL-01, tools v11, 2026-12-08) passed, so the provider needs no
@@ -353,7 +371,7 @@ Node/TypeScript/PostgreSQL profile against "Senior Backend Engineer (Node.js)"):
   answer built on a stored reading has `cached: true` and doesn't count against the rate limit.
   The old per-user cache table (`agent_fit_checks`) is no longer used; migration 020 emptied it (#156).
 - **Budget:** reading a posting is one model call of about 1,500 to 2,500 tokens (more with the
-  retry). The retry is skipped when it would pass `AGENT_FIT_CHECK_TOKEN_BUDGET` (16,000). On the
+  retry). The retry is skipped when it would pass `AGENT_FIT_CHECK_TOKEN_BUDGET` (24,000). On the
   hosted demo each reading also counts against the day's token budget; comparisons cost nothing:
   see [The hosted demo](#the-hosted-demo-127). `input_tokens` and `output_tokens` in the answer
   are what the reading cost, once for everyone.
@@ -445,7 +463,7 @@ only log line is the request's token count.
 Limits: signed-in users only (401), a resume with text (422; locally, without uploads, the file at
 `AGENT_RESUME_PATH`), the per-IP rate limit, the day's token budget, `AGENT_TAILOR_TOKEN_BUDGET`
 (24,000) per tailoring, and on the hosted demo `AGENT_TAILOR_CHAT_UNITS` (2) of the user's daily
-chat messages. A tailoring costs about 5,000 to 7,500 tokens on `qwen3:8b`, 8,000 to 10,000 with a
+chat messages, given back when it fails (#316). A tailoring costs about 5,000 to 7,500 tokens on `qwen3:8b`, 8,000 to 10,000 with a
 posting the fit check hasn't read yet (results in
 [agent_eval.md](agent_eval.md#tailoring-evaluation-135)).
 
@@ -697,8 +715,9 @@ user corrects the result and saves it.
   (`r1`, `e1`, `s1`, `b12`) that tailored lines cite ([above](#tailoring-from-the-structured-resume-135)).
 
 Limits: signed-in users only (401), an uploaded file with text (422), the per-IP rate limit, the
-day's token budget, `AGENT_RESUME_PARSE_TOKEN_BUDGET` (16,000) per read, and on the hosted demo
-`AGENT_RESUME_PARSE_CHAT_UNITS` (1) of the user's daily chat messages.
+day's token budget, `AGENT_RESUME_PARSE_TOKEN_BUDGET` (24,000) per read, and on the hosted demo
+`AGENT_RESUME_PARSE_CHAT_UNITS` (1) of the user's daily chat messages. A read that fails gives its
+message back (#316).
 
 A first local check (2026-12-14, `qwen3-8b-16k` on Ollama, the 13 fictional resumes of
 `evals/tailoring.json`, prompt v1): all 13 read, every role, school and degree they hold found,
@@ -811,7 +830,7 @@ strengthening hand their `removed` list over once the document is done.
 | `model` | The model's name |
 | `input_tokens`, `output_tokens` | As the provider reported them; 0 for a call that failed |
 | `latency_ms` | Wall time, the per-minute 429 waits included |
-| `outcome` | `ok`, `rate-limited` (per minute), `daily-limit`, `error`, or `paused` (refused by the pause switch before any call) |
+| `outcome` | `ok`, `rate-limited` (per minute), `daily-limit`, `error` (a structured answer the server refused or cut off included, #316), or `paused` (refused by the pause switch before any call) |
 | `retries` | Per-minute 429s waited out before the answer |
 | `claims_removed`, `verifier_removed` | Tailoring and strengthening, on the request's last call: lines the code checks and the verifier model removed from the document |
 

@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -12,9 +13,11 @@ from pydantic import BaseModel
 
 from codehired_agent.config import Settings
 from codehired_agent.fitcheck import FitCheckError, extract_requirements
+from codehired_agent.hosted import GROQ_BASE_URL
 from codehired_agent.models import JobDetail
 from codehired_agent.providers import OpenAICompatProvider, provider_from_settings
 from codehired_agent.providers.base import (
+    MAX_ANSWER_TOKENS,
     JsonSchema,
     Message,
     ProviderError,
@@ -24,7 +27,9 @@ from codehired_agent.providers.base import (
     ToolSpec,
     Usage,
 )
-from codehired_agent.tailor import ask_json
+from codehired_agent.resume_parse import parse_resume
+from codehired_agent.structured import CUT_OFF_MESSAGE
+from codehired_agent.tailor import TailorError, ask_json
 from tests.conftest import job_detail_json
 
 BASE_URL = "http://llm.test/v1/"
@@ -463,6 +468,7 @@ COUNT_SCHEMA = JsonSchema(
     "answer",
     {"type": "object", "properties": {"count": {"type": "integer"}}, "required": ["count"]},
 )
+LOW_EFFORT = replace(COUNT_SCHEMA, reasoning_effort="low")
 
 
 JOB = JobDetail.model_validate(job_detail_json(description="Python and SQL, 3 years."))
@@ -552,13 +558,12 @@ async def test_a_refused_answer_that_is_valid_needs_no_second_call(llm: respx.Mo
     assert route.call_count == 1
 
 
-@pytest.mark.parametrize("generated", ['{"count": "seven"', ""])
 async def test_a_refused_answer_that_is_not_valid_is_asked_for_once_more(
-    llm: respx.MockRouter, generated: str
+    llm: respx.MockRouter,
 ) -> None:
     route = llm.post("chat/completions").mock(
         side_effect=[
-            httpx.Response(400, json=json_validate_failed(generated)),
+            httpx.Response(400, json=json_validate_failed('{"count": "seven"}')),
             httpx.Response(200, json=completion({"role": "assistant", "content": '{"count": 7}'})),
         ]
     )
@@ -574,10 +579,181 @@ async def test_a_refused_answer_that_is_not_valid_is_asked_for_once_more(
 
     assert answer.count == 7
     retry = json.loads(route.calls.last.request.content)["messages"]
-    # The refused answer goes back with the correction; an empty one isn't sent as a turn
-    roles = [m["role"] for m in retry]
-    assert roles == (["user", "assistant", "user"] if generated else ["user", "user"])
+    # The refused answer goes back with the correction
+    assert [m["role"] for m in retry] == ["user", "assistant", "user"]
     assert "not valid" in retry[-1]["content"]
+
+
+# --- Answers cut off at the completion limit (#316) --------------------------------------------
+
+
+def cut_off_with_200(content: str) -> httpx.Response:
+    """Groq's other answer to a cut-off: 200, `finish_reason: "length"`, the JSON closed for the
+    model, so it reads as a whole one."""
+    body = completion({"role": "assistant", "content": content})
+    body["choices"][0]["finish_reason"] = "length"
+    return httpx.Response(200, json=body)
+
+
+@pytest.fixture
+def groq() -> Any:
+    with respx.mock(base_url=GROQ_BASE_URL, assert_all_mocked=True) as router:
+        yield router
+
+
+async def ask_count(base_url: str, schema: JsonSchema = COUNT_SCHEMA) -> int:
+    answer, _ = await ask_json(
+        OpenAICompatProvider(base_url, "m"),
+        [Message(role="user", content="How many?")],
+        schema,
+        Count,
+        Usage(),
+        token_budget=10_000,
+    )
+    return answer.count
+
+
+def sent(route: respx.Route) -> list[dict[str, Any]]:
+    return [json.loads(c.request.content) for c in route.calls]
+
+
+async def test_groq_is_told_the_limit_and_the_effort_of_a_structured_answer(
+    groq: respx.MockRouter,
+) -> None:
+    route = groq.post("chat/completions").respond(
+        json=completion({"role": "assistant", "content": '{"count": 7}'})
+    )
+    await ask_count(GROQ_BASE_URL)
+    await ask_count(GROQ_BASE_URL, replace(COUNT_SCHEMA, max_tokens=900, reasoning_effort="low"))
+    await OpenAICompatProvider(GROQ_BASE_URL, "m").complete([], [SEARCH])
+
+    default, low, chat = sent(route)
+    # No effort sent: the model's default
+    assert default["max_completion_tokens"] == MAX_ANSWER_TOKENS
+    assert "reasoning_effort" not in default
+    assert (low["max_completion_tokens"], low["reasoning_effort"]) == (900, "low")
+    # A chat step is as before
+    assert "max_completion_tokens" not in chat
+
+
+async def test_a_long_prompt_leaves_room_for_itself_in_the_minute(groq: respx.MockRouter) -> None:
+    """Groq answers 413 when the prompt and the limit pass the free plan's 8,000 tokens a minute."""
+    route = groq.post("chat/completions").respond(
+        json=completion({"role": "assistant", "content": '{"count": 7}'})
+    )
+    provider = OpenAICompatProvider(GROQ_BASE_URL, "m")
+    # About 3,750 and 7,500 tokens, at the 3.8 bytes a token measured
+    for size in (14_250, 28_500):
+        message = Message(role="user", content="x" * size)
+        await provider.complete([message], [], response_schema=COUNT_SCHEMA)
+    await provider.complete([message], [], response_schema=LOW_EFFORT.after_cut_off())
+
+    long, longer, retry = [body["max_completion_tokens"] for body in sent(route)]
+    assert 3_500 < long < 8_000 - 3_750
+    assert longer == 3_072  # never less than Groq's own default
+    assert retry == 2 * MAX_ANSWER_TOKENS
+
+
+async def test_other_servers_get_neither(llm: respx.MockRouter) -> None:
+    """Ollama refuses `reasoning_effort` on models without effort levels, and has no low limit."""
+    route = llm.post("chat/completions").mock(
+        side_effect=[
+            cut_off_with_200('{"count": 1}'),
+            httpx.Response(200, json=completion({"role": "assistant", "content": '{"count": 7}'})),
+        ]
+    )
+    assert await ask_count(BASE_URL, replace(COUNT_SCHEMA, reasoning_effort="low")) == 7
+    for body in sent(route):
+        assert set(body) == {"model", "messages", "response_format"}
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        # The reasoning took it all, or the JSON stops midway
+        httpx.Response(400, json=json_validate_failed("")),
+        httpx.Response(400, json=json_validate_failed('{"count": 7, "note": "a } in')),
+        httpx.Response(400, json=json_validate_failed('{"notes": [{"a": 1}')),
+        # Valid on its face, but it isn't what the model was going to say
+        cut_off_with_200('{"count": 1}'),
+        cut_off_with_200(""),
+    ],
+    ids=["empty", "open string", "open bracket", "closed for it", "empty 200"],
+)
+async def test_a_cut_off_answer_is_asked_for_again_with_less_reasoning(
+    groq: respx.MockRouter, first: httpx.Response
+) -> None:
+    route = groq.post("chat/completions").mock(
+        side_effect=[
+            first,
+            httpx.Response(200, json=completion({"role": "assistant", "content": '{"count": 7}'})),
+        ]
+    )
+    assert await ask_count(GROQ_BASE_URL) == 7
+
+    before, retry = sent(route)
+    assert "reasoning_effort" not in before
+    assert retry["reasoning_effort"] == "low"
+    assert retry["max_completion_tokens"] == before["max_completion_tokens"]
+    # Half an answer isn't sent back
+    assert retry["messages"] == [
+        *before["messages"],
+        {"role": "user", "content": CUT_OFF_MESSAGE},
+    ]
+
+
+async def test_with_little_reasoning_already_the_retry_gets_more_room(
+    groq: respx.MockRouter,
+) -> None:
+    route = groq.post("chat/completions").mock(
+        side_effect=[
+            cut_off_with_200('{"count": 1}'),
+            httpx.Response(200, json=completion({"role": "assistant", "content": '{"count": 7}'})),
+        ]
+    )
+    assert await ask_count(GROQ_BASE_URL, LOW_EFFORT) == 7
+
+    before, retry = sent(route)
+    assert retry["reasoning_effort"] == before["reasoning_effort"] == "low"
+    assert retry["max_completion_tokens"] == 2 * before["max_completion_tokens"]
+
+
+async def test_an_answer_cut_off_twice_is_an_error(groq: respx.MockRouter) -> None:
+    route = groq.post("chat/completions").mock(
+        side_effect=[cut_off_with_200('{"count": 1}'), cut_off_with_200('{"count": 1}')]
+    )
+    with pytest.raises(TailorError, match="could not be read"):
+        await ask_count(GROQ_BASE_URL)
+    assert route.call_count == 2
+
+
+async def test_the_fit_check_asks_a_cut_off_answer_again_with_less_reasoning(
+    groq: respx.MockRouter,
+) -> None:
+    report = completion({"role": "assistant", "content": '{"findings": [], "not_stated": []}'})
+    route = groq.post("chat/completions").mock(
+        side_effect=[
+            cut_off_with_200('{"findings": [], "not_stated": []}'),
+            httpx.Response(200, json=report),
+        ]
+    )
+    await extract_requirements(OpenAICompatProvider(GROQ_BASE_URL, "m"), JOB, token_budget=24_000)
+
+    before, retry = sent(route)
+    assert "reasoning_effort" not in before
+    assert retry["reasoning_effort"] == "low"
+
+
+async def test_a_resume_is_read_with_little_reasoning(groq: respx.MockRouter) -> None:
+    route = groq.post("chat/completions").respond(
+        json=completion({"role": "assistant", "content": '{"name": "Ana Smith"}'})
+    )
+    provider = OpenAICompatProvider(GROQ_BASE_URL, "m")
+    await parse_resume(provider, "Ana Smith", uploaded_at="", token_budget=24_000)
+
+    [body] = sent(route)
+    assert body["reasoning_effort"] == "low"
+    assert body["max_completion_tokens"] == MAX_ANSWER_TOKENS
 
 
 async def test_the_fit_check_asks_once_more_after_a_refused_answer(llm: respx.MockRouter) -> None:

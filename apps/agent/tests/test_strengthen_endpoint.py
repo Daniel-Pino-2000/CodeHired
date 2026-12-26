@@ -119,6 +119,17 @@ async def test_strengthening_takes_the_same_daily_messages_as_tailoring(
     assert "Strengthening your resume counts as 2 of your 3" in used_up.json()["detail"]
 
 
+async def test_strengthening_that_fails_takes_no_messages(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    mock_targets(api)
+    script = [answer("?"), answer("?"), answer('{"suggestions": []}')]
+    agent = make_agent(ScriptedProvider(script), agent_chats_per_user_per_day=2)
+
+    assert (await post(agent, "/agent/strengthen")).status_code == 502
+    assert (await post(agent, "/agent/strengthen")).status_code == 200
+
+
 async def test_an_unverified_account_gets_403_without_a_model_call(
     make_agent: AgentFactory, api: respx.MockRouter
 ) -> None:

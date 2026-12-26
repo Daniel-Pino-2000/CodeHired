@@ -10,7 +10,7 @@ import respx
 
 from codehired_agent.claims import resume_sources
 from codehired_agent.models import StructuredResume
-from codehired_agent.providers.scripted import ScriptedProvider, answer
+from codehired_agent.providers.scripted import Broken, ScriptedProvider, answer
 from codehired_agent.resume_parse import (
     DroppedField,
     ModelResume,
@@ -258,6 +258,17 @@ async def test_a_parse_takes_one_of_the_users_daily_messages(
 
     assert used_up.status_code == 429
     assert "1 of your 1 daily agent messages" in used_up.json()["detail"]
+
+
+async def test_a_parse_that_fails_takes_no_message(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    """#316: a resume that couldn't be read used up the day's messages, one try at a time."""
+    mock_api(api)
+    script = [answer("?"), answer("?"), Broken(), answer(reading())]
+    agent = make_agent(ScriptedProvider(script), agent_chats_per_user_per_day=1)
+
+    assert [(await post(agent)).status_code for _ in range(4)] == [502, 502, 200, 429]
 
 
 async def test_finds_a_missing_header_and_places_plain_headings_and_the_skills_line() -> None:

@@ -264,7 +264,11 @@ class ModelResume(BaseModel):
     headings: LineIds = Field(default_factory=lambda: [])
 
 
-PARSE_SCHEMA = JsonSchema(name="resume", schema=ModelResume.model_json_schema())
+# Little reasoning (#316): saying where each line goes is copying, and at the default effort a dense
+# resume's reasoning alone filled the answer, line by line. docs/agent_eval.md has both compared.
+PARSE_SCHEMA = JsonSchema(
+    name="resume", schema=ModelResume.model_json_schema(), reasoning_effort="low"
+)
 
 
 # --- What the endpoint answers with ------------------------------------------------------------
