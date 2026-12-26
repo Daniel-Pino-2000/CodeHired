@@ -1,4 +1,4 @@
-import type { StructuredResume } from '@codehired/shared/api'
+import type { ResumeItem, StructuredResume } from '@codehired/shared/api'
 import type { TailorSuggestion } from '../services/agent.ts'
 import type { DocumentParagraph } from './documents.ts'
 import type { ResumeLine } from './tailorExport.ts'
@@ -25,6 +25,8 @@ export interface DraftLine {
   text: string
   // Taken out by the user
   removed: boolean
+  // A project's title line, over its bullets: downloaded like a role's heading, with no bullet
+  title?: boolean
 }
 
 export interface DraftEntry {
@@ -108,7 +110,7 @@ function applyChanges (sections: DraftSection[], suggestions: TailorSuggestion[]
 // The structured resume the user reviewed: name, headline and contact lines, then each part under
 // its heading, as the download lays it out
 export function structuredDraft (resume: StructuredResume, contact: string[], suggestions: TailorSuggestion[]): ResumeDraft {
-  const items = (list: { id: string, text: string }[]) => list.map((item) => line(item.id, item.text))
+  const items = (list: ResumeItem[]) => list.map((item) => ({ ...line(item.id, item.text), ...(item.title && { title: true }) }))
   const top = [
     ...(resume.name.trim() ? [line('name', resume.name)] : []),
     ...(resume.headline.trim() ? [line('headline', resume.headline)] : []),
@@ -292,7 +294,8 @@ export function draftParagraphs (draft: ResumeDraft): DocumentParagraph[] {
       const lines = entry.lines.filter(inResume).map((l): DocumentParagraph => {
         const text = l.text.trim()
         // The name is the structured resume's own first line; the file's lines have no name to find
-        return section.key === 'top' && l.key === 'name' ? { text, kind: 'name' } : `${entry.bullet ? '• ' : ''}${text}`
+        if (section.key === 'top' && l.key === 'name') return { text, kind: 'name' }
+        return l.title ? { text, kind: 'entry' } : `${entry.bullet ? '• ' : ''}${text}`
       })
       if (entry.heading) block.push({ text: entry.heading, kind: 'entry' })
       block.push(...lines)

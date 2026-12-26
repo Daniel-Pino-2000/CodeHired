@@ -969,6 +969,202 @@
         ]
       },
       "unplacedOk": ["Tampa, FL | [phone] | [email] | [link] | [link] | Portfolio"]
+    },
+    {
+      "key": "word-projects",
+      "note": "A Word file's text (#317): each paragraph on one line, however long, with the bullet the API gives its list paragraphs. Three projects with one to three bullets that end in no full stop, one title with no separator; honours on the school's line; skills with lists in brackets.",
+      "lines": [
+        "IDRIS CALLOWAY",
+        "Mobile and Backend Developer",
+        "Leeds, UK | idris.calloway@example.com | 555-555-0177 | linkedin.com/in/idris-example",
+        "SUMMARY",
+        "Developer who ships small apps end to end, from the database to the store listing, and writes down how they work for the next person.",
+        "PROJECTS",
+        "Tidepool | Swift, SwiftUI, PostgreSQL | App Store",
+        "• Built an offline tide-table app for 140 harbours with SwiftUI widgets, a watch face and a harbour search that works with no signal",
+        "• Wrote the import job that reads yearly tide files from three agencies, checks each against the last year and flags gaps before release",
+        "• Cut the app's start time from 2.1 to 0.6 seconds by loading only the harbours near the user",
+        "Loomwork, a pattern designer for weavers",
+        "• Designed a canvas editor in TypeScript that turns a drawn pattern into loom instructions, with undo across sessions",
+        "• Shared patterns through a small Go API used by 60 weavers in a local guild",
+        "Night Bus Radio | Python, FastAPI, Redis",
+        "• Ran a request-a-song page for a community station, holding 900 listeners on one small server",
+        "WORK EXPERIENCE",
+        "Junior Developer, Harrow & Finch Software, Leeds, Mar 2023 - Present",
+        "• Maintain the booking API in Go for 35 village halls and answer the support rota one week in four",
+        "• Moved nightly reports from cron scripts to a queue with retries, ending a run of missed reports",
+        "EDUCATION",
+        "BSc Computing, 2022",
+        "University of Aldermoor | Leeds, UK | First-Class Honours, GPA 3.9 | Dean's List",
+        "SKILLS",
+        "Languages: Swift, Go, Python, TypeScript",
+        "Tools: PostgreSQL, Redis, CI (GitHub Actions, Fastlane), testing (XCTest, pytest), Docker"
+      ],
+      "expect": {
+        "name": "IDRIS CALLOWAY",
+        "headline": "Mobile and Backend Developer",
+        "summary": [
+          "Developer who ships small apps end to end, from the database to the store listing, and writes down how they work for the next person."
+        ],
+        "experience": [
+          {
+            "title": "Junior Developer",
+            "company": "Harrow & Finch Software",
+            "location": "Leeds",
+            "start": "Mar 2023",
+            "end": "Present",
+            "bullets": [
+              "Maintain the booking API in Go for 35 village halls and answer the support rota one week in four",
+              "Moved nightly reports from cron scripts to a queue with retries, ending a run of missed reports"
+            ]
+          }
+        ],
+        "education": [
+          {
+            "school": "University of Aldermoor",
+            "degree": "BSc Computing",
+            "end": "2022",
+            "details": [
+              "First-Class Honours, GPA 3.9",
+              "Dean's List"
+            ]
+          }
+        ],
+        "skills": [
+          "Swift",
+          "Go",
+          "Python",
+          "TypeScript",
+          "PostgreSQL",
+          "Redis",
+          [
+            "CI (GitHub Actions, Fastlane)",
+            "CI"
+          ],
+          [
+            "testing (XCTest, pytest)",
+            "testing"
+          ],
+          "Docker"
+        ],
+        "sections": [
+          {
+            "heading": "PROJECTS",
+            "items": [
+              "Tidepool | Swift, SwiftUI, PostgreSQL | App Store",
+              "Built an offline tide-table app for 140 harbours with SwiftUI widgets, a watch face and a harbour search that works with no signal",
+              "Wrote the import job that reads yearly tide files from three agencies, checks each against the last year and flags gaps before release",
+              "Cut the app's start time from 2.1 to 0.6 seconds by loading only the harbours near the user",
+              "Loomwork, a pattern designer for weavers",
+              "Designed a canvas editor in TypeScript that turns a drawn pattern into loom instructions, with undo across sessions",
+              "Shared patterns through a small Go API used by 60 weavers in a local guild",
+              "Night Bus Radio | Python, FastAPI, Redis",
+              "Ran a request-a-song page for a community station, holding 900 listeners on one small server"
+            ]
+          }
+        ]
+      },
+      "unplacedOk": [
+        "Leeds, UK | [email] | [phone] | [link]"
+      ]
+    },
+    {
+      "key": "word-projects-no-bullets",
+      "note": "The same Word file uploaded before #317: its stored text has no bullet marks, so only the paragraphs say where a project's bullets start.",
+      "lines": [
+        "IDRIS CALLOWAY",
+        "Mobile and Backend Developer",
+        "Leeds, UK | idris.calloway@example.com | 555-555-0177 | linkedin.com/in/idris-example",
+        "SUMMARY",
+        "Developer who ships small apps end to end, from the database to the store listing, and writes down how they work for the next person.",
+        "PROJECTS",
+        "Tidepool | Swift, SwiftUI, PostgreSQL | App Store",
+        "Built an offline tide-table app for 140 harbours with SwiftUI widgets, a watch face and a harbour search that works with no signal",
+        "Wrote the import job that reads yearly tide files from three agencies, checks each against the last year and flags gaps before release",
+        "Cut the app's start time from 2.1 to 0.6 seconds by loading only the harbours near the user",
+        "Loomwork, a pattern designer for weavers",
+        "Designed a canvas editor in TypeScript that turns a drawn pattern into loom instructions, with undo across sessions",
+        "Shared patterns through a small Go API used by 60 weavers in a local guild",
+        "Night Bus Radio | Python, FastAPI, Redis",
+        "Ran a request-a-song page for a community station, holding 900 listeners on one small server",
+        "WORK EXPERIENCE",
+        "Junior Developer, Harrow & Finch Software, Leeds, Mar 2023 - Present",
+        "Maintain the booking API in Go for 35 village halls and answer the support rota one week in four",
+        "Moved nightly reports from cron scripts to a queue with retries, ending a run of missed reports",
+        "EDUCATION",
+        "BSc Computing, 2022",
+        "University of Aldermoor | Leeds, UK | First-Class Honours, GPA 3.9 | Dean's List",
+        "SKILLS",
+        "Languages: Swift, Go, Python, TypeScript",
+        "Tools: PostgreSQL, Redis, CI (GitHub Actions, Fastlane), testing (XCTest, pytest), Docker"
+      ],
+      "expect": {
+        "name": "IDRIS CALLOWAY",
+        "headline": "Mobile and Backend Developer",
+        "summary": [
+          "Developer who ships small apps end to end, from the database to the store listing, and writes down how they work for the next person."
+        ],
+        "experience": [
+          {
+            "title": "Junior Developer",
+            "company": "Harrow & Finch Software",
+            "location": "Leeds",
+            "start": "Mar 2023",
+            "end": "Present",
+            "bullets": [
+              "Maintain the booking API in Go for 35 village halls and answer the support rota one week in four",
+              "Moved nightly reports from cron scripts to a queue with retries, ending a run of missed reports"
+            ]
+          }
+        ],
+        "education": [
+          {
+            "school": "University of Aldermoor",
+            "degree": "BSc Computing",
+            "end": "2022",
+            "details": [
+              "First-Class Honours, GPA 3.9",
+              "Dean's List"
+            ]
+          }
+        ],
+        "skills": [
+          "Swift",
+          "Go",
+          "Python",
+          "TypeScript",
+          "PostgreSQL",
+          "Redis",
+          [
+            "CI (GitHub Actions, Fastlane)",
+            "CI"
+          ],
+          [
+            "testing (XCTest, pytest)",
+            "testing"
+          ],
+          "Docker"
+        ],
+        "sections": [
+          {
+            "heading": "PROJECTS",
+            "items": [
+              "Tidepool | Swift, SwiftUI, PostgreSQL | App Store",
+              "Built an offline tide-table app for 140 harbours with SwiftUI widgets, a watch face and a harbour search that works with no signal",
+              "Wrote the import job that reads yearly tide files from three agencies, checks each against the last year and flags gaps before release",
+              "Cut the app's start time from 2.1 to 0.6 seconds by loading only the harbours near the user",
+              "Loomwork, a pattern designer for weavers",
+              "Designed a canvas editor in TypeScript that turns a drawn pattern into loom instructions, with undo across sessions",
+              "Shared patterns through a small Go API used by 60 weavers in a local guild",
+              "Night Bus Radio | Python, FastAPI, Redis",
+              "Ran a request-a-song page for a community station, holding 900 listeners on one small server"
+            ]
+          }
+        ]
+      },
+      "unplacedOk": [
+        "Leeds, UK | [email] | [phone] | [link]"
+      ]
     }
   ]
 }

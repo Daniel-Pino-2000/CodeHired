@@ -685,6 +685,27 @@ user corrects the result and saves it.
   with one field and no degree or details, is dropped with its field; a role or degree with no
   items whose fields all repeat another entry's (a model often writes the last role twice) is left
   out. A skill's group label goes ("Frontend: React" is React).
+- **One item per bullet, whatever the model groups** (#317). A model often gives a whole project,
+  its title line and every bullet, as one item. Code reads from the lines where one ends
+  (`with_layout`): a new item starts at each bullet mark, and at a line without one that doesn't
+  go on from the line above. It goes on when it starts in lower case, or the line above ends in
+  the middle of a phrase ("... tests) and a") or, in a file whose lines are wrapped, is nearly
+  full; never when either looks like a title (`Name | tools`, a year). In a role, where there are
+  no titles, two lines the model joined under one bullet stay joined. An unmarked line right above
+  a bullet is a **title** (`title: true` on the item; in text with no marks, a line with `|` above
+  one without): the review page shows it in bold and can turn it on or off, and the download prints
+  it like a role's heading, over its bullets. Tailoring reads it as a line like the rest.
+- **Word files keep their bullets** (#317, `apps/api/src/resume/extract.ts`): a bullet in Word is
+  list formatting, so its text had none. The API now writes "• " before each paragraph in a
+  bulleted list, its own or its style's ("List Bullet"); numbered lists and headings get none. **A
+  file uploaded before keeps its stored text, without marks**: read again, each paragraph is an
+  item, since a Word file's lines aren't wrapped. A resume already reviewed stays as it was saved.
+- **A bracketed list stays with its skill** (#317): "LLM APIs (Groq, Ollama)" is one skill of up to
+  120 characters, in the parse, on the review page and in a tailored skills list. One that is
+  longer, or that no line has that way, becomes the skill and each member. No skill has half a pair
+  of brackets.
+- **Honours on the school's line** (#317): the parts between `|` or `·` that name a GPA, honours, a
+  dean's list, a scholarship, a thesis or coursework become details of the degree, word for word.
 - **No line goes missing without a word** (#304): the answer lists every field dropped and every
   line placed nowhere, and the page shows both, to put back where they belong. What the model
   calls a line doesn't count, only where its text ended up: a line is placed when it is an item,
@@ -699,8 +720,9 @@ user corrects the result and saves it.
   header field, so "Data Engineer · [email]" gives the headline "Data Engineer".
 - **Wrapped lines are joined first** (`join_wrapped`, #304), so there is less to lose count of:
   only a bullet or a summary line, nearly as long as the longest line (70%, at least 45
-  characters) and ending no sentence, with a next line that goes on in lower case and has no
-  bullet, year or separator. The rest is left to the model, which may still join lines itself. A
+  characters) and ending no sentence, with a next line that goes on in lower case (or in a capital, when the
+  line above ends in the middle of a phrase or the next one ends a sentence) and has no bullet,
+  year or separator. The rest is left to the model, which may still join lines itself. A
   line over 500 characters is cut, and the page says the resume was only partly read.
 - **Untrusted input**: the prompt says the resume is data, and since every kept word is the
   file's own, a line that gives instructions can at worst land in the wrong place, in front of

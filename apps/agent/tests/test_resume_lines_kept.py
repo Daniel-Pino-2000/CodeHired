@@ -46,6 +46,9 @@ def right_reading(case: ParseCase, lines: Sequence[Source]) -> Reading:
     def items(expected: Sequence[str]) -> list[list[str]]:
         found: list[list[str]] = []
         for text in expected:
+            if any(normalize(text) in map(str.strip, t.split("|")[1:]) for t in texts):
+                # Honours on the school's line: code takes them from there, not the model (#317)
+                continue
             span = next(
                 range(i, j)
                 for i in range(len(lines))
@@ -209,23 +212,7 @@ DENSE = "dense-projects-bracketed-skills"
 
 
 @BOTH
-@pytest.mark.parametrize(
-    "case",
-    [
-        pytest.param(
-            c,
-            id=c.key,
-            marks=[
-                pytest.mark.xfail(
-                    strict=True, reason="#317: a skill with commas in its brackets is split there"
-                )
-            ]
-            if c.key == DENSE
-            else [],
-        )
-        for c in CASES
-    ],
-)
+@EACH
 def test_a_right_reading_leaves_nothing_unplaced(case: ParseCase, joined: bool) -> None:
     """Headings, header lines and skills lines aren't listed as lines to add."""
     lines = join_wrapped(file_lines(case)) if joined else file_lines(case)
@@ -238,6 +225,47 @@ def test_a_right_reading_leaves_nothing_unplaced(case: ParseCase, joined: bool) 
     assert left == []
     assert parse.dropped == []
     assert lost_lines(case.resume_text, parse) == []
+
+
+def regrouped(reading: Reading, how: str) -> Reading:
+    """The reading with the items of each section in one group, or in the groups a model made of
+    the dense resume's projects: one for each project (#317)."""
+    sections: list[Reading] = []
+    for section in reading["sections"]:
+        items: list[list[str]] = section["items"]
+        if how == "all in one":
+            items = [list(itertools.chain(*items))]
+        elif how == "two in one":
+            items = [list(itertools.chain(*pair)) for pair in itertools.batched(items, 2)]
+        sections.append({**section, "items": items})
+    return {**reading, "sections": sections}
+
+
+@BOTH
+@EACH
+@pytest.mark.parametrize("how", ["all in one", "two in one"])
+def test_items_given_as_one_come_back_apart(case: ParseCase, joined: bool, how: str) -> None:
+    """#317: a model gives a whole project, or a whole section, as one item."""
+    lines = join_wrapped(file_lines(case)) if joined else file_lines(case)
+    right = right_reading(case, lines)
+
+    parse = outcome(regrouped(right, how), lines)
+
+    assert parse.resume == outcome(right, lines).resume
+    got = [[normalize(i.text) for i in s.items] for s in parse.resume.sections]
+    assert got == [[normalize(i) for i in s.items] for s in case.expect.sections]
+
+
+@pytest.mark.parametrize(
+    "key", ["classic-one-line-roles", "wrapped-bullets", DENSE, "word-projects"]
+)
+def test_a_roles_bullets_given_as_one_come_back_apart(key: str) -> None:
+    case = next(c for c in CASES if c.key == key)
+    lines = join_wrapped(file_lines(case))
+    right = right_reading(case, lines)
+    one = [{**r, "bullets": [list(itertools.chain(*r["bullets"]))]} for r in right["experience"]]
+
+    assert outcome({**right, "experience": one}, lines).resume == outcome(right, lines).resume
 
 
 @BOTH
@@ -410,9 +438,9 @@ def joined(text: str) -> list[str]:
     return [s.text for s in join_wrapped(resume_sources(text, max_lines=200))]
 
 
-# How many lines each case with wrapped bullets has too many. "React and TypeScript frontend..."
-# in the dense one stays apart: it goes on in a capital letter
-WRAPPED = {"wrapped-bullets": 4, DENSE: 6}
+# How many lines each case with wrapped bullets has too many. In the dense one, "React and
+# TypeScript frontend..." goes on in a capital, after a line that ends in "and a"
+WRAPPED = {"wrapped-bullets": 4, DENSE: 7}
 
 
 @EACH
@@ -446,6 +474,8 @@ BULLET = "- Built the payments service that settles card transactions for mercha
         (BULLET, "iOS Engineer at Pocketly", ""),
         (BULLET, "dbt Labs, Philadelphia", ""),
         (BULLET, "adidas | Portland, OR", ""),
+        (BULLET, "Software Developer at Granary Foods Inc.", ""),
+        (BULLET, "Recipe Box, a meal planner", "- Built it in React"),
         (BULLET, "skills", ""),
         (f"{BULLET}.", "and wrote its runbooks", ""),
         ("- Built the payments service", "and wrote its runbooks", BULLET),

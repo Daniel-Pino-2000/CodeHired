@@ -48,6 +48,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from codehired_agent.claims import (
+    MAX_SKILL_CHARS,
     SOURCE_IDS,
     Problem,
     Source,
@@ -62,6 +63,7 @@ from codehired_agent.claims import (
     source_text,
     speaks_for_candidate,
     split_sentences,
+    split_skills,
     without_bullet,
 )
 from codehired_agent.claims import skills as named_skills
@@ -678,9 +680,14 @@ def leading_label(text: str) -> str:
 def _skill_names(text: str) -> list[str]:
     seen: set[str] = set()
     found: list[str] = []
-    for raw in _SKILL_SPLIT.split(_SKILLS_LINE.sub("", text)):
+    for raw in split_skills(_SKILLS_LINE.sub("", text)):
         name = " ".join(raw.strip(" .").split())
-        if name and len(name) <= 60 and name.casefold() not in seen and len(found) < MAX_SKILLS:
+        if (
+            name
+            and len(name) <= MAX_SKILL_CHARS
+            and name.casefold() not in seen
+            and len(found) < MAX_SKILLS
+        ):
             seen.add(name.casefold())
             found.append(name)
     return found

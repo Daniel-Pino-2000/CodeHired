@@ -2079,7 +2079,7 @@ have to fix in review.
 
 ### The cases
 
-`apps/agent/evals/parsing.json`: 13 fictional resumes, one string per line as a PDF's or DOCX's
+`apps/agent/evals/parsing.json`: 15 fictional resumes, one string per line as a PDF's or DOCX's
 text gives them, each with its expected structured resume, written before the first run. A test
 checks that every expected field is the resume's own text, so a typo in the case file can't read
 as the model's miss.
@@ -2099,6 +2099,8 @@ as the model's miss.
 | `accents-dates-right` | Accented names and places; dates pushed right on the title line, the employer on the next |
 | `contact-block-freelance` | Four lines of contact details; "Self-employed"; `iOS Engineer at Pocketly` |
 | `dense-projects-bracketed-skills` | A full page (#316): long wrapped bullets, three projects with their stack on the title line, grouped skills with notes in brackets |
+| `word-projects` | A Word file's text (#317): paragraphs that are never wrapped and end in no full stop, three projects with one to three bullets, honours on the school's line, skills with lists in brackets |
+| `word-projects-no-bullets` | The same file as the API read it before #317, with no bullet marks |
 
 ### Metrics
 
@@ -2318,6 +2320,30 @@ for the answer. All 13 cases on Groq `openai/gpt-oss-120b`, one run, prompt v1, 
   Every field, bullet and skill came out the same; one project kept a line less. A two-page one
   (115 lines) took 3,315, and 7,246 with its prompt: about the most the free plan's 8,000 tokens a
   minute allow in one call.
+
+### After #317: projects split in code (2026-12-26)
+
+Where a project's title and each bullet end is now read from the lines, a bracketed list stays with
+its skill, and honours on the school's line are kept
+([agent.md](agent.md#resume-parsing-the-structured-resume-the-user-reviews-135)). The prompt didn't
+change. The three project cases and the two others with sections, on Groq `openai/gpt-oss-120b`:
+
+| Case: fields right | Before | **After #317** |
+| --- | --- | --- |
+| `dense-projects-bracketed-skills` | 81% (51/63) | **100% (63/63)** |
+| `word-projects` (new) | | **100% (34/34)** |
+| `word-projects-no-bullets` (new) | | 91% (31/34) twice, then **100% (34/34)** |
+| `bootcamp-projects-certs` | 97% (37/38) | 97% (37/38), the same miss |
+| `grad-student-details` | 100% (34/34) | 100% (34/34) |
+
+- **`word-projects-no-bullets` was run three times**: the model gave the school's line, honours and
+  all, once as a detail of the degree and once as the school's name, and both times the school and
+  its honours were lost. Code now reads both; each has a unit test, and the third run was right.
+- **A real dense page (54 lines), not in the repository:** its 4 projects and 12 bullets are 16
+  items, and no skill has an unmatched bracket.
+- The other ten cases weren't run: the model reads exactly the same text for them as before.
+- However a model groups the lines of a section, all in one or two by two, a test on every case
+  checks that the same items come back.
 
 ## From user reports to eval cases (#234)
 

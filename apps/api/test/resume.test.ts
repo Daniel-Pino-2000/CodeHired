@@ -313,8 +313,12 @@ describe('/me/resume/structured', () => {
       bullets: [{ id: 'b2', text: 'Built the design system in React and TypeScript' }]
     }],
     education: [{ id: 'e1', school: 'State University', degree: 'BSc Computer Science', start: '', end: '2020', details: [] }],
-    skills: ['React', 'TypeScript', 'Node.js'],
-    sections: [{ id: 's1', heading: 'Projects', items: [{ id: 'b3', text: 'An open-source date picker' }] }]
+    skills: ['React', 'TypeScript', 'Node.js', 'Testing (Vitest, Playwright, Testing Library, axe, Storybook, Lighthouse)'],
+    sections: [{
+      id: 's1',
+      heading: 'Projects',
+      items: [{ id: 'b3', text: 'Date picker | React', title: true }, { id: 'b4', text: 'An open-source date picker' }]
+    }]
   }
 
   const save = (cookie: string, body: object) => request(app).put('/me/resume/structured').set('Cookie', cookie).send(body)
@@ -381,7 +385,7 @@ describe('/me/resume/structured', () => {
       ['a repeated id', { ...RESUME, summary: [{ id: 'b2', text: 'Again' }] }],
       ['a bad id', { ...RESUME, summary: [{ id: 'B-1', text: 'Hello' }] }],
       ['a section with no heading', { ...RESUME, sections: [{ id: 's1', heading: '', items: [{ id: 'b3', text: 'x' }] }] }],
-      ['a long skill', { ...RESUME, skills: ['x'.repeat(61)] }],
+      ['a long skill', { ...RESUME, skills: ['x'.repeat(121)] }],
       ['no skills list', { ...RESUME, skills: undefined }]
     ] as const) {
       const answer = await save(cookie, { uploadedAt, resume })

@@ -114,6 +114,61 @@ def without_bullet(text: str) -> str:
     return _LINE_BULLET.sub("", text)
 
 
+# The longest skill in a skills list, a bracketed list in it counted: "LLM evals (blind grading,
+# held-out sets, release gates)". The API and the review page have the same limit
+MAX_SKILL_CHARS = 120
+_SKILL_SEPARATORS = ",;|•·"
+_BRACKETS = {")": "(", "]": "[", "}": "{"}
+
+
+def _paired_brackets(text: str) -> set[int]:
+    """Where the brackets that open and close in the text are."""
+    paired: set[int] = set()
+    opened: list[tuple[str, int]] = []
+    for n, char in enumerate(text):
+        if char in _BRACKETS.values():
+            opened.append((char, n))
+        elif char in _BRACKETS and any(c == _BRACKETS[char] for c, _ in opened):
+            while opened:
+                kind, start = opened.pop()
+                if kind == _BRACKETS[char]:
+                    paired |= {start, n}
+                    break
+    return paired
+
+
+def open_brackets(text: str) -> bool:
+    """Whether a bracket in the text opens without closing, or closes without opening."""
+    paired = _paired_brackets(text)
+    return any(
+        n not in paired and (c in _BRACKETS or c in _BRACKETS.values()) for n, c in enumerate(text)
+    )
+
+
+def split_skills(text: str) -> list[str]:
+    """The skills in a list, split at the separators outside brackets: "LLM APIs (Groq, Ollama),
+    RAG" is two (#317). None comes with half a pair of brackets: one that never closes separates."""
+    paired = _paired_brackets(text)
+    parts = [""]
+    depth = 0
+    for n, char in enumerate(text):
+        bracket = char in _BRACKETS or char in _BRACKETS.values()
+        if n in paired:
+            depth += -1 if char in _BRACKETS else 1
+        elif depth == 0 and (bracket or char in _SKILL_SEPARATORS):
+            parts.append("")
+            continue
+        elif bracket:
+            char = " "
+        parts[-1] += char
+    return [part.strip() for part in parts if part.strip()]
+
+
+def skill_pieces(skill: str) -> list[str]:
+    """A skill with a bracketed list as the skill and each member: "LLM APIs", "Groq", "Ollama"."""
+    return [p.strip() for p in re.split(r"[()\[\]{},;|•·]", skill) if p.strip()]
+
+
 def source_text(text: str) -> str:
     """Text a model may read as a source: one line, redacted, without prompt markers, cut to
     `MAX_LINE_CHARS`. For the structured resume's lines and headers (tailor.py)."""
