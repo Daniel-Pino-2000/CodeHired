@@ -689,6 +689,27 @@ def _kind(
     return "replace"
 
 
+def _meant_line(text: str, direct: Sequence[Source], view: ResumeView) -> list[str]:
+    """The line a new wording is of, when it cites only the role or project above it (#318): the
+    one there that shares at least half of its words. None when no line, or more than one, does."""
+    headers = {s.id for s in direct} | {view.parents.get(s.id, "") for s in direct}
+    ids = {i for e in view.entries if e.kind != "item" and e.id in headers for i in e.ids}
+    words = content_words(plain_hyphens(text))
+    shared = sorted(
+        (
+            (len(words & content_words(plain_hyphens(s.text))), s.id)
+            for s in view.sources
+            if s.id in ids and s.id in view.replaceable
+        ),
+        reverse=True,
+    )
+    if not shared or shared[0][0] < 3 or shared[0][0] * 2 < len(words):
+        return []
+    if len(shared) > 1 and shared[1][0] == shared[0][0]:
+        return []
+    return [shared[0][1]]
+
+
 def _place(
     after: str,
     lines: Sequence[str],
@@ -1111,6 +1132,8 @@ async def check_and_verify(
         # The line it replaces is one it names: a role's lines back it up, never become its target
         lines = sorted((s.id for s in direct if s.id in order), key=order.__getitem__)
         kind = _kind(suggestion, text, lines, direct)
+        if kind == "replace" and not lines:
+            lines = _meant_line(text, direct, view)
 
         if kind == "skills":
             if skills_seen:
@@ -1653,9 +1676,16 @@ def _generate_request(
             + ".",
             "",
         ]
-    parts += [
-        "Answer with the JSON object only.",
-    ]
+    matching = matching_lines(job, view)
+    if matching:
+        parts += [
+            "The lines that show most of what this posting asks for: "
+            + ", ".join(matching)
+            + ". Give a change in `suggestions` for each one that can say it better for this "
+            "posting, with every fact kept.",
+            "",
+        ]
+    parts += ["Answer with the JSON object only."]
     return "\n".join(parts)
 
 
@@ -1676,24 +1706,42 @@ _POSTING_WORDS = frozenset(
     """.split()  # noqa: SIM905
 )
 MAX_CLOSEST = 4
+MAX_MATCHING = 6
 
 
 def closest_entries(job: JobDetail, view: ResumeView) -> list[str]:
     """The ids of the roles and projects that share the most with the posting: a technology it
     lists counts for three words. Said to the model, which otherwise starts from the latest role
     and may leave out the projects a new graduate's letter needs (#318)."""
+    return _most_shared(
+        job,
+        [
+            (entry.id, " ".join(s.text for s in view.sources if s.id in entry.ids))
+            for entry in view.entries
+            if entry.is_project or entry.kind == "role"
+        ],
+    )[:MAX_CLOSEST]
+
+
+def matching_lines(job: JobDetail, view: ResumeView) -> list[str]:
+    """The ids of the bullets that show most of what the posting asks for, in the resume's order.
+    Said to the model, which gave a matching resume no change at all (#318)."""
+    work = {i for e in view.entries if e.is_project or e.kind == "role" for i in e.ids}
+    order = [s.id for s in view.sources]
+    lines = [(s.id, s.text) for s in view.sources if s.id in work and s.id in view.replaceable]
+    return sorted(_most_shared(job, lines)[:MAX_MATCHING], key=order.index)
+
+
+def _most_shared(job: JobDetail, texts: Sequence[tuple[str, str]]) -> list[str]:
+    """The ids of the texts that share something with the posting, those that share most first."""
     wanted = content_words(f"{job.title} {job.description}") - _POSTING_WORDS
     technologies = set(job.technologies)
-    scored: list[tuple[int, str]] = []
-    for entry in view.entries:
-        if entry.kind == "education" or not (entry.is_project or entry.kind == "role"):
-            continue
-        text = " ".join(s.text for s in view.sources if s.id in entry.ids)
-        score = 3 * len(technologies & set(named_skills(text))) + len(wanted & content_words(text))
-        if score >= 3:
-            scored.append((score, entry.id))
+    scored = [
+        (3 * len(technologies & set(named_skills(text))) + len(wanted & content_words(text)), i)
+        for i, text in texts
+    ]
     scored.sort(key=lambda pair: -pair[0])
-    return [source_id for _, source_id in scored[:MAX_CLOSEST]]
+    return [source_id for score, source_id in scored if score >= 3]
 
 
 def _verify_request(intro: Sequence[str], items: Sequence[_Item], view: ResumeView) -> str:

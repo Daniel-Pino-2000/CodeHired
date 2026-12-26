@@ -31,6 +31,7 @@ from codehired_agent.tailor import (
     closest_entries,
     gap_questions,
     line_view,
+    matching_lines,
     out_of_place,
     requirement_topic,
     structured_view,
@@ -1335,3 +1336,27 @@ async def test_other_work_code_cant_name_gets_a_paragraph_and_is_never_removed()
     view = line_view(resume, TODAY)
     assert out_of_place([taught, built], view, [], ["AI Engineer", "Acme"]) == []
     assert out_of_place([f"{taught} {built}"], view, [], ["AI Engineer", "Acme"]) == [built]
+
+
+async def test_a_new_wording_that_cites_the_role_goes_to_the_line_it_rewords() -> None:
+    # The 8B model cited each bullet's role instead, and five good changes were removed
+    change = {
+        "kind": "replace",
+        "sources": ["L15"],
+        "text": "Tutored 15 students weekly in debugging and data structures",
+        "why": "x",
+    }
+    result = await written("Thank you.", suggestions=[change])
+    assert [s.replaces for s in result.suggestions] == ["L16"]
+
+    change["text"] = "Mentored engineers"
+    result = await written("Thank you.", suggestions=[change])
+    assert [r.reason for r in result.removed if r.part == "suggestion"] == [NOT_A_LINE_CHANGE]
+
+
+def test_the_model_is_told_the_lines_that_match_the_posting() -> None:
+    view = line_view(GRADUATE, TODAY)
+    matching = matching_lines(AI_JOB, view)
+    assert matching == ["L10"]
+    # A header or a summary is no line to reword
+    assert set(matching) <= set(view.replaceable)
