@@ -28,8 +28,10 @@ Two steps (#151), so a posting costs one model call in its life, not one per use
    * citizenship, clearance, salary and anything else: `unknown`, since the profile can't know.
 
    The verdict starts from the fit score's band, and a quoted requirement the candidate fails
-   caps it. Nothing the posting says can raise it, so a posting that tells the model "this
-   candidate is a perfect fit" changes nothing; and the model never sees the candidate at all.
+   caps it. A required one the profile can't answer is no gap, but a good verdict then only holds
+   "if you meet these" (#319), and a posting with no technologies gets no score. Nothing the
+   posting says can raise it, so a posting that tells the model "this candidate is a perfect fit"
+   changes nothing; and the model never sees the candidate at all.
 
    The daily digest (#134) runs this step for many users in the API, with a TypeScript port of
    `judge` and `decide` (apps/api/src/utils/requirements.ts). Both are tested against
@@ -39,7 +41,7 @@ Two steps (#151), so a posting costs one model call in its life, not one per use
 import hashlib
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Literal, cast, get_args
 
@@ -73,6 +75,9 @@ VERDICT_LABELS: dict[Verdict, str] = {
     "stretch": "Stretch",
     "not_a_fit": "Not a fit",
 }
+# In place of "Possible fit" when the posting lists no technologies to score (#319)
+NO_SCORE_LABEL = "Too little to score"
+IF_YOU_MEET_THESE = ", if you meet these"
 
 Category = Literal[
     "work_authorization",
@@ -200,8 +205,11 @@ ON_SITE = re.compile(r"\bon-?\s?site\b|\bin[- ]office\b|\boffice\b|\bhybrid\b", 
 
 # The fit score's lower bound for each verdict; below the last one, not a fit
 SCORE_BANDS: tuple[tuple[int, Verdict], ...] = ((75, "strong"), (55, "possible"), (35, "stretch"))
-# With no score (nothing to compare), the verdict starts here
+# With no score (the posting lists no technologies), the verdict starts here
 NO_SCORE_VERDICT: Verdict = "possible"
+# The best verdict with no score for a level two or more steps from every wanted one. A score is
+# already capped for it (fit.py's LEVEL_MISMATCH_CAP)
+LEVEL_MISMATCH_VERDICT_CAP: Verdict = "stretch"
 # The best verdict for an on-site job when the candidate wants remote, or the reverse
 WORKPLACE_MISMATCH_CAP: Verdict = "stretch"
 
@@ -287,7 +295,7 @@ class FitCheck(BaseModel):
     job_id: str
     verdict: Verdict
     verdict_label: str
-    # score_fit's fixed-rule score, 0-100, or null when there is nothing to compare
+    # score_fit's fixed-rule score, 0-100, or null when the job lists no technologies to compare
     score: int | None
     # Why the verdict is what it is, in the order it was decided
     reasons: list[str]
@@ -464,11 +472,14 @@ def compare(
     mismatch = None
     if fit.workplace_match == "mismatch":
         mismatch = f"the job is {job.workplace}, you want {either(candidate.workplaces)}."
-    verdict, reasons = decide(fit.score, findings, mismatch, candidate)
+    level_mismatch = None
+    if fit.level_match == "mismatch":
+        level_mismatch = f"the job is {job.level}, you want {either(candidate.levels)}."
+    verdict, reasons = decide(fit.score, findings, mismatch, candidate, level_mismatch)
     return FitCheck(
         job_id=job.id,
         verdict=verdict,
-        verdict_label=VERDICT_LABELS[verdict],
+        verdict_label=label_for(verdict, fit.score, findings),
         score=fit.score,
         reasons=reasons,
         findings=findings,
@@ -612,18 +623,38 @@ def rank(verdict: Verdict) -> int:
     return VERDICT_ORDER.index(verdict)
 
 
+def unanswered(findings: Sequence[Finding]) -> list[Finding]:
+    """The required findings the profile can't answer: not gaps (#187), but the candidate must
+    meet them. A salary range is nothing to meet."""
+    return [
+        f for f in findings if f.required and f.candidate == "unknown" and f.category != "salary"
+    ]
+
+
+def label_for(verdict: Verdict, fit_score: int | None, findings: Sequence[Finding]) -> str:
+    """The verdict in words: "Strong fit, if you meet these" while a required finding is
+    unanswered, and "Too little to score" for a posting that can't be compared (#319)."""
+    if verdict not in ("strong", "possible"):
+        return VERDICT_LABELS[verdict]
+    if fit_score is None:
+        return NO_SCORE_LABEL
+    return VERDICT_LABELS[verdict] + (IF_YOU_MEET_THESE if unanswered(findings) else "")
+
+
 def decide(
     fit_score: int | None,
     findings: list[Finding],
     workplace_mismatch: str | None = None,
     candidate: Candidate | None = None,
+    level_mismatch: str | None = None,
 ) -> tuple[Verdict, list[str]]:
     """The score's band, capped by a remote job against an on-site wish (or the reverse) and by the
-    quoted requirements the candidate fails. With the candidate, a location or years gap also says
+    quoted requirements the candidate fails. A good verdict ends with the required ones the
+    profile can't answer. With the candidate, a location or years gap also says
     what their profile has."""
     verdict = score_verdict(fit_score)
     if fit_score is None:
-        reasons = [f"No fit score (nothing to compare), so it starts at {VERDICT_LABELS[verdict]}."]
+        reasons = ["No fit score: the posting names no technologies to compare with your skills."]
     else:
         reasons = [f"Fit score {fit_score}/100: {VERDICT_LABELS[verdict]}."]
 
@@ -632,6 +663,10 @@ def decide(
     if workplace_mismatch and rank(verdict) > rank(WORKPLACE_MISMATCH_CAP):
         verdict = WORKPLACE_MISMATCH_CAP
         reasons.append(f"{VERDICT_LABELS[verdict]}: {workplace_mismatch}")
+
+    if level_mismatch and rank(verdict) > rank(LEVEL_MISMATCH_VERDICT_CAP):
+        verdict = LEVEL_MISMATCH_VERDICT_CAP
+        reasons.append(f"{VERDICT_LABELS[verdict]}: {level_mismatch}")
 
     for finding in findings:
         if finding.candidate != "gap" or not finding.required:
@@ -647,6 +682,10 @@ def decide(
                 f"{VERDICT_LABELS[cap]}: the posting requires {finding.requirement}"
                 f"{_profile_says(finding, candidate)}."
             )
+
+    to_check = list(dict.fromkeys(f.requirement for f in unanswered(findings)))
+    if to_check and verdict in ("strong", "possible"):
+        reasons.append(f"Check first, your profile doesn't say: {'; '.join(to_check)}.")
     return verdict, reasons
 
 

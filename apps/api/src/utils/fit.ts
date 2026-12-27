@@ -99,7 +99,8 @@ export function scoreFit (job: FitJob, candidate: FitCandidate): JobFit {
   }
 
   let score: number | null = null
-  if (parts.length > 0) {
+  // Level and workplace alone say nothing about the skills: no technologies, no score (#319)
+  if (job.technologies.length > 0) {
     const weighted = parts.reduce((sum, [w, v]) => sum + w * v, 0)
     const weights = parts.reduce((sum, [w]) => sum + w, 0)
     score = roundScore(100 * weighted / weights)
@@ -107,8 +108,6 @@ export function scoreFit (job: FitJob, candidate: FitCandidate): JobFit {
       score = Math.min(score, LEVEL_MISMATCH_CAP)
       reasons.push('the level gap caps the score')
     }
-  } else {
-    reasons.push('nothing to compare')
   }
 
   return {

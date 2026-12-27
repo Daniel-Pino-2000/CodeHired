@@ -104,6 +104,34 @@ describe('FitCheck', () => {
     expect(screen.getByRole('group', { name: 'Was this check right?' })).toBeInTheDocument()
   })
 
+  test('a posting too thin to score shows no score, and what it requires first (#319)', async () => {
+    const reason = 'No fit score: the posting names no technologies to compare with your skills.'
+    const unknown = { quote: 'Quoted from the posting.', candidate: 'unknown' as const, deal_breaker: false }
+    vi.stubGlobal('fetch', vi.fn(async () => json({
+      ...RESULT,
+      verdict: 'possible',
+      verdict_label: 'Too little to score',
+      score: null,
+      reasons: [reason],
+      findings: [
+        { ...unknown, category: 'other', requirement: 'Clear writing', required: false },
+        { ...unknown, category: 'other', requirement: 'Fluent French', required: true }
+      ],
+      matched_skills: [],
+      missing_skills: []
+    })))
+    renderCheck()
+
+    await clickCheck()
+
+    expect(await screen.findByText('Too little to score')).toBeInTheDocument()
+    expect(screen.getByText('No fit score')).toBeInTheDocument()
+    expect(screen.getByText(reason)).toBeInTheDocument()
+    expect(screen.queryByText(/Strong fit|\/100/)).not.toBeInTheDocument()
+    const toCheck = screen.getByRole('heading', { name: 'Requirements to check' }).parentElement!
+    expect(within(toCheck).getAllByRole('listitem').map((item) => item.querySelector('strong')?.textContent)).toEqual(['Fluent French', 'Clear writing'])
+  })
+
   test('a thumb on the check is sent anonymously, with its prompt version', async () => {
     const fetch = vi.fn(async (url: string) => (url.endsWith('/agent/fit-check') ? json({ ...RESULT, prompt_version: '3' }) : new Response(null, { status: 204 })))
     vi.stubGlobal('fetch', fetch)

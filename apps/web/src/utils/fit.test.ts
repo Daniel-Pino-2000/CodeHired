@@ -19,13 +19,17 @@ describe('the fit line', () => {
   test('names the matched skills, level and workplace', () => {
     assert.equal(fitReasons(fit({}), label), 'Uses React and TypeScript · your level · your workplace')
     assert.equal(
-      fitReasons(fit({ matchedSkills: [], levelMatch: 'mismatch', workplaceMatch: 'close' }), label),
+      fitReasons(fit({ matchedSkills: [], missingSkills: ['node'], levelMatch: 'mismatch', workplaceMatch: 'close' }), label),
       'No skills in common · not your level · a close workplace'
     )
   })
 
   test('leaves out what the profile has no wish for', () => {
     assert.equal(fitReasons(fit({ matchedSkills: ['node'], levelMatch: 'unknown', workplaceMatch: 'unknown' }), label), 'Uses Node.js')
+  })
+
+  test('a job that names no technologies says so, not that no skill is shared (#319)', () => {
+    assert.equal(fitReasons(fit({ score: null, matchedSkills: [], workplaceMatch: 'unknown' }), label), 'Names no technologies to score · your level')
   })
 
   test('lists with commas and "and"', () => {

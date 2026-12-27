@@ -285,7 +285,7 @@
     }
   },
   {
-    "name": "a job without technologies scores on level and workplace",
+    "name": "a job without technologies has no score, even with its level and workplace (#319)",
     "candidate": {
       "skills": [
         "python"
@@ -304,16 +304,16 @@
       "workplace": "remote"
     },
     "expected": {
-      "score": 100,
+      "score": null,
       "matchedSkills": [],
       "missingSkills": [],
       "levelMatch": "match",
       "workplaceMatch": "match",
-      "reason": "100/100: the job lists no technologies."
+      "reason": "Score unavailable: the job lists no technologies."
     }
   },
   {
-    "name": "nothing to compare gives no score",
+    "name": "a job without technologies for a candidate with no level or workplace",
     "candidate": {
       "skills": [
         "python"
@@ -333,7 +333,7 @@
       "missingSkills": [],
       "levelMatch": "unknown",
       "workplaceMatch": "unknown",
-      "reason": "Score unavailable: the job lists no technologies; nothing to compare."
+      "reason": "Score unavailable: the job lists no technologies."
     }
   },
   {

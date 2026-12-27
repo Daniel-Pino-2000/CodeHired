@@ -40,7 +40,7 @@ export interface FitCheckResult {
   job_id: string
   verdict: FitVerdict
   verdict_label: string
-  // The fixed-rule fit score, 0-100, or null when there is nothing to compare
+  // The fixed-rule fit score, 0-100, or null when the job lists no technologies to compare
   score: number | null
   reasons: string[]
   findings: FitFinding[]

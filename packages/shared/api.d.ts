@@ -191,7 +191,7 @@ export type FitMatch = 'match' | 'close' | 'mismatch' | 'unknown'
 // A job's fit score against the signed-in user's profile, by the agent's fixed rule (no model):
 // skills 70, level 20, workplace 10, capped at 50 when the level is two or more steps away
 export interface JobFit {
-  // 0-100, or null when there is nothing to compare
+  // 0-100, or null when the job lists no technologies to compare
   score: number | null
   // The job's technologies the profile lists, and the ones it doesn't
   matchedSkills: string[]
@@ -255,7 +255,7 @@ export interface DigestJob extends Job {
   why: string
   // "Looks good, but...": the quoted requirement that rules the profile out
   ruledOutBy: QuotedRequirement | null
-  // Required, and the profile can't tell (citizenship, clearance, location): worth checking first
+  // Required, and the profile can't tell (citizenship, clearance, a language): to check first
   toCheck: QuotedRequirement[]
 }
 

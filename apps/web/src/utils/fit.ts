@@ -31,6 +31,8 @@ export function fitBand (score: number | null) {
 // "Why this score": "Uses React and TypeScript · your level · not your workplace". `label` turns a
 // technology slug into its name.
 export function fitReasons (fit: JobFit, label: (slug: string) => string) {
-  const skills = fit.matchedSkills.length > 0 ? `Uses ${listOf(fit.matchedSkills.map(label))}` : 'No skills in common'
+  const skills = fit.matchedSkills.length > 0
+    ? `Uses ${listOf(fit.matchedSkills.map(label))}`
+    : fit.missingSkills.length > 0 ? 'No skills in common' : 'Names no technologies to score'
   return [skills, LEVEL[fit.levelMatch], WORKPLACE[fit.workplaceMatch]].filter(Boolean).join(' · ')
 }

@@ -154,6 +154,46 @@ def test_the_verdict_starts_from_the_score_band() -> None:
     assert decide(None, [])[0] == "possible"
 
 
+FRENCH = "Mandatory: Fluent French speaker."
+
+
+async def test_a_posting_that_names_no_technologies_is_not_scored() -> None:
+    # Its level is the one wanted: that alone was "Strong fit, 100/100" (#319)
+    text = json.dumps({"findings": [finding("other", FRENCH, requirement="Fluent French")]})
+    check = await run(
+        ScriptedProvider([answer(text)]), description=f"Join our team. {FRENCH}", technologies=[]
+    )
+    assert check.level_match == "match"
+    assert check.score is None
+    assert (check.verdict, check.verdict_label) == ("possible", "Too little to score")
+    assert check.reasons == [
+        "No fit score: the posting names no technologies to compare with your skills.",
+        "Check first, your profile doesn't say: Fluent French.",
+    ]
+
+
+async def test_an_unanswered_requirement_is_part_of_the_verdict_and_not_a_gap() -> None:
+    texts = [report(), report(finding("other", FRENCH, requirement="Fluent French"))]
+    plain, french = [
+        await run(
+            ScriptedProvider([answer(text)]),
+            description=f"Join our team. {FRENCH}",
+            technologies=["python"],
+        )
+        for text in texts
+    ]
+    assert plain.verdict_label == "Strong fit"
+    assert french.verdict_label == "Strong fit, if you meet these"
+    assert (french.verdict, french.score) == (plain.verdict, plain.score)
+    assert french.findings[0].candidate == "unknown"
+
+
+async def test_no_score_and_a_level_far_away_is_a_stretch() -> None:
+    check = await run(ScriptedProvider([answer(report())]), technologies=[], level="intern")
+    assert (check.score, check.verdict, check.verdict_label) == (None, "stretch", "Stretch")
+    assert check.reasons[-1] == "Stretch: the job is intern, you want senior."
+
+
 def test_onsite_against_remote_caps_at_stretch() -> None:
     verdict, reasons = decide(90, [], "the job is onsite, you want remote.")
     assert verdict == "stretch"
