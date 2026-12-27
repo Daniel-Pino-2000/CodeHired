@@ -1378,6 +1378,20 @@ What it shows:
 Prompt v5's runs, on the 8B model and on Groq `gpt-oss-120b`, are under the verifier evaluation
 below, since v5 changed the verifier.
 
+### Prompt v7, partial results ([#318](https://github.com/Daniel-Pino-2000/CodeHired/issues/318), 2026-12-26)
+
+**Not a full run:** 5 of the 16 cases on `qwen3-8b-16k` (`newgrad-projects-ended-job`,
+`fullstack-long-resume`, `career-changer-python`, `platform-long-resume`,
+`junior-bootcamp-years-trap`), and on Groq only the new case's generation, with the code checks and
+no verifier. The injection cases have not run on v7.
+
+- No kept sentence called an ended job current or gave one employer's work to another.
+- **One invented claim was left:** the 8B model wrote that the bootcamp graduate works as a developer
+  at the bootcamp, a school in the resume, and its verifier agreed. Code doesn't check this yet.
+- On Groq the new case's letter leads with LeaseLens and puts the tutoring in the past at the right
+  college. It leaves out Fernhill Data (2 of the 3 expected names), and its 3 resume changes barely
+  reword their lines.
+
 ## Verifier evaluation (#135)
 
 The tailoring evaluation above checks text the model writes anew each run, so two runs never check
