@@ -105,7 +105,7 @@ export default function TodayPage () {
                   jobs={digest.worthApplying}
                   note={(job) => (
                     <>
-                      <p><span className={styles.noteLabel}>{job.verdict ? VERDICTS[job.verdict] : ''}</span>{job.toCheck.length === 0 && ': nothing in the posting rules you out.'}</p>
+                      <p><span className={styles.noteLabel}>{job.verdict ? VERDICTS[job.verdict] : ''}</span>{job.toCheck.length === 0 ? ': nothing in the posting rules you out.' : ', if you meet these:'}</p>
                       {job.toCheck.map((requirement) => (
                         <Quote key={requirement.quote} label='Check first:' quote={requirement.quote} />
                       ))}

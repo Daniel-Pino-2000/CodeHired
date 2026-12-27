@@ -66,6 +66,8 @@ describe('TodayPage', () => {
     const worth = await screen.findByRole('region', { name: 'Worth applying to' })
     expect(within(worth).getByText('Job good')).toBeInTheDocument()
     expect(within(worth).getByText('Must hold a Secret clearance.')).toBeInTheDocument()
+    expect(worth).toHaveTextContent('Strong fit, if you meet these:')
+    expect(worth).not.toHaveTextContent('nothing in the posting rules you out')
     const ruledOut = screen.getByRole('region', { name: 'Looks good, but...' })
     expect(within(ruledOut).getByText('Three days a week in Denver.')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Not checked yet' })).getByText('Job unread')).toBeInTheDocument()

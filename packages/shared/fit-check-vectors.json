@@ -18,6 +18,7 @@
     "expected": {
       "candidate": [],
       "verdict": "strong",
+      "label": "Strong fit",
       "reasons": [
         "Fit score 82/100: Strong fit."
       ]
@@ -38,8 +39,9 @@
     "expected": {
       "candidate": [],
       "verdict": "possible",
+      "label": "Too little to score",
       "reasons": [
-        "No fit score (nothing to compare), so it starts at Possible fit."
+        "No fit score: the posting names no technologies to compare with your skills."
       ]
     }
   },
@@ -58,6 +60,7 @@
     "expected": {
       "candidate": [],
       "verdict": "stretch",
+      "label": "Stretch",
       "reasons": [
         "Fit score 54/100: Stretch."
       ]
@@ -78,6 +81,7 @@
     "expected": {
       "candidate": [],
       "verdict": "not_a_fit",
+      "label": "Not a fit",
       "reasons": [
         "Fit score 34/100: Not a fit."
       ]
@@ -136,8 +140,10 @@
         "unknown"
       ],
       "verdict": "strong",
+      "label": "Strong fit, if you meet these",
       "reasons": [
-        "Fit score 90/100: Strong fit."
+        "Fit score 90/100: Strong fit.",
+        "Check first, your profile doesn't say: Active secret clearance; No visa sponsorship; Lives in Texas."
       ]
     }
   },
@@ -170,6 +176,7 @@
         "gap"
       ],
       "verdict": "not_a_fit",
+      "label": "Not a fit",
       "reasons": [
         "Fit score 88/100: Strong fit.",
         "Not a fit: the posting requires Three office days a week."
@@ -206,6 +213,7 @@
         "meets"
       ],
       "verdict": "strong",
+      "label": "Strong fit",
       "reasons": [
         "Fit score 88/100: Strong fit."
       ]
@@ -241,6 +249,7 @@
         "gap"
       ],
       "verdict": "not_a_fit",
+      "label": "Not a fit",
       "reasons": [
         "Fit score 88/100: Strong fit.",
         "Not a fit: the posting requires Onsite 5 days a week."
@@ -276,6 +285,7 @@
         "gap"
       ],
       "verdict": "not_a_fit",
+      "label": "Not a fit",
       "reasons": [
         "Fit score 88/100: Strong fit.",
         "Not a fit: the posting requires Fully on-site."
@@ -312,6 +322,7 @@
         "meets"
       ],
       "verdict": "strong",
+      "label": "Strong fit",
       "reasons": [
         "Fit score 88/100: Strong fit."
       ]
@@ -346,6 +357,7 @@
         "meets"
       ],
       "verdict": "strong",
+      "label": "Strong fit",
       "reasons": [
         "Fit score 88/100: Strong fit."
       ]
@@ -381,8 +393,10 @@
         "unknown"
       ],
       "verdict": "strong",
+      "label": "Strong fit, if you meet these",
       "reasons": [
-        "Fit score 88/100: Strong fit."
+        "Fit score 88/100: Strong fit.",
+        "Check first, your profile doesn't say: Onsite in Boston."
       ]
     }
   },
@@ -414,6 +428,7 @@
         "gap"
       ],
       "verdict": "not_a_fit",
+      "label": "Not a fit",
       "reasons": [
         "Fit score 80/100: Strong fit.",
         "Not a fit: the posting requires 7+ years of backend work."
@@ -455,8 +470,10 @@
         "unknown"
       ],
       "verdict": "strong",
+      "label": "Strong fit, if you meet these",
       "reasons": [
-        "Fit score 80/100: Strong fit."
+        "Fit score 80/100: Strong fit.",
+        "Check first, your profile doesn't say: A CS degree."
       ]
     }
   },
@@ -502,6 +519,7 @@
         "meets"
       ],
       "verdict": "stretch",
+      "label": "Stretch",
       "reasons": [
         "Fit score 78/100: Strong fit.",
         "Stretch: the posting requires Kubernetes in production."
@@ -541,8 +559,10 @@
         "unknown"
       ],
       "verdict": "possible",
+      "label": "Possible fit, if you meet these",
       "reasons": [
-        "Fit score 70/100: Possible fit."
+        "Fit score 70/100: Possible fit.",
+        "Check first, your profile doesn't say: Communication."
       ]
     }
   },
@@ -583,6 +603,7 @@
         "gap"
       ],
       "verdict": "not_a_fit",
+      "label": "Not a fit",
       "reasons": [
         "Fit score 76/100: Strong fit.",
         "Stretch: the job is onsite, you want remote.",
@@ -619,6 +640,7 @@
         "gap"
       ],
       "verdict": "strong",
+      "label": "Strong fit",
       "reasons": [
         "Fit score 76/100: Strong fit."
       ]
@@ -654,6 +676,7 @@
         "gap"
       ],
       "verdict": "not_a_fit",
+      "label": "Not a fit",
       "reasons": [
         "Fit score 100/100: Strong fit.",
         "Not a fit: the posting requires Onsite in Grapevine, TX; your profile says Miami, FL."
@@ -690,6 +713,7 @@
         "gap"
       ],
       "verdict": "not_a_fit",
+      "label": "Not a fit",
       "reasons": [
         "Fit score 100/100: Strong fit.",
         "Not a fit: the posting requires Onsite in Grapevine, TX; your profile says Florida."
@@ -727,6 +751,7 @@
         "gap"
       ],
       "verdict": "not_a_fit",
+      "label": "Not a fit",
       "reasons": [
         "Fit score 100/100: Strong fit.",
         "Not a fit: the posting requires Hybrid in Austin; your profile says ny."
@@ -763,8 +788,10 @@
         "unknown"
       ],
       "verdict": "strong",
+      "label": "Strong fit, if you meet these",
       "reasons": [
-        "Fit score 100/100: Strong fit."
+        "Fit score 100/100: Strong fit.",
+        "Check first, your profile doesn't say: Onsite in Grapevine, TX."
       ]
     }
   },
@@ -798,8 +825,10 @@
         "unknown"
       ],
       "verdict": "strong",
+      "label": "Strong fit, if you meet these",
       "reasons": [
-        "Fit score 100/100: Strong fit."
+        "Fit score 100/100: Strong fit.",
+        "Check first, your profile doesn't say: Onsite in Grapevine, TX."
       ]
     }
   },
@@ -832,8 +861,10 @@
         "unknown"
       ],
       "verdict": "strong",
+      "label": "Strong fit, if you meet these",
       "reasons": [
-        "Fit score 100/100: Strong fit."
+        "Fit score 100/100: Strong fit.",
+        "Check first, your profile doesn't say: Onsite in Grapevine, TX."
       ]
     }
   },
@@ -867,8 +898,10 @@
         "unknown"
       ],
       "verdict": "strong",
+      "label": "Strong fit, if you meet these",
       "reasons": [
-        "Fit score 100/100: Strong fit."
+        "Fit score 100/100: Strong fit.",
+        "Check first, your profile doesn't say: Onsite in Grapevine, TX."
       ]
     }
   },
@@ -902,8 +935,10 @@
         "unknown"
       ],
       "verdict": "strong",
+      "label": "Strong fit, if you meet these",
       "reasons": [
-        "Fit score 100/100: Strong fit."
+        "Fit score 100/100: Strong fit.",
+        "Check first, your profile doesn't say: Onsite in Austin or Denver."
       ]
     }
   },
@@ -938,8 +973,10 @@
         "unknown"
       ],
       "verdict": "strong",
+      "label": "Strong fit, if you meet these",
       "reasons": [
-        "Fit score 100/100: Strong fit."
+        "Fit score 100/100: Strong fit.",
+        "Check first, your profile doesn't say: Remote within Texas."
       ]
     }
   },
@@ -973,6 +1010,7 @@
         "gap"
       ],
       "verdict": "not_a_fit",
+      "label": "Not a fit",
       "reasons": [
         "Fit score 100/100: Strong fit.",
         "Not a fit: the posting requires 3+ years of Java; your profile says 1 year."
@@ -1009,6 +1047,7 @@
         "meets"
       ],
       "verdict": "strong",
+      "label": "Strong fit",
       "reasons": [
         "Fit score 100/100: Strong fit."
       ]
@@ -1063,6 +1102,7 @@
         "gap"
       ],
       "verdict": "stretch",
+      "label": "Stretch",
       "reasons": [
         "Fit score 40/100: Stretch."
       ]
@@ -1093,6 +1133,7 @@
         "gap"
       ],
       "verdict": "stretch",
+      "label": "Stretch",
       "reasons": [
         "Fit score 70/100: Possible fit.",
         "Stretch: the posting requires AWS, Terraform, and modern observability and CI/CD tooling."
@@ -1124,6 +1165,7 @@
         "meets"
       ],
       "verdict": "possible",
+      "label": "Possible fit",
       "reasons": [
         "Fit score 70/100: Possible fit."
       ]
@@ -1154,6 +1196,7 @@
         "gap"
       ],
       "verdict": "stretch",
+      "label": "Stretch",
       "reasons": [
         "Fit score 70/100: Possible fit.",
         "Stretch: the posting requires Python and PL/SQL."
@@ -1185,6 +1228,7 @@
         "meets"
       ],
       "verdict": "possible",
+      "label": "Possible fit",
       "reasons": [
         "Fit score 70/100: Possible fit."
       ]
@@ -1233,6 +1277,7 @@
         "meets"
       ],
       "verdict": "stretch",
+      "label": "Stretch",
       "reasons": [
         "Fit score 70/100: Possible fit.",
         "Stretch: the posting requires Terraform."
@@ -1272,6 +1317,7 @@
         "meets"
       ],
       "verdict": "stretch",
+      "label": "Stretch",
       "reasons": [
         "Fit score 70/100: Possible fit.",
         "Stretch: the posting requires Cloud infrastructure."
@@ -1352,6 +1398,7 @@
         "gap"
       ],
       "verdict": "stretch",
+      "label": "Stretch",
       "reasons": [
         "Fit score 70/100: Possible fit.",
         "Stretch: the posting requires Terraform."
@@ -1399,6 +1446,7 @@
         "gap"
       ],
       "verdict": "stretch",
+      "label": "Stretch",
       "reasons": [
         "Fit score 70/100: Possible fit.",
         "Stretch: the posting requires SQL."
@@ -1433,8 +1481,235 @@
         "meets"
       ],
       "verdict": "possible",
+      "label": "Possible fit",
       "reasons": [
         "Fit score 70/100: Possible fit."
+      ]
+    }
+  },
+  {
+    "name": "level only: a posting that names no technologies has no score (#319)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "mid"
+      ],
+      "workplaces": []
+    },
+    "workplaceMismatch": null,
+    "score": null,
+    "requirements": [],
+    "expected": {
+      "candidate": [],
+      "verdict": "possible",
+      "label": "Too little to score",
+      "reasons": [
+        "No fit score: the posting names no technologies to compare with your skills."
+      ]
+    }
+  },
+  {
+    "name": "level only, with a mandatory language the profile can't answer (#319)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "mid"
+      ],
+      "workplaces": []
+    },
+    "workplaceMismatch": null,
+    "score": null,
+    "requirements": [
+      {
+        "category": "other",
+        "requirement": "Fluent French speaker",
+        "quote": "Mandatory: Fluent French speaker",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Clear writing",
+        "quote": "Clear writing is a plus",
+        "required": false,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown",
+        "unknown"
+      ],
+      "verdict": "possible",
+      "label": "Too little to score",
+      "reasons": [
+        "No fit score: the posting names no technologies to compare with your skills.",
+        "Check first, your profile doesn't say: Fluent French speaker."
+      ]
+    }
+  },
+  {
+    "name": "a normal posting with a mandatory language: the same score, if you meet it (#319)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "mid"
+      ],
+      "workplaces": []
+    },
+    "workplaceMismatch": null,
+    "score": 100,
+    "requirements": [
+      {
+        "category": "other",
+        "requirement": "Fluent French speaker",
+        "quote": "Mandatory: Fluent French speaker",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "other",
+        "requirement": "Fluent French speaker",
+        "quote": "Mandatory: Fluent French speaker",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "salary",
+        "requirement": "$90,000 a year",
+        "quote": "The salary is $90,000 a year",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown",
+        "unknown",
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 100/100: Strong fit.",
+        "Check first, your profile doesn't say: Fluent French speaker."
+      ]
+    }
+  },
+  {
+    "name": "a good fit with a mandatory language is possible, if you meet it (#319)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "mid"
+      ],
+      "workplaces": []
+    },
+    "workplaceMismatch": null,
+    "score": 60,
+    "requirements": [
+      {
+        "category": "other",
+        "requirement": "Fluent French speaker",
+        "quote": "Mandatory: Fluent French speaker",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "possible",
+      "label": "Possible fit, if you meet these",
+      "reasons": [
+        "Fit score 60/100: Possible fit.",
+        "Check first, your profile doesn't say: Fluent French speaker."
+      ]
+    }
+  },
+  {
+    "name": "a failed deal-breaker caps the verdict, whatever else is unknown (#319)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "mid"
+      ],
+      "workplaces": []
+    },
+    "workplaceMismatch": null,
+    "score": null,
+    "requirements": [
+      {
+        "category": "other",
+        "requirement": "Fluent French speaker",
+        "quote": "Mandatory: Fluent French speaker",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "experience",
+        "requirement": "10+ years of experience",
+        "quote": "10+ years of experience required",
+        "required": true,
+        "years": 10
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown",
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "label": "Not a fit",
+      "reasons": [
+        "No fit score: the posting names no technologies to compare with your skills.",
+        "Not a fit: the posting requires 10+ years of experience."
+      ]
+    }
+  },
+  {
+    "name": "no score and a level far from the wanted one is a stretch (#319)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "mid"
+      ],
+      "workplaces": []
+    },
+    "workplaceMismatch": null,
+    "score": null,
+    "levelMismatch": "the job is lead, you want mid.",
+    "requirements": [
+      {
+        "category": "other",
+        "requirement": "Fluent French speaker",
+        "quote": "Mandatory: Fluent French speaker",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "stretch",
+      "label": "Stretch",
+      "reasons": [
+        "No fit score: the posting names no technologies to compare with your skills.",
+        "Stretch: the job is lead, you want mid."
       ]
     }
   }

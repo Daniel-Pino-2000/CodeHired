@@ -134,9 +134,10 @@ def test_level_far_from_every_wanted_one_caps_the_score() -> None:
     assert result.score == LEVEL_MISMATCH_CAP
 
 
-def test_job_without_technologies_scores_on_level_and_workplace() -> None:
+def test_job_without_technologies_has_no_score() -> None:
+    # Not 100 for its matching level and workplace alone (#319)
     result = score(job(technologies=[]), candidate())
-    assert result.score == 100
+    assert result.score is None
     assert result.matched_skills == result.missing_skills == []
     assert "no technologies" in result.reason
 

@@ -18,6 +18,8 @@ export const VERDICT_LABELS: Record<FitVerdict, string> = {
   stretch: 'Stretch',
   not_a_fit: 'Not a fit'
 }
+// In place of "Possible fit" when the posting lists no technologies to score (#319)
+const NO_SCORE_LABEL = 'Too little to score'
 // Worst first: a lower index is a worse fit
 const VERDICT_ORDER: readonly FitVerdict[] = ['not_a_fit', 'stretch', 'possible', 'strong']
 const rank = (verdict: FitVerdict) => VERDICT_ORDER.indexOf(verdict)
@@ -111,6 +113,9 @@ const ON_SITE = /\bon-?\s?site\b|\bin[- ]office\b|\boffice\b|\bhybrid\b/i
 const SCORE_BANDS: ReadonlyArray<[number, FitVerdict]> = [[75, 'strong'], [55, 'possible'], [35, 'stretch']]
 // With no score (nothing to compare), the verdict starts here
 const NO_SCORE_VERDICT: FitVerdict = 'possible'
+// The best verdict with no score for a level two or more steps from every wanted one. A score is
+// already capped for it (fit.ts's LEVEL_MISMATCH_CAP)
+const LEVEL_MISMATCH_VERDICT_CAP: FitVerdict = 'stretch'
 // The best verdict for an on-site job when the candidate wants remote, or the reverse
 const WORKPLACE_MISMATCH_CAP: FitVerdict = 'stretch'
 
@@ -246,13 +251,29 @@ export function scoreVerdict (score: number | null): FitVerdict {
   return 'not_a_fit'
 }
 
+// The required findings the profile can't answer: not gaps (#187), but the user must meet them. A
+// salary range is nothing to meet.
+export const unanswered = (findings: readonly Finding[]) =>
+  findings.filter(({ required, candidate, category }) => required && candidate === 'unknown' && category !== 'salary')
+
+const isGood = (verdict: FitVerdict) => verdict === 'strong' || verdict === 'possible'
+
+// The verdict in words: "Strong fit, if you meet these" while a required finding is unanswered, and
+// "Too little to score" for a posting that can't be compared (#319)
+export function labelFor (verdict: FitVerdict, score: number | null, findings: readonly Finding[]): string {
+  if (!isGood(verdict)) return VERDICT_LABELS[verdict]
+  if (score === null) return NO_SCORE_LABEL
+  return `${VERDICT_LABELS[verdict]}${unanswered(findings).length > 0 ? ', if you meet these' : ''}`
+}
+
 // The score's band, capped by a remote job against an on-site wish (or the reverse) and by the
 // quoted requirements the candidate fails. `cappedBy` is the finding that set the final verdict.
-// With the candidate, a location or years gap also says what their profile has.
-export function decide (score: number | null, findings: readonly Finding[], workplaceMismatch: string | null = null, candidate: FitCandidate | null = null) {
+// A good verdict ends with the required ones the profile can't answer. With the candidate, a location
+// or years gap also says what their profile has.
+export function decide (score: number | null, findings: readonly Finding[], workplaceMismatch: string | null = null, candidate: FitCandidate | null = null, levelMismatch: string | null = null) {
   let verdict = scoreVerdict(score)
   const reasons = score === null
-    ? [`No fit score (nothing to compare), so it starts at ${VERDICT_LABELS[verdict]}.`]
+    ? ['No fit score: the posting names no technologies to compare with your skills.']
     : [`Fit score ${score}/100: ${VERDICT_LABELS[verdict]}.`]
   let cappedBy: Finding | null = null
 
@@ -261,6 +282,11 @@ export function decide (score: number | null, findings: readonly Finding[], work
   if (workplaceMismatch && rank(verdict) > rank(WORKPLACE_MISMATCH_CAP)) {
     verdict = WORKPLACE_MISMATCH_CAP
     reasons.push(`${VERDICT_LABELS[verdict]}: ${workplaceMismatch}`)
+  }
+
+  if (levelMismatch && rank(verdict) > rank(LEVEL_MISMATCH_VERDICT_CAP)) {
+    verdict = LEVEL_MISMATCH_VERDICT_CAP
+    reasons.push(`${VERDICT_LABELS[verdict]}: ${levelMismatch}`)
   }
 
   for (const finding of findings) {
@@ -273,6 +299,11 @@ export function decide (score: number | null, findings: readonly Finding[], work
       cappedBy = finding
       reasons.push(`${VERDICT_LABELS[cap]}: the posting requires ${finding.requirement}${profileSays(finding, candidate)}.`)
     }
+  }
+
+  const toCheck = [...new Set(unanswered(findings).map(({ requirement }) => requirement))]
+  if (toCheck.length > 0 && isGood(verdict)) {
+    reasons.push(`Check first, your profile doesn't say: ${toCheck.join('; ')}.`)
   }
   return { verdict, reasons, cappedBy }
 }

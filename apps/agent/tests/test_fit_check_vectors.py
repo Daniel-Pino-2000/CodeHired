@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from codehired_agent.fitcheck import DEAL_BREAKERS, Finding, Requirement, decide, judge
+from codehired_agent.fitcheck import DEAL_BREAKERS, Finding, Requirement, decide, judge, label_for
 from codehired_agent.tools.fit import Candidate
 
 VECTORS_PATH = (
@@ -42,5 +42,10 @@ def test_fit_check_vector(case: dict[str, Any]) -> None:
         )
         for r, fit in zip(requirements, judged, strict=True)
     ]
-    verdict, reasons = decide(case["score"], findings, case["workplaceMismatch"], candidate)
-    assert {"candidate": judged, "verdict": verdict, "reasons": reasons} == case["expected"]
+    verdict, reasons = decide(
+        case["score"], findings, case["workplaceMismatch"], candidate, case.get("levelMismatch")
+    )
+    label = label_for(verdict, case["score"], findings)
+    assert {"candidate": judged, "verdict": verdict, "label": label, "reasons": reasons} == case[
+        "expected"
+    ]

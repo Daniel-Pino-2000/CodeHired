@@ -11,15 +11,16 @@ import { prepareDigests, sendDigests } from '../src/digest/job.js'
 import { createCallBudget } from '../src/ingest/budget.js'
 import type { DigestJob, DigestResponse, Level, Workplace } from '../src/types.js'
 import type { FitCandidate } from '../src/utils/fit.js'
-import { decide, findingsFor, judge, type Requirement } from '../src/utils/requirements.js'
+import { decide, findingsFor, judge, labelFor, type Requirement } from '../src/utils/requirements.js'
 
 interface FitCheckVector {
   name: string
   candidate: FitCandidate
   score: number | null
   workplaceMismatch: string | null
+  levelMismatch?: string
   requirements: Requirement[]
-  expected: { candidate: string[], verdict: string, reasons: string[] }
+  expected: { candidate: string[], verdict: string, label: string, reasons: string[] }
 }
 
 // The cases the agent's Python rules are tested with too (apps/agent/tests/test_fit_check_vectors.py)
@@ -47,11 +48,11 @@ describe('the requirements check', () => {
     assert.equal(judge(skill('Python or Go'), having('python')), 'meets')
   })
 
-  for (const { name, candidate, score, workplaceMismatch, requirements, expected } of VECTORS) {
+  for (const { name, candidate, score, workplaceMismatch, levelMismatch, requirements, expected } of VECTORS) {
     test(`gives what the agent gives: ${name}`, () => {
       const findings = findingsFor(requirements, candidate)
-      const { verdict, reasons } = decide(score, findings, workplaceMismatch, candidate)
-      assert.deepEqual({ candidate: findings.map((finding) => finding.candidate), verdict, reasons }, expected)
+      const { verdict, reasons } = decide(score, findings, workplaceMismatch, candidate, levelMismatch)
+      assert.deepEqual({ candidate: findings.map((finding) => finding.candidate), verdict, label: labelFor(verdict, score, findings), reasons }, expected)
     })
   }
 })
@@ -172,6 +173,19 @@ describe('GET /me/today', () => {
     assert.deepEqual(res.body.worthApplying, [])
   })
 
+  test('a required language the profile can\'t answer is to check, never "nothing rules you out" (#319)', async () => {
+    const now = new Date()
+    const { cookie } = await signUp()
+    await addJob('french', { firstSeen: new Date(now.getTime() - HOUR) })
+    const french = requirement('other', 'Fluent French', 'Mandatory: Fluent French speaker.')
+    await addReading('french', [french, requirement('salary', '$90,000', 'The salary is $90,000 a year.')], now)
+
+    const { worthApplying: [job] } = (await request(app).get('/me/today').set('Cookie', cookie)).body as DigestResponse
+    assert.equal(job.verdict, 'strong')
+    assert.equal(job.why, 'Strong fit, if you meet these (100/100): uses Python, Django.')
+    assert.deepEqual(job.toCheck, [{ category: 'other', requirement: french.requirement, quote: french.quote }])
+  })
+
   test('sorts the last day\'s new jobs by what their stored requirements say about the profile', async () => {
     const now = new Date()
     const { cookie } = await signUp()
@@ -190,7 +204,7 @@ describe('GET /me/today', () => {
     assert.equal(digest.total, 3)
     assert.deepEqual(ids(digest.worthApplying), ['good'])
     assert.equal(digest.worthApplying[0].verdict, 'strong')
-    assert.equal(digest.worthApplying[0].why, 'Strong fit (100/100): uses Python, Django.')
+    assert.equal(digest.worthApplying[0].why, 'Strong fit, if you meet these (100/100): uses Python, Django.')
     assert.deepEqual(digest.worthApplying[0].toCheck, [{ category: 'clearance', requirement: CLEARANCE.requirement, quote: CLEARANCE.quote }])
     assert.deepEqual(ids(digest.ruledOut), ['office'])
     assert.equal(digest.ruledOut[0].verdict, 'not_a_fit')

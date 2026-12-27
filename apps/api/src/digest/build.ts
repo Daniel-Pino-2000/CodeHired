@@ -14,7 +14,7 @@ import { SavedSearchModel } from '../models/saved-search.js'
 import { jobFiltersSchema } from '../schemas/job.js'
 import type { DigestJob, DigestResponse, FitVerdict, QuotedRequirement, RecommendedJob } from '../types.js'
 import { either, type FitCandidate } from '../utils/fit.js'
-import { decide, findingsFor, jobRequirementsSchema, scoreVerdict, VERDICT_LABELS, type Finding, type JobRequirements } from '../utils/requirements.js'
+import { decide, findingsFor, jobRequirementsSchema, labelFor, scoreVerdict, unanswered, type Finding, type JobRequirements } from '../utils/requirements.js'
 
 // Postings per user the digest looks at closely: the agent reads at most this many per digest
 export const SHORTLIST_SIZE = 10
@@ -82,10 +82,10 @@ function skillsLine (job: RecommendedJob) {
   return parts.join('; ')
 }
 
-function why (job: RecommendedJob, verdict: FitVerdict) {
+function why (job: RecommendedJob, verdict: FitVerdict, findings: readonly Finding[] = []) {
   const score = job.fit.score === null ? '' : ` (${job.fit.score}/100)`
   const skills = skillsLine(job)
-  return `${VERDICT_LABELS[verdict]}${score}${skills ? `: ${skills}` : ''}.`
+  return `${labelFor(verdict, job.fit.score, findings)}${score}${skills ? `: ${skills}` : ''}.`
 }
 
 // The digest of the ranked jobs, in its sections
@@ -108,11 +108,12 @@ export async function assemble (candidate: FitCandidate, ranked: readonly Recomm
       ? `the job is ${job.workplace}, you want ${either(candidate.workplaces)}.`
       : null
     const { verdict, cappedBy } = decide(job.fit.score, findings, mismatch, candidate)
-    // Required, and the profile can't tell: the user should look before applying
-    const toCheck = findings.filter((finding) => finding.dealBreaker && finding.candidate === 'unknown').map(quoted)
+    // Required, and the profile can't tell: the user should look before applying (#319: any of them,
+    // a language as much as a clearance, as in the fit check)
+    const toCheck = unanswered(findings).map(quoted)
 
     if (GOOD.has(verdict)) {
-      worthApplying.push({ ...job, verdict, why: why(job, verdict), ruledOutBy: null, toCheck })
+      worthApplying.push({ ...job, verdict, why: why(job, verdict, findings), ruledOutBy: null, toCheck })
     } else if (GOOD.has(band) && cappedBy) {
       ruledOut.push({ ...job, verdict, why: why(job, band), ruledOutBy: quoted(cappedBy), toCheck })
     }

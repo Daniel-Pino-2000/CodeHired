@@ -48,7 +48,8 @@ function Section ({ title, children }: { title: string, children: ReactNode }) {
 // sample demo (#230), from a saved result, with its own `hint`.
 // `feedback`: where a thumb up or down on the check is recorded, anonymously (#234); none in the demo
 export function FitCheckResultView ({ result, hint, feedback }: { result: FitCheckResult, hint?: ReactNode, feedback?: FeedbackTarget }) {
-  const toCheck = result.findings.filter((f) => f.candidate === 'unknown')
+  // What the posting requires comes before what it would only like
+  const toCheck = result.findings.filter((f) => f.candidate === 'unknown').sort((a, b) => Number(b.required) - Number(a.required))
   const gaps = result.findings.filter((f) => f.candidate === 'gap')
   const helps = result.findings.filter((f) => f.candidate === 'meets')
   const levelGap = result.wanted_levels.length > 0 && result.level_match !== 'match' && result.level_match !== 'unknown'

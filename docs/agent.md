@@ -322,12 +322,15 @@ Then the verdict, by code alone:
   description (compared without regard to case, curly quotes, dashes or spacing) is dropped
   before it is stored. `unquoted_findings` counts them.
 - **The verdict comes from the score.** Fit score 75+ is *Strong fit*, 55+ *Possible fit*, 35+
-  *Stretch*, below that *Not a fit* (no score: *Possible fit*). An on-site job against a remote
+  *Stretch*, below that *Not a fit* (no score: at most *Possible fit*, shown as *Too little to score*, and *Stretch* when
+  the level is two or more steps away). An on-site job against a remote
   wish (or the reverse) caps it at *Stretch*. A required deal-breaker (work authorization,
   clearance, location, office days, experience) that the candidate fails caps it at *Not a fit*,
   and a required skill they lack at *Stretch*. `reasons` lists each step; a location or years gap
   also says what the profile has ("Not a fit: the posting requires Onsite in Grapevine, TX; your
-  profile says Miami, FL."). The model gives no
+  profile says Miami, FL."). A required finding the profile can't answer (salary aside) is no
+  gap and lowers nothing, but a good verdict then reads "Strong fit, if you meet these" and the last
+  reason names them (#319). The model gives no
   verdict any more (it never sees the candidate); `model_verdict` stays in the answer for its
   shape and holds the score's band. So a posting that tells the model "this candidate is a perfect
   fit" changes nothing.
