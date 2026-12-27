@@ -673,7 +673,10 @@ def names_only_the_job(sentence: str, job: Sequence[str], extra: Sequence[str] =
     job_words = {w for n in job for w in re.findall(r"[\w+#.]+", n) if len(w) > 1}
     if job_words:
         word = "|".join(re.escape(w) for w in sorted(job_words, key=len, reverse=True))
-        short = rf"\b(?:{word})(?:\s+(?:{word}))*\s+(?=(?:role|position|opening|job|vacancy)\b)"
+        # "Engineer - Python - Cloud", of a title that goes on "- graduate level" (#318)
+        short = (
+            rf"\b(?:{word})(?:[\s,|/()-]+(?:{word}))*\s+(?=(?:role|position|opening|job|vacancy)\b)"
+        )
         text, count = re.subn(short, " ", text, flags=re.I)
         named = named or count > 0
     if not named or re.search(r"\d", text):

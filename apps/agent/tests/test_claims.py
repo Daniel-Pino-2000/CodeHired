@@ -285,6 +285,15 @@ def test_a_sentence_that_only_applies_for_the_job_names_only_the_job() -> None:
         assert names_only_the_job(sentence, JOB_NAMES, ["Chicago"]), sentence
 
 
+def test_a_title_of_several_parts_can_be_shortened() -> None:
+    # gpt-oss-120b left out the last part, and the verifier removed the letter's opening (#318)
+    job = ["Backend Engineer - Python - Cloud - graduate level", "Northwind"]
+    said = "I am applying for the Backend Engineer - Python - Cloud role at Northwind."
+    assert names_only_the_job(said, job)
+    assert not names_only_the_job(said.replace("the", "the role as a"), job)
+    assert not names_only_the_job(said.replace("Python", "Kafka"), job)
+
+
 def test_a_sentence_that_adds_anything_is_left_to_the_checks() -> None:
     for sentence in [
         # A claim after the job's names

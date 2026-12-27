@@ -483,6 +483,14 @@ to the posting. Most of this is now code's to check, before the verifier:
   the posting (`closest_entries`), and the letter starts with the closest.
 - **One paragraph for each.** When the model gives each sentence its own paragraph, past five, code
   groups them: the opening, one for each role or project, the close.
+- **A school is no employer** (`schools.py`). "I am a Developer at CodeForge Academy, where I have
+  worked since 2025", of an academy listed under Education, loses the academy, and a sentence code
+  can't put right is removed. So does "At CodeForge Academy, I built RecipeBox", when RecipeBox is
+  listed as a project of its own. Studying there, or working "on" something there, is no job, and
+  nothing is checked when a role, a line or an answer gives a job at that school.
+- **The lines to reword are pointed at.** The request lists the lines that share the most with the
+  posting (`matching_lines`). A "replace" that cites only its role or project goes to the line
+  there it clearly rewords (`_meant_line`), or is removed when none is.
 - **A result keeps its test set.** Of "from 45% to 85% (held-out set: 35% to 85%)", a letter that
   says "45% to 85% on the held-out set" loses the last words (`right_measure`).
 
@@ -591,7 +599,7 @@ the platform" doesn't. Two things close most of that gap
 - **A sentence that only names the job** (#205, `names_only_the_job` in `claims.py`) is kept
   without asking the verifier, which still removed "I am applying for the X role at Y" now and
   then. Code tells one: it names the job's title or company (or the title's words right before
-  "role"), says the candidate applies ("applying", "apply", "interest"), and every other word is
+  "role", also of a title in parts: "Engineer - Python - Cloud"), says the candidate applies ("applying", "apply", "interest"), and every other word is
   one of a short list ("I am excited to", "for the", "position at"). A sentence that adds
   anything ("..., where my 10 years of Kafka...", "I am a Senior Engineer applying...") still
   goes to the verifier, and a sentence leaning on it is still checked, with it as context.
