@@ -91,6 +91,59 @@ describe('extractResumeText', () => {
     })
   })
 
+  test('leaves out each field code and deleted change, and keeps the text around an unclosed one', async () => {
+    const body = '<w:p><w:r><w:t>Ana</w:t><w:delText>x</w:delText><w:instrText a="1">y</w:instrText><w:t> Smith</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:instrText><w:t>React</w:t><w:delText>z</w:delText><w:t> developer</w:t></w:r></w:p>'
+    assert.equal((await extractResumeText(makeDocx(body))).text, 'Ana Smith\nReact developer')
+  })
+
+  // Each takes well under a second. When a pattern read the rest of the file again from every tag,
+  // each took longer than the limit, which leaves room for a slow CI machine.
+  describe('reads a crafted DOCX in time with its size (#321)', () => {
+    const MB = 1_000_000
+    const fill = (unit: string) => unit.repeat(MB / unit.length)
+    // The whole body part, without the closing tags makeDocx adds: their ">" would end a match
+    const whole = (xml: string) => makeDocx('', { 'word/document.xml': strToU8(xml) })
+    // The same body listed many times in the ZIP's directory
+    const repeated = (times: number) => {
+      const zip = zipSync({ 'word/document.xml': strToU8(paragraph('Ana') + fill(' ')) })
+      const end = zip.length - 22
+      const start = new DataView(zip.buffer, zip.byteOffset).getUint32(end + 16, true)
+      const entry = zip.slice(start, end)
+      const file = new Uint8Array(start + entry.length * times + 22)
+      file.set(zip.subarray(0, start))
+      for (let i = 0; i < times; i++) file.set(entry, start + entry.length * i)
+      file.set(zip.subarray(end), file.length - 22)
+      const directory = new DataView(file.buffer, file.length - 22)
+      directory.setUint16(8, times, true)
+      directory.setUint16(10, times, true)
+      directory.setUint32(12, entry.length * times, true)
+      return file
+    }
+    const longId = 'x'.repeat(MB)
+    const files: Record<string, () => Uint8Array> = {
+      '"<" with no ">"': () => whole(fill('<')),
+      'instrText tags never closed': () => whole(fill('<w:instrText>')),
+      'delText tags never closed': () => whole(fill('<w:delText>')),
+      'instrText tags never finished': () => whole(fill('<w:instrText ')),
+      'br tags never finished': () => whole(fill('<w:br ')),
+      'cr tags never finished': () => whole(fill('<w:cr ')),
+      'a style based on a very long id': () => makeDocx('<w:pPr><w:pStyle w:val="A"/></w:pPr>'.repeat(200_000), {
+        'word/styles.xml': strToU8(`<w:style w:styleId="A"><w:basedOn w:val="${longId}"/></w:style><w:style w:styleId="${longId}"></w:style>`)
+      }),
+      'the same body listed many times': () => repeated(20_000)
+    }
+    for (const [name, make] of Object.entries(files)) {
+      test(name, async () => {
+        const file = make()
+        const started = performance.now()
+        await extractResumeText(file)
+        const took = performance.now() - started
+        assert.ok(took < 5_000, `took ${Math.round(took)} ms`)
+      })
+    }
+  })
+
   test('caps the text and says so', async () => {
     const long = 'React developer '.repeat(MAX_RESUME_TEXT_CHARS / 8)
 
