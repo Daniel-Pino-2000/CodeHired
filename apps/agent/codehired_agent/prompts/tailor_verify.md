@@ -20,6 +20,7 @@ education entry, section or project it is listed under (r1, e1, s1, L4), and the
     say what was built.
   - a role marked [ended] as one the candidate still has: "I am", "I have been", "since 2022";
   - work given to another employer or project than the one its line is under;
+  - a school or bootcamp told as an employer: "I am a Developer at <school>", "I worked at";
   - a number given to something else than its source gives it to: the result of one test set, group
     or period told as another's, or a target or a rule ("needs 70% or more") told as a result.
   Also false for a claim about fit or praise the sources can't back ("a perfect fit", "the best

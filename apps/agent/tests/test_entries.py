@@ -147,3 +147,43 @@ def test_a_project_is_no_place() -> None:
     assert said_plainly("At LeaseLens, I built an API.", [project]) == said
     employer = role("r1", "Tutor", "LeaseLens")
     assert said_plainly("At LeaseLens, I taught.", [employer]) == "At LeaseLens, I taught."
+
+
+def schools_of(text: str) -> list[tuple[str, str]]:
+    return [(e.id, e.name) for e in entries_of(text) if e.kind == "education"]
+
+
+def test_a_schools_line_with_no_bullets_or_dates_is_read_as_a_school() -> None:
+    text = (
+        "Education\nFull-Stack Web Development Bootcamp, CodeForge Academy, 2025\n"
+        "BA History, Riverside College, 2021\nExperience\nBarista, Daily Grind Cafe, 2021 - 2024"
+    )
+    assert schools_of(text) == [("L2", "CodeForge Academy"), ("L3", "Riverside College")]
+    assert schools_of("Skills: Go\nEducation: BSc, Harbor University, 2019") == [
+        ("L2", "Harbor University")
+    ]
+    # A job there, and a course at no school
+    assert schools_of("Education\nTeaching Assistant, Harbor University, 2019\nCS50, 2020") == []
+
+
+@pytest.mark.parametrize(
+    "worked",
+    [
+        "Experience\nLab Assistant, Harbor University, 2018 - 2019\n- Ran 3 labs",
+        "Experience\nLab Assistant\nHarbor University\n2018 - 2019\n- Ran 3 labs",
+        "Summary\nTeaching Assistant at Harbor University for 2 terms",
+    ],
+)
+def test_a_school_the_candidate_worked_at_can_be_an_employer(worked: str) -> None:
+    text = f"{worked}\nEducation\nBSc Computer Science, Harbor University, 2019"
+    sources = resume_sources(text)
+    entries = Entries(file_entries(with_layout(sources)), sources)
+    assert entries.schools_not_jobs() == []
+
+
+def test_an_answer_can_say_the_candidate_worked_at_the_school() -> None:
+    sources = resume_sources("Education\nBSc Computer Science, Harbor University, 2019")
+    entries = Entries(file_entries(with_layout(sources)), sources)
+    assert [e.name for e in entries.schools_not_jobs()] == ["Harbor University"]
+    answer = Source("A1", "answer", "I was a teaching assistant at Harbor University")
+    assert entries.schools_not_jobs([answer]) == []

@@ -976,8 +976,9 @@ async def test_one_paragraph_a_sentence_becomes_one_for_each_job() -> None:
     assert [p.text for p in result.cover_letter] == [
         apply,
         f"{now_at} {apis.replace('At Initech, ', '')} {queries}",
-        # A degree the resume lists under no school goes on with the paragraph
-        f"{flask} {degree}",
+        flask,
+        # The school has a line of its own in the resume, and isn't Hooli's
+        degree,
         close,
     ]
     assert result.removed == []
@@ -1360,3 +1361,93 @@ def test_the_model_is_told_the_lines_that_match_the_posting() -> None:
     assert matching == ["L10"]
     # A header or a summary is no line to reword
     assert set(matching) <= set(view.replaceable)
+
+
+BOOTCAMP = (
+    "Lena Fischer\nJunior Software Developer\nProjects\n"
+    "RecipeBox - a Node.js and Express.js app with MongoDB for saving recipes\n"
+    "TrailMap - a React app that shows hiking trails on a map\nEducation\n"
+    "Full-Stack Web Development Bootcamp, CodeForge Academy, 2025\n"
+    "BA History, Riverside College, 2021\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        # What the 8B model wrote, and its verifier confirmed
+        (
+            "I am a Junior Software Developer at CodeForge Academy, where I have worked "
+            "since 2025.",
+            "I am a Junior Software Developer.",
+        ),
+        (
+            "I am a Junior Software Developer at CodeForge Academy.",
+            "I am a Junior Software Developer.",
+        ),
+        ("I was a Junior Software Developer at CodeForge Academy.", None),
+        ("I have been a Junior Software Developer at CodeForge Academy since 2025.", None),
+        ("I worked at CodeForge Academy in 2025.", None),
+        ("I worked as a Software Developer at CodeForge Academy.", None),
+        ("I completed a bootcamp at CodeForge Academy, where I have worked since 2025.", None),
+        (
+            "At CodeForge Academy, I built RecipeBox, a Node.js app with MongoDB for saving "
+            "recipes.",
+            "I built RecipeBox, a Node.js app with MongoDB for saving recipes.",
+        ),
+    ],
+)
+async def test_a_school_is_never_an_employer(said: str, kept: str | None) -> None:
+    result = await written(said, resume=BOOTCAMP)
+
+    assert [p.text for p in result.cover_letter] == ([kept] if kept else [])
+    if kept is None:
+        assert [r.reason for r in result.removed] == [
+            "It says you worked at CodeForge Academy, which your resume gives as a school."
+        ]
+    view = line_view(BOOTCAMP, TODAY)
+    assert out_of_place([said], view, [], ["AI Engineer", "Acme"]) == [said]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "I graduated from the Full-Stack Web Development Bootcamp at CodeForge Academy in 2025.",
+        "I was a student at CodeForge Academy in 2025.",
+        "I studied web development at CodeForge Academy in 2025.",
+        "I am a Junior Software Developer who graduated from CodeForge Academy in 2025.",
+        "I am a Junior Software Developer trained at CodeForge Academy.",
+        "At Riverside College, I completed a BA in History in 2021.",
+        "I hold a BA in History from Riverside College and have used React and MongoDB.",
+        "I completed a bootcamp at CodeForge Academy, where I worked on web development.",
+    ],
+)
+async def test_what_a_letter_says_of_studying_stays(said: str) -> None:
+    view = line_view(BOOTCAMP, TODAY)
+    assert out_of_place([said], view, [], ["AI Engineer", "Acme"]) == []
+
+
+async def test_a_change_never_gives_a_job_at_a_school() -> None:
+    def change(text: str) -> dict[str, object]:
+        return {"sources": ["L2"], "text": text, "why": "x"}
+
+    result = await written(
+        "Thank you.",
+        resume=BOOTCAMP,
+        suggestions=[
+            change("Junior Software Developer, CodeForge Academy"),
+            change("Junior Software Developer, CodeForge Academy graduate"),
+        ],
+    )
+    assert [s.text for s in result.suggestions] == [
+        "Junior Software Developer, CodeForge Academy graduate"
+    ]
+    assert "gives as a school" in result.removed[0].reason
+
+
+async def test_a_city_is_no_employer() -> None:
+    resume = "Sam Reyes\nJunior Software Engineer | Tampa, FL\nSkills: Python"
+    result = await written("I am a Junior Software Engineer at Tampa, FL.", resume=resume)
+    assert [p.text for p in result.cover_letter] == [
+        "I am a Junior Software Engineer in Tampa, FL."
+    ]

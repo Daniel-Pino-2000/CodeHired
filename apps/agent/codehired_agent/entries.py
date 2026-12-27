@@ -29,6 +29,7 @@ from codehired_agent.resume_parse import (
     item_text,
     normalize,
 )
+from codehired_agent.schools import has_job_at
 
 EntryKind = Literal["role", "education", "project", "item"]
 
@@ -56,7 +57,7 @@ class Entry:
 
 # --- Names -------------------------------------------------------------------------------------
 
-_JOB_WORD = re.compile(
+JOB_WORD = re.compile(
     r"\b(?:engineer|developer|programmer|architect|analyst|scientist|administrator|manager|lead"
     r"|director|designer|consultant|tutor|teacher|instructor|trainer|assistant|intern|internship"
     r"|specialist|technician|tester|researcher|coordinator|officer|associate|barista|cashier|clerk"
@@ -223,6 +224,8 @@ def file_entries(lines: Sequence[Line]) -> list[Entry]:
     """The roles, projects and schools a file's lines show by their layout."""
     found: list[Entry] = []
     section = ""
+    # Lines that may give a school by themselves, with no bullets or range of dates to tell it by
+    schools: list[Line] = []
     # Lines since the last bullet or heading that may be the next entry's first header lines
     run: list[Line] = []
     header: list[Line] = []
@@ -250,6 +253,8 @@ def file_entries(lines: Sequence[Line]) -> list[Entry]:
             section = normalize(text).rstrip(" :")
             continue
         if _labelled(text):
+            if _EDUCATION.search(text.partition(":")[0]):
+                schools.append(line)
             close()
             run = []
             continue
@@ -263,6 +268,8 @@ def file_entries(lines: Sequence[Line]) -> list[Entry]:
             continue
         if section and _ABOUT_ALL.search(section) and not dated:
             continue
+        if _EDUCATION.search(section):
+            schools.append(line)
         opens = _bulleted(lines, n + 1)
         if dated or (opens and section):
             if header and not body and not (dated and _is_dated(header)):
@@ -284,7 +291,24 @@ def file_entries(lines: Sequence[Line]) -> list[Entry]:
             close()
             run.append(line)
     close_section()
+    taken = {i for e in found for i in e.ids}
+    found += [e for line in schools if line.id not in taken and (e := _school(line))]
     return found
+
+
+def _school(line: Line) -> Entry | None:
+    """The school a line gives by itself: "Full-Stack Bootcamp, CodeForge Academy, 2025". Not one
+    that gives a job there too."""
+    text = line.text.partition(":")[2] if _labelled(line.text) else line.text
+    parts = [p.strip(" ()|,–—-") for p in _PARTS.split(plain_hyphens(text))]
+    named = [p for p in parts if SCHOOL.search(p) and p[:1].isupper() and len(p.split()) <= 8]
+    if not named or JOB_WORD.search(text):
+        return None
+    # The academy, not its bootcamp
+    name = next((p for p in named if not _DEGREE.search(p)), named[0])
+    others = tuple(p for p in named if p != name)
+    ids = frozenset([line.id])
+    return Entry(line.id, "education", ids, name, aliases=(*_aliases(name), *others))
 
 
 _YEAR = re.compile(r"\b(?:19|20)\d\d\b")
@@ -354,11 +378,11 @@ def _file_entry(
     parts = [p for p in parts if not re.fullmatch(r"\[(?:link|email|phone)\]", p)]
     education = bool(_EDUCATION.search(section))
     if education or (not section and any(_DEGREE.search(p) for p in parts)):
-        name = next((p for p in parts if SCHOOL.search(p) and not _JOB_WORD.search(p)), "")
+        name = next((p for p in parts if SCHOOL.search(p) and not JOB_WORD.search(p)), "")
         return Entry(main.id, "education", ids, name, "", start, end, others, _aliases(name))
     if not dates and not re.search(r"experience|work|employment|history|career", section):
         return None
-    title = next((p for p in parts if _JOB_WORD.search(p)), "")
+    title = next((p for p in parts if JOB_WORD.search(p)), "")
     # The employer: the first part that is neither the title nor a place ("Homestead, FL")
     name, unsure = "", ()
     for n, part in enumerate(parts):
@@ -425,6 +449,27 @@ class Entries:
     def _as_a(self, entry: Entry, text: str) -> bool:
         match = self._titles[entry.id].search(text) if entry.id in self._titles else None
         return match is not None and _AS_A.search(text[: match.start()]) is not None
+
+    def schools_not_jobs(self, answers: Sequence[Source] = ()) -> list[Entry]:
+        """The schools nothing in the resume or the answers says the candidate worked at."""
+        texts = [plain_hyphens(s.text) for s in (*self._sources.values(), *answers)]
+        roles = [
+            plain_hyphens(s.text) for e in self.all if e.kind == "role" for s in self.sources(e)
+        ]
+        found: list[Entry] = []
+        for entry in self.all:
+            name = self._names[entry.id]
+            if entry.kind != "education" or name is None:
+                continue
+            own = " ".join(s.text for s in self.sources(entry))
+            if (
+                any(name.search(text) for text in roles)
+                or any(has_job_at(text, name, JOB_WORD) for text in texts)
+                or has_job_at(f"{entry.name} {own}", name, JOB_WORD)
+            ):
+                continue
+            found.append(entry)
+        return found
 
     def same_employer(self, entry: Entry) -> list[Entry]:
         return [e for e in self.all if e == entry or _same_name(e, entry)]

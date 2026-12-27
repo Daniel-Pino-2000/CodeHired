@@ -71,6 +71,7 @@ from codehired_agent.claims import (
 )
 from codehired_agent.claims import skills as named_skills
 from codehired_agent.entries import (
+    JOB_WORD,
     Entries,
     Entry,
     file_entries,
@@ -91,6 +92,7 @@ from codehired_agent.periods import has_ended, in_past, present_as_past
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION, tailor_prompt, tailor_verify_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
 from codehired_agent.resume_parse import Line, wrapped_groups
+from codehired_agent.schools import says_job_at, titled_line, without_job_at
 from codehired_agent.structured import ask_json
 from codehired_agent.tools.job import format_job
 from codehired_agent.tools.technologies import (
@@ -199,6 +201,8 @@ SAYS_CURRENT = (
 )
 # A role or project given what another one's lines say (#318)
 ELSEWHERE = "Your resume says this of other work, not of {name}: {facts}."
+# A sentence or change that gives the candidate a job at a school they studied at (#318)
+NOT_AN_EMPLOYER = "It says you worked at {name}, which your resume gives as a school."
 # How a role that is over is marked in what the models read
 ENDED = " [ended]"
 
@@ -1056,6 +1060,7 @@ async def check_and_verify(
     by_id = {s.id.casefold(): s for s in every}
     order = {source_id: n for n, source_id in enumerate(view.replaceable)}
     entries = Entries(view.entries, view.sources)
+    schools = entries.schools_not_jobs(answers)
 
     removed: list[Removed] = []
     # The letter's sentences and the suggestions that pass the code checks
@@ -1220,6 +1225,11 @@ async def check_and_verify(
                 )
             )
             continue
+        school = next((e for e in schools if _job_line_at(text, e, entries)), None)
+        if school is not None:
+            reason = NOT_AN_EMPLOYER.format(name=school.name)
+            removed.append(Removed(part="suggestion", text=text, reason=reason, by="code"))
+            continue
         text = right_measure(text, every)
         linked, problems = relink(text, cited, every)
         linked = _with_headers(linked, by_id, view.parents)
@@ -1364,8 +1374,21 @@ def _in_its_place(
 
     An ended role goes in the past, with its own dates. A role or project keeps only what its own
     lines say. And a sentence about one, right after another's, says which one it is about, or
-    starts a paragraph when code can't say it."""
+    starts a paragraph when code can't say it. A school isn't where the candidate worked, nor
+    where they did what another entry's lines tell."""
     before, apart = speaking_of, False
+    for school in entries.schools_not_jobs(answers):
+        name = entries.name_pattern(school)
+        if name is None or not says_job_at(sentence, name, JOB_WORD):
+            continue
+        lines = "\n".join(s.text for s in view.sources)
+        put = without_job_at(sentence, name, JOB_WORD, lines)
+        if put is None:
+            return sentence, before, NOT_AN_EMPLOYER.format(name=school.name), False
+        sentence = put
+    sentence = _not_at_school(sentence, entries, answers, extra)
+    if not entries.named(sentence):
+        sentence = _AT_A_CITY.sub(r"\1 in \2", sentence)
     about = entries.named(sentence)
     sentence = said_plainly(sentence, about)
     named = bool(about)
@@ -1383,7 +1406,10 @@ def _in_its_place(
         if past is None:
             return sentence, before, SAYS_CURRENT.format(end=roles[0].end), False
         sentence = past
-    if named:
+    # "I hold a BSc from State University and have used Kafka" places no work at the school
+    if named and not all(
+        e.kind == "education" and not _placed_at(sentence, e, entries) for e in about
+    ):
         homes = [e for one in about for e in entries.same_employer(one)]
         borrowed = entries.elsewhere(sentence, homes, answers, extra)
         if borrowed:
@@ -1391,6 +1417,49 @@ def _in_its_place(
             reason = ELSEWHERE.format(name=_called(about[0]), facts=facts)
             return sentence, before, reason, False
     return sentence, about or speaking_of, "", apart
+
+
+def _job_line_at(text: str, school: Entry, entries: Entries) -> bool:
+    name = entries.name_pattern(school)
+    return name is not None and (
+        says_job_at(text, name, JOB_WORD) or titled_line(text, name, JOB_WORD)
+    )
+
+
+def _placed_at(sentence: str, entry: Entry, entries: Entries) -> bool:
+    """Whether a sentence says something was done at a school."""
+    name = entries.name_pattern(entry)
+    return name is not None and bool(
+        re.search(rf"\b(?:[Aa]t|[Ii]n|[Dd]uring)\s+(?:(?:the|my)\s+)?{name.pattern}", sentence)
+    )
+
+
+def _not_at_school(
+    sentence: str, entries: Entries, answers: Sequence[Source], extra: Sequence[str]
+) -> str:
+    """ "At CodeForge Academy, I built RecipeBox" as "I built RecipeBox", when the resume lists
+    RecipeBox as a project of its own and says nothing of the academy there."""
+    named = entries.named(sentence)
+    for school in (e for e in named if e.kind == "education"):
+        name = entries.name_pattern(school)
+        put = without_place(sentence, name) if name else sentence
+        if name is None or put == sentence:
+            continue
+        others = [e for e in named if e.kind != "education"]
+        if others:
+            told = [
+                *(s.text for e in others for s in entries.sources(e) if name.search(s.text)),
+                *(
+                    s.text
+                    for e in others
+                    for s in entries.sources(school)
+                    if (other := entries.name_pattern(e)) and other.search(s.text)
+                ),
+            ]
+            return sentence if told else put
+        if entries.elsewhere(sentence, entries.same_employer(school), answers, extra):
+            return put
+    return sentence
 
 
 def _past_tense(sentence: str, roles: Sequence[Entry], entries: Entries) -> str | None:
@@ -1432,6 +1501,10 @@ def out_of_place(
 
 
 _NOTHING = re.compile(r"(?!)")
+# "I am a Junior Software Engineer at Tampa, FL": a city read off the headline as an employer
+_AT_A_CITY = re.compile(
+    r"\b(I am an? [^,;:.]+?) at ([A-Z][\w.'’-]+(?: [A-Z][\w.'’-]+){0,2}, [A-Z]{2})\b"
+)
 
 
 def _called(entry: Entry) -> str:

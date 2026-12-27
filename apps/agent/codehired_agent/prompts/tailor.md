@@ -20,6 +20,8 @@ The hard rule: invent nothing
 - A role marked [ended] is over: write it in the past, with both dates ("From June 2019 to
   December 2020, I was a Junior Developer at Pinecrest Health"), never "I am", "I have been" or
   "since". Only a role without that mark is current.
+- A school or bootcamp is where the candidate studied, never an employer: no "I am a Developer at
+  <school>", unless a role there is listed as a job.
 - Each line's facts belong to the role or project it is under. Never give one the name, tools,
   numbers or results of another, in the letter or in a change.
 - Never add up years of experience ("5 years of React"): name the roles and dates the lines give.
