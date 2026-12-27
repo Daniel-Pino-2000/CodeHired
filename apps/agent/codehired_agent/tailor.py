@@ -67,7 +67,9 @@ from codehired_agent.claims import (
     speaks_for_candidate,
     split_sentences,
     split_skills,
+    without_added_tools,
     without_bullet,
+    without_tail,
 )
 from codehired_agent.claims import skills as named_skills
 from codehired_agent.entries import (
@@ -1092,7 +1094,8 @@ async def check_and_verify(
                 removed.append(Removed(part="cover_letter", text=sentence, reason=wrong, by="code"))
                 previous = None
                 continue
-            sentence = right_measure(sentence, every)
+            sentence = without_tail(right_measure(sentence, every), every)
+            sentence = without_added_tools(sentence, _lines_of(speaking_of, entries), answers)
             linked, problems = relink(sentence, cited, every, letter_extra)
             linked = _with_headers(linked, by_id, view.parents)
             if not problems:
@@ -1230,7 +1233,10 @@ async def check_and_verify(
             reason = NOT_AN_EMPLOYER.format(name=school.name)
             removed.append(Removed(part="suggestion", text=text, reason=reason, by="code"))
             continue
-        text = right_measure(text, every)
+        text = without_tail(right_measure(text, every), every)
+        text = without_added_tools(text, _lines_of([home] if home else [], entries), answers)
+        if any(text.casefold() == without_bullet(s.text).casefold() for s in same):
+            continue
         linked, problems = relink(text, cited, every)
         linked = _with_headers(linked, by_id, view.parents)
         if not problems:
@@ -1417,6 +1423,11 @@ def _in_its_place(
             reason = ELSEWHERE.format(name=_called(about[0]), facts=facts)
             return sentence, before, reason, False
     return sentence, about or speaking_of, "", apart
+
+
+def _lines_of(about: Sequence[Entry], entries: Entries) -> list[str]:
+    """The lines of the roles, projects or schools a text is about."""
+    return [s.text for one in about for e in entries.same_employer(one) for s in entries.sources(e)]
 
 
 def _job_line_at(text: str, school: Entry, entries: Entries) -> bool:

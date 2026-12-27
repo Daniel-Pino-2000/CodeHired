@@ -493,6 +493,10 @@ to the posting. Most of this is now code's to check, before the verifier:
   there it clearly rewords (`_meant_line`), or is removed when none is.
 - **A result keeps its test set.** Of "from 45% to 85% (held-out set: 35% to 85%)", a letter that
   says "45% to 85% on the held-out set" loses the last words (`right_measure`).
+- **No tail, no added tool** (`without_tail`, `without_added_tools` in `claims.py`). A last clause
+  no line says (", ensuring data consistency for analytics teams") is cut and the sentence stays,
+  where the verifier passed it or removed the whole sentence. So is a closing "using Python" when
+  only the skills list names Python: it doesn't say what Python was used for.
 
 The page says "No change to your resume passed the checks" only when the checks removed one, and
 "The AI suggested no change to your resume this time" when there was none.

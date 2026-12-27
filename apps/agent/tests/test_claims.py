@@ -18,7 +18,9 @@ from codehired_agent.claims import (
     right_measure,
     skills,
     split_sentences,
+    without_added_tools,
     without_bullet,
+    without_tail,
 )
 from codehired_agent.tools.technologies import tag_technologies
 
@@ -478,3 +480,51 @@ MEASURED = Source("L1", "resume", "Good answers rose from 45% to 85% (held-out s
 def test_a_result_isnt_told_of_another_test_set(text: str, kept: str | None) -> None:
     # #318: the verifier passed it, since every number is in the line
     assert right_measure(text, [MEASURED]) == (kept or text)
+
+
+WAREHOUSE = Source("L4", "resume", "- Modeled the sales warehouse in SQL on PostgreSQL")
+UPTIME = Source("L5", "resume", "- Kept uptime of the orders API at 99.9%")
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        # What the 8B model added, and its verifier passed or removed the whole sentence over (#318)
+        (
+            "I modeled the warehouse in SQL, ensuring data consistency for analytics teams.",
+            "I modeled the warehouse in SQL.",
+        ),
+        (
+            "Modeled the warehouse in PostgreSQL, demonstrating strong PostgreSQL skills",
+            "Modeled the warehouse in PostgreSQL",
+        ),
+        # A line says it
+        ("I ran the orders API, ensuring uptime at 99.9%.", None),
+        ("I modeled the warehouse in SQL, and moved it to AWS.", None),
+        # More follows the clause: left to the verifier
+        ("I modeled it, ensuring consistency, and moved it to AWS.", None),
+    ],
+)
+def test_a_tail_no_line_says_goes_and_the_sentence_stays(text: str, kept: str | None) -> None:
+    assert without_tail(text, [WAREHOUSE, UPTIME]) == (kept or text)
+
+
+def test_a_tail_the_resume_words_that_way_stays() -> None:
+    line = Source("L1", "resume", "Wrote load tests, ensuring each release met its target")
+    text = "I wrote load tests, ensuring releases were fast."
+    assert without_tail(text, [line]) == text
+
+
+def test_a_tool_only_the_skills_list_names_is_not_added_to_a_line() -> None:
+    lines = ["Data Engineer, Contoso", "Built Apache Spark jobs that process 2 TB of sales data"]
+    said = "Built Apache Spark jobs that process 2 TB of sales data using"
+    assert without_added_tools(f"{said} Python and Airflow.", lines) == f"{said[:-6]}."
+    for text in [
+        # The line's own tool, an answer's, more than tools, and no line retold
+        f"{said} Spark",
+        f"{said} Python scripts",
+        "I am comfortable using Python",
+    ]:
+        assert without_added_tools(text, lines) == text
+    answer = Source("A1", "answer", "I wrote the Spark jobs in Python")
+    assert without_added_tools(f"{said} Python", lines, [answer]) == f"{said} Python"

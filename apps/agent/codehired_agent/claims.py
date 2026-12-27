@@ -30,7 +30,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from codehired_agent.tools.technologies import tag_technologies
+from codehired_agent.tools.technologies import tag_technologies, without_technologies
 
 SourceKind = Literal["resume", "answer"]
 
@@ -406,6 +406,56 @@ def right_measure(text: str, sources: Sequence[Source]) -> str:
                 text = text[: tied.start()] + text[tied.end() :]
                 plain = plain_hyphens(text)
     return text
+
+
+# ", ensuring data consistency for analytics teams", ", demonstrating strong PostgreSQL skills"
+_TAIL = re.compile(
+    r",\s+(?:(?:and|thereby|thus)\s+)?(?P<verb>ensur|demonstrat|showcas|highlight|reflect"
+    r"|underscor|illustrat)ing\s+(?P<rest>[^,;:]*?)(?P<end>[.!?]?)$",
+    re.I,
+)
+
+
+def without_tail(text: str, sources: Sequence[Source]) -> str:
+    """The text without a last clause that says what the work shows or made sure of, when no source
+    does (#318). The rest of the sentence is the line's, and a verifier either passed the clause or
+    removed the whole sentence over it."""
+    match = _TAIL.search(text)
+    if match is None:
+        return text
+    words = content_words(plain_hyphens(match["rest"]))
+    for source in sources:
+        line = plain_hyphens(source.text)
+        if re.search(rf"\b{match['verb']}", line, re.I):
+            return text
+        # "ensuring 99.9% uptime" of "Kept uptime at 99.9%"
+        if match["verb"].casefold() == "ensur" and len(words & content_words(line)) * 2 > len(
+            words
+        ):
+            return text
+    return text[: match.start()] + match["end"]
+
+
+_USING = re.compile(r"\s+using\s+(?P<tools>[^;:]+?)(?P<end>[.!?]?)$", re.I)
+
+
+def without_added_tools(text: str, lines: Sequence[str], answers: Sequence[Source] = ()) -> str:
+    """The text without a closing "using Python" that the work's own `lines` don't say (#318): the
+    skills list names Python, and not what it was used for. Only when the rest retells one of the
+    lines, and every tool named there is new to them."""
+    match = _USING.search(text)
+    if match is None:
+        return text
+    tools = set(tag_technologies(match["tools"]))
+    named = without_technologies(match["tools"])
+    known = {t for line in [*lines, *(a.text for a in answers)] for t in skills(line)}
+    if not tools or tools & known or re.sub(r"\band\b|[\s,&]", "", named):
+        return text
+    rest = text[: match.start()]
+    words = content_words(plain_hyphens(rest))
+    if not any(len(words & content_words(plain_hyphens(line))) >= 3 for line in lines):
+        return text
+    return rest + match["end"]
 
 
 def split_sentences(text: str) -> list[str]:
