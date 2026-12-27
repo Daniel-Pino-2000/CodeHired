@@ -498,6 +498,11 @@ UPTIME = Source("L5", "resume", "- Kept uptime of the orders API at 99.9%")
             "Modeled the warehouse in PostgreSQL, demonstrating strong PostgreSQL skills",
             "Modeled the warehouse in PostgreSQL",
         ),
+        # The posting's words, put in the resume
+        (
+            "Modeled the warehouse in SQL, supporting hospital coordination workflows",
+            "Modeled the warehouse in SQL",
+        ),
         # A line says it
         ("I ran the orders API, ensuring uptime at 99.9%.", None),
         ("I modeled the warehouse in SQL, and moved it to AWS.", None),
@@ -511,7 +516,7 @@ def test_a_tail_no_line_says_goes_and_the_sentence_stays(text: str, kept: str | 
 
 def test_a_tail_the_resume_words_that_way_stays() -> None:
     line = Source("L1", "resume", "Wrote load tests, ensuring each release met its target")
-    text = "I wrote load tests, ensuring releases were fast."
+    text = "I wrote load tests, ensuring each release met its target."
     assert without_tail(text, [line]) == text
 
 

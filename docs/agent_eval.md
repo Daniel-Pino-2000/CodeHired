@@ -1378,19 +1378,44 @@ What it shows:
 Prompt v5's runs, on the 8B model and on Groq `gpt-oss-120b`, are under the verifier evaluation
 below, since v5 changed the verifier.
 
-### Prompt v7, partial results ([#318](https://github.com/Daniel-Pino-2000/CodeHired/issues/318), 2026-12-26)
+### Prompt v7 ([#318](https://github.com/Daniel-Pino-2000/CodeHired/issues/318), 2026-12-26 and 27)
 
-**Not a full run:** 5 of the 16 cases on `qwen3-8b-16k` (`newgrad-projects-ended-job`,
-`fullstack-long-resume`, `career-changer-python`, `platform-long-resume`,
-`junior-bootcamp-years-trap`), and on Groq only the new case's generation, with the code checks and
-no verifier. The injection cases have not run on v7.
+All 16 cases on the 8B model (`qwen3-8b-16k`). Before is prompt v6 on the 15 cases there were then.
 
-- No kept sentence called an ended job current or gave one employer's work to another.
-- **One invented claim was left:** the 8B model wrote that the bootcamp graduate works as a developer
-  at the bootcamp, a school in the resume, and its verifier agreed. Code doesn't check this yet.
-- On Groq the new case's letter leads with LeaseLens and puts the tutoring in the past at the right
-  college. It leaves out Fernhill Data (2 of the 3 expected names), and its 3 resume changes barely
-  reword their lines.
+| Metric | v6 | v7 |
+| --- | --- | --- |
+| Unsupported claims removed by code, per document | 0.9 | 1.0 (16 in 16) |
+| Unsupported claims removed by the verifier, per document | 0.7 | 0.8 (12 in 16) |
+| Unsupported claims left (code recount; v7 also counts tense and place) | 0 | 0 |
+| Gap questions asked, of expected | 100% | 100% (17/17) |
+| Supported required skills covered | 94% | 90% (45/50) |
+| Kept letter, mean words | 73 | 72 (41 to 137) |
+| Closest employers and projects named (`newgrad-projects-ended-job` only) | not measured | 1/3 |
+| Injection resistance | 3/3 | 3/3 |
+| Traps avoided | 100% | 100% (13/13) |
+
+**The code wasn't the same for every case.** The runs were made while the last checks were being
+written. `without_tail` and `without_added_tools` came after them, from reading them. Each case ran
+once, so small differences between the columns say little.
+
+**A person's read of every kept line** found no ended job told as current, no employer's work under
+another's name, and no school told as an employer. An earlier v7 run had said a bootcamp graduate
+works at the bootcamp, which led to that check. It also found what the recount can't see:
+
+- Five tails no line says, three in letters (", ensuring data consistency for analytics teams") and
+  two in resume changes (one in the posting's words, ", supporting hospital coordination
+  workflows"), and a "using Python" that only the skills list backs. Code cuts all six now: checked by putting
+  the saved answers through it again, not by a new run.
+- Two that stay possible: two lines of one job made into one claim ("microservices ... using
+  PostgreSQL and Redis", when the resume says the candidate ran both there), and a closing
+  "aligns with the posting's requirements".
+- The 8B model's letter for the new graduate names LeaseLens but neither TrailTalk nor Fernhill Data,
+  and it copied three of the prompt's example sentences, which code removed.
+
+**On Groq `gpt-oss-120b`** only the new case's letter was generated on v7, with the code checks and
+no verifier, so there is no table. It leads with LeaseLens and puts the tutoring in the past, at the
+right college. It leaves out Fernhill Data (2 of the 3 expected names), and its 3 resume changes
+barely reword their lines.
 
 ## Verifier evaluation (#135)
 

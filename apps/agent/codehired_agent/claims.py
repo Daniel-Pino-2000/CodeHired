@@ -408,30 +408,32 @@ def right_measure(text: str, sources: Sequence[Source]) -> str:
     return text
 
 
-# ", ensuring data consistency for analytics teams", ", demonstrating strong PostgreSQL skills"
+# ", demonstrating strong PostgreSQL skills" says what the work shows; ", ensuring data consistency"
+# and ", supporting hospital workflows" say what it was good for
 _TAIL = re.compile(
-    r",\s+(?:(?:and|thereby|thus)\s+)?(?P<verb>ensur|demonstrat|showcas|highlight|reflect"
-    r"|underscor|illustrat)ing\s+(?P<rest>[^,;:]*?)(?P<end>[.!?]?)$",
+    r",\s+(?:(?:and|thereby|thus)\s+)?(?:(?P<shows>demonstrat|showcas|highlight|reflect|underscor"
+    r"|illustrat)|ensur|support|enabl|facilitat|allow|automat|streamlin|enhanc|optimiz)ing\s+"
+    r"(?P<rest>[^,;:]*?)(?P<end>[.!?]?)$",
     re.I,
 )
 
 
 def without_tail(text: str, sources: Sequence[Source]) -> str:
-    """The text without a last clause that says what the work shows or made sure of, when no source
-    does (#318). The rest of the sentence is the line's, and a verifier either passed the clause or
-    removed the whole sentence over it."""
+    """The text without a last clause that says what the work shows, or an effect no source has
+    most words of (#318). The rest of the sentence is the line's, and a verifier either passed the
+    clause or removed the whole sentence over it."""
     match = _TAIL.search(text)
     if match is None:
         return text
     words = content_words(plain_hyphens(match["rest"]))
     for source in sources:
         line = plain_hyphens(source.text)
-        if re.search(rf"\b{match['verb']}", line, re.I):
-            return text
-        # "ensuring 99.9% uptime" of "Kept uptime at 99.9%"
-        if match["verb"].casefold() == "ensur" and len(words & content_words(line)) * 2 > len(
-            words
-        ):
+        if match["shows"]:
+            told = re.search(rf"\b{match['shows']}", line, re.I) is not None
+        else:
+            # "ensuring 99.9% uptime" of "Kept uptime at 99.9%"
+            told = len(words & content_words(line)) * 2 > len(words)
+        if told:
             return text
     return text[: match.start()] + match["end"]
 
