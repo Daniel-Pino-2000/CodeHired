@@ -87,8 +87,10 @@ async function pdfText (bytes: Uint8Array): Promise<ExtractedText> {
 
 function docxText (bytes: Uint8Array): ExtractedText {
   let files: Partial<Record<string, Uint8Array>>
+  // Each part is unzipped once: a crafted file can list the same one thousands of times
+  const unread = new Set(DOCX_PARTS)
   try {
-    files = unzipSync(bytes, { filter: (file) => DOCX_PARTS.includes(file.name) && file.originalSize <= MAX_DOCX_XML_BYTES })
+    files = unzipSync(bytes, { filter: (file) => file.originalSize <= MAX_DOCX_XML_BYTES && unread.delete(file.name) })
   } catch {
     throw new UnreadableResumeError("That Word file couldn't be opened. Try saving it again as .docx.")
   }
@@ -98,14 +100,36 @@ function docxText (bytes: Uint8Array): ExtractedText {
   const text = (part?: Uint8Array) => (part ? new TextDecoder().decode(part) : '')
   const bulleted = markBullets(text(body), readNumbering(text(files[DOCX_NUMBERING])), readStyles(text(files[DOCX_STYLES])))
   return finish(withoutDoubledBullets(decodeXmlEntities(
-    bulleted
-      // Field codes (a hyperlink's target) and deleted tracked changes aren't text a reader sees
-      .replace(/<w:(instrText|delText)\b[^>]*>[\s\S]*?<\/w:\1>/g, '')
+    withoutHiddenText(bulleted)
       .replace(/<w:tab\/>/g, '\t')
-      .replace(/<w:(br|cr)\b[^>]*\/>/g, '\n')
+      .replace(/<w:(br|cr)\b[^<>]*\/>/g, '\n')
       .replace(/<\/w:p>/g, '\n')
-      .replace(/<[^>]*>/g, '')
+      // Tags are matched up to the next "<" at most, here and below: looking for a ">" past it
+      // would read the rest of the file again from every "<" of a crafted one (#321)
+      .replace(/<[^<>]*>/g, '')
   )))
+}
+
+// Field codes (a hyperlink's target) and deleted tracked changes aren't text a reader sees. One
+// pass: once a name has no closing tag left, its other opening tags don't look for one
+function withoutHiddenText (xml: string) {
+  const opening = /<w:(instrText|delText)\b[^<>]*>/g
+  const unclosed = new Set<string>()
+  let kept = ''
+  let from = 0
+  for (let tag = opening.exec(xml); tag; tag = opening.exec(xml)) {
+    const name = tag[1] ?? ''
+    if (unclosed.has(name)) continue
+    const closing = `</w:${name}>`
+    const end = xml.indexOf(closing, opening.lastIndex)
+    if (end === -1) {
+      unclosed.add(name)
+      continue
+    }
+    kept += xml.slice(from, tag.index)
+    from = opening.lastIndex = end + closing.length
+  }
+  return kept + xml.slice(from)
 }
 
 // --- Word's list bullets (#317) ----------------------------------------------------------------
@@ -116,7 +140,9 @@ function docxText (bytes: Uint8Array): ExtractedText {
 interface ListPlace { numId?: string, level?: string }
 interface ParagraphStyle extends ListPlace { heading: boolean, basedOn?: string }
 
-const attribute = (attributes: string, name: string) => new RegExp(`\\bw:${name}="([^"<]*)"`).exec(attributes)?.[1]
+// Word's ids and names are short. A value past 1,000 characters is left out: comparing an id of
+// megabytes again for each paragraph would take minutes (#321)
+const attribute = (attributes: string, name: string) => new RegExp(`\\bw:${name}="([^"<]{0,1000})"`).exec(attributes)?.[1]
 
 // Calls back for each opening and closing tag with one of these names, in order
 function eachTag (xml: string, names: string, visit: (name: string, closing: boolean, attributes: string) => void) {
