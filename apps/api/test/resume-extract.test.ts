@@ -97,6 +97,21 @@ describe('extractResumeText', () => {
     assert.equal((await extractResumeText(makeDocx(body))).text, 'Ana Smith\nReact developer')
   })
 
+  for (const name of ['delText', 'instrText']) {
+    for (const attributes of ['', ' ', ' xml:space="preserve"', ' xml:space="preserve" ']) {
+      test(`keeps the text after an empty <w:${name}${attributes}/> (#325)`, async () => {
+        const empty = `<w:p><w:r><w:${name}${attributes}/><w:t>Same line</w:t></w:r></w:p>`
+        const hidden = `<w:p><w:r><w:${name} xml:space="preserve">hidden</w:${name}><w:t>Kept line</w:t></w:r></w:p>`
+        const read = async (body: string) => (await extractResumeText(makeDocx(body))).text
+
+        assert.equal(await read(empty + paragraph('Next line')), 'Same line\nNext line')
+        assert.equal(await read(empty + paragraph('Next line') + hidden), 'Same line\nNext line\nKept line')
+        // The hidden text may come straight after the empty tag
+        assert.equal(await read(`<w:${name}${attributes}/>${hidden}`), 'Kept line')
+      })
+    }
+  }
+
   // Each takes well under a second. When a pattern read the rest of the file again from every tag,
   // each took longer than the limit, which leaves room for a slow CI machine.
   describe('reads a crafted DOCX in time with its size (#321)', () => {
@@ -125,6 +140,7 @@ describe('extractResumeText', () => {
       '"<" with no ">"': () => whole(fill('<')),
       'instrText tags never closed': () => whole(fill('<w:instrText>')),
       'delText tags never closed': () => whole(fill('<w:delText>')),
+      'empty delText tags': () => whole(fill('<w:delText/>')),
       'instrText tags never finished': () => whole(fill('<w:instrText ')),
       'br tags never finished': () => whole(fill('<w:br ')),
       'cr tags never finished': () => whole(fill('<w:cr ')),

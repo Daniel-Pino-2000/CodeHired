@@ -118,6 +118,8 @@ function withoutHiddenText (xml: string) {
   let kept = ''
   let from = 0
   for (let tag = opening.exec(xml); tag; tag = opening.exec(xml)) {
+    // An empty tag (`<w:delText/>`) hides nothing, and has no closing tag (#325)
+    if (tag[0].endsWith('/>')) continue
     const name = tag[1] ?? ''
     if (unclosed.has(name)) continue
     const closing = `</w:${name}>`
