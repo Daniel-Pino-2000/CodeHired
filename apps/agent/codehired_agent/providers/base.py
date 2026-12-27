@@ -39,6 +39,9 @@ class JsonSchema:
     reasoning_effort: Literal["low", "medium", "high"] | None = None
     # Whether the provider may lower `max_tokens` for a long prompt
     fit_the_minute: bool = True
+    # Low effort from the start when a long prompt leaves too little room to reason at the default
+    # one (#318): a tailoring of a dense resume was cut off every time, and asked again with low
+    brief_when_tight: bool = False
 
     def after_cut_off(self) -> "JsonSchema":
         """For asking again after an answer was cut off: with less reasoning or, when it had little

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Suspense, use } from 'react'
 import { MemoryRouter, useLocation } from 'react-router'
@@ -202,6 +202,16 @@ describe('TailorApplication', () => {
     await screen.findByText('At Initech I built Python APIs on AWS.')
     return fetch
   }
+
+  test('says whether no change was suggested or the checks removed them all (#318)', async () => {
+    await showResult(RESUME_TEXT, { ...RESULT, suggestions: [], removed: [] })
+    expect(screen.getByText(/The AI suggested no change to your resume this time/)).toBeInTheDocument()
+    cleanup()
+
+    const removed: Tailoring['removed'] = [{ part: 'suggestion', text: 'Led the platform team', reason: 'x', by: 'code' }]
+    await showResult(RESUME_TEXT, { ...RESULT, suggestions: [], removed })
+    expect(screen.getByText(/No change to your resume passed the checks/)).toBeInTheDocument()
+  })
 
   test('downloads the cover letter as DOCX and PDF', async () => {
     await showResult()

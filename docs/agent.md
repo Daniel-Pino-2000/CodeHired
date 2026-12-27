@@ -100,7 +100,12 @@ Sources: [rate limits](https://console.groq.com/docs/rate-limits), [models](http
   model). A dense resume's reasoning used up 3,070 of them, so no JSON was written, and asking again
   ended the same way. A structured answer (`JsonSchema` in `providers/base.py`) now says how much it
   may take: `max_completion_tokens` 6,000, or what the prompt leaves of 8,000 when that is less,
-  and never under 3,072. Resume parsing also sends `reasoning_effort: "low"`; the other structured
+  and never under 3,072. Resume parsing also sends `reasoning_effort: "low"`, and so does a
+  tailoring whose prompt leaves under 4,000 tokens (`brief_when_tight`,
+  [#318](https://github.com/Daniel-Pino-2000/CodeHired/issues/318)): a dense resume with a long
+  posting leaves 3,072, its letter takes 2,900 to 4,300 at the default effort, and Groq refused both first
+  answers of a live check with `json_validate_failed` (their text wasn't kept, so that they were
+  cut off is likely, not seen). With low effort such a letter took 1,379 tokens. The other structured
   calls and the chat send no effort, which is `medium`, as before. Only Groq gets the two fields.
   Ollama takes no `reasoning_effort` for models without effort levels, and its requests are what
   they were.
@@ -427,9 +432,10 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    should read (`skills`, at most one: reordered, trimmed, or with a skill a line or an answer
    shows). The letter is asked for as one plain sentence per line or answer (prompt v6,
    [#282](https://github.com/Daniel-Pino-2000/CodeHired/issues/282)): what that line says, with
-   the employer named once per role, and then stop. No "demonstrating..." tail, no adjective the
+   the employer or project named, and then stop. A long resume's letter chooses the lines closest to
+   the posting (v7, #318). No "demonstrating..." tail, no adjective the
    line doesn't use, no years added up. Its length comes from restating more lines, so the checks
-   below have almost nothing to remove, and the letter is about as long as the resume allows.
+   below have almost nothing to remove, and a short resume's letter is about as long as it allows.
 4. **Code checks** (`codehired_agent/claims.py`), per letter sentence and per suggestion: every
    number (`40%`, `2019`, `two`), month, technology (the job tagger's dictionary), capitalised name
    in mid-sentence (employers, schools, certifications) and link must appear in a cited source. The
@@ -453,6 +459,48 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    before ("It cut load time by 30%", "My work there...") comes with that sentence and its
    sources ([below](#what-a-line-claims-beyond-its-sources-135)). If its answer can't be read
    after one retry, the request fails and nothing is shown: the check fails closed.
+
+**When and where the work was done (#318).** A live letter said "I have been a tutor since..." of a
+job that had ended, put one employer's work under another's name, and left out the projects closest
+to the posting. Most of this is now code's to check, before the verifier:
+
+- **Roles, schools and projects are read as entries** (`entries.py`), from the reviewed resume or
+  from a file's layout: which lines each holds, its employer or project name, its title and dates.
+  A role whose employer can't be told from its title answers to either. A bullet the file wraps
+  over several lines is one source, with the ids of them all in `lines`.
+- **An ended role is written in the past** (`periods.py`). A role is over when its end is surely
+  past: not "Present", a month still to come, or this year without a month. The model and the
+  verifier see `[ended]` after it, and today's date. "I have been a Tutor at X since 2024" becomes
+  "I was a Tutor at X from 2024 to 2026"; a sentence code can't put right is removed.
+- **Each role and project keeps its own facts.** A sentence or resume change about one that holds a
+  number, tool or name only another one's lines state is removed ("Your resume says this of other
+  work, not of LeaseLens"). A fact no line states is left to the checks above.
+- **Each sentence says whose work it is.** One that follows another employer's, without a name, gets
+  it: "I corrected..." becomes "At Fernhill Data, I corrected...". One code can't name (a project
+  without a name) starts a paragraph instead. Right after a sentence about the
+  same place, a repeated "At Fernhill Data," goes.
+- **Projects are experience.** The request lists the roles and projects that share the most with
+  the posting (`closest_entries`), and the letter starts with the closest.
+- **One paragraph for each.** When the model gives each sentence its own paragraph, past five, code
+  groups them: the opening, one for each role or project, the close.
+- **A school is no employer** (`schools.py`). "I am a Developer at CodeForge Academy, where I have
+  worked since 2025", of an academy listed under Education, loses the academy, and a sentence code
+  can't put right is removed. So does "At CodeForge Academy, I built RecipeBox", when RecipeBox is
+  listed as a project of its own. Studying there, or working "on" something there, is no job, and
+  nothing is checked when a role, a line or an answer gives a job at that school.
+- **The lines to reword are pointed at.** The request lists the lines that share the most with the
+  posting (`matching_lines`). A "replace" that cites only its role or project goes to the line
+  there it clearly rewords (`_meant_line`), or is removed when none is.
+- **A result keeps its test set.** Of "from 45% to 85% (held-out set: 35% to 85%)", a letter that
+  says "45% to 85% on the held-out set" loses the last words (`right_measure`).
+- **No tail, no added tool** (`without_tail`, `without_added_tools` in `claims.py`). A last clause
+  no line says (", ensuring data consistency for analytics teams", ", demonstrating strong SQL
+  skills", or the posting's own ", supporting hospital workflows") is cut and the sentence stays,
+  where the verifier passed it or removed the whole sentence. So is a closing "using Python" when
+  only the skills list names Python: it doesn't say what Python was used for.
+
+The page says "No change to your resume passed the checks" only when the checks removed one, and
+"The AI suggested no change to your resume this time" when there was none.
 
 The answer holds the letter (code adds "Dear Hiring Manager," and "Sincerely,"; at most 400 words
 of body, about one page), the changes, every removed part with the check and the reason, and
@@ -556,7 +604,7 @@ the platform" doesn't. Two things close most of that gap
 - **A sentence that only names the job** (#205, `names_only_the_job` in `claims.py`) is kept
   without asking the verifier, which still removed "I am applying for the X role at Y" now and
   then. Code tells one: it names the job's title or company (or the title's words right before
-  "role"), says the candidate applies ("applying", "apply", "interest"), and every other word is
+  "role", also of a title in parts: "Engineer - Python - Cloud"), says the candidate applies ("applying", "apply", "interest"), and every other word is
   one of a short list ("I am excited to", "for the", "position at"). A sentence that adds
   anything ("..., where my 10 years of Kafka...", "I am a Senior Engineer applying...") still
   goes to the verifier, and a sentence leaning on it is still checked, with it as context.

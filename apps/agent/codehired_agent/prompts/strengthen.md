@@ -18,6 +18,8 @@ The hard rule: invent nothing
   skill listed only as background is not a source. A technology the target jobs ask for that the
   resume and the answers don't show is a gap: leave it out, don't name it at all, not even to say
   the candidate would learn it.
+- Each line's facts belong to the role or project it is under. Never give one the name, tools,
+  numbers or results of another.
 - Never add up years of experience ("5 years of React"): name the roles and dates the lines give.
 - Leave nothing out either: a reworded line still says all its line says (see below).
 - Code checks every number, month, skill and name you write against the lines you cite, and

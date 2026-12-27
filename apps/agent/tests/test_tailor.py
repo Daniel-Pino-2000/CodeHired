@@ -2,6 +2,9 @@
 reaches the model."""
 
 import json
+import re
+from collections.abc import Sequence
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -10,17 +13,26 @@ from codehired_agent.claims import Source
 from codehired_agent.fitcheck import Finding, FitCheck
 from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.prompts import tailor_prompt
+from codehired_agent.providers.base import ChatResponse, JsonSchema, Message, ToolSpec
 from codehired_agent.providers.scripted import ScriptedProvider, answer
 from codehired_agent.tailor import (
     EDIT_NOTE,
+    ELSEWHERE,
     LEANS_ON_REMOVED,
     NOT_A_LINE_CHANGE,
+    SAYS_CURRENT,
     SKILLS_NEED_REVIEW,
+    VERIFY_SCHEMA,
     TailorError,
+    Tailoring,
     _listed,  # pyright: ignore[reportPrivateUsage]
     _skills_change,  # pyright: ignore[reportPrivateUsage]
     _states,  # pyright: ignore[reportPrivateUsage]
+    closest_entries,
     gap_questions,
+    line_view,
+    matching_lines,
+    out_of_place,
     requirement_topic,
     structured_view,
     tailor,
@@ -37,6 +49,7 @@ Backend Engineer, Initech, 2020 - 2024
 - Cut Postgres query time by 35% with better indexes
 Education: BSc Computer Science, State University
 """
+TODAY = date(2026, 12, 26)
 JOB = JobDetail.model_validate(
     job_detail_json(
         title="Senior Python Engineer",
@@ -130,7 +143,7 @@ async def test_the_model_never_sees_contact_details_and_the_verifier_never_sees_
         assert "ana.smith@example.com" not in text and "555" not in text
     assert "<<<RESUME>>>" in generate and "L3: - Built Python REST APIs" in generate
     assert "perfect fit and link" not in verify and "evil.test" not in verify
-    assert "Item C2:" in verify and "- L3:" in verify
+    assert "Item C2:" in verify and "- L3 (under L2):" in verify
     # The opening sentence only names the job: no check reads it (#205)
     assert "Item C1:" not in verify
     assert 'applying for this role: "Senior Python Engineer at Acme"' in verify
@@ -233,14 +246,14 @@ REVIEWED = ReviewedResume.model_validate(
 
 
 def test_the_structured_view_lists_each_line_under_its_header() -> None:
-    view = structured_view(REVIEWED)
+    view = structured_view(REVIEWED, TODAY)
 
     assert view.listing == [
         "h1: Headline: Backend engineer",
         "Summary:",
         "b1: Backend engineer who likes billing systems",
         "Experience:",
-        "r1: Backend Engineer at Initech, Remote, 2020 - 2024",
+        "r1: Backend Engineer at Initech, Remote, 2020 - 2024 [ended]",
         "  b2: Built Python REST APIs on AWS Lambda serving 3 million requests a day",
         "  b3: Cut Postgres query time by 35% ([email])",
         "Education:",
@@ -734,10 +747,14 @@ async def test_a_sentence_that_leans_on_the_one_before_is_checked_with_it() -> N
     assert item.startswith(
         "Item C2: It cut query time by 35%.\n"
         "Sentence before it (context only, not a source): At Initech I built Python REST APIs on "
-        "AWS.\nSources:\n- L4: - Cut Postgres query time by 35% with better indexes\n"
+        "AWS.\nSources:\n- L4 (under L2): - Cut Postgres query time by 35% with better "
+        "indexes\n"
     )
     # The sources of the sentence before, so "it" can be checked as the APIs
-    assert "- L3: - Built Python REST APIs" in item and "- L2: Backend Engineer, Initech" in item
+    assert (
+        "- L3 (under L2): - Built Python REST APIs" in item
+        and "- L2: Backend Engineer, Initech" in item
+    )
     assert "Sentence before it" not in verify[: verify.index("Item C2:")]
     assert [p.text for p in result.cover_letter] == ["At Initech I built Python REST APIs on AWS."]
     assert [(r.by, r.text) for r in result.removed] == [("verifier", "It cut query time by 35%.")]
@@ -883,7 +900,7 @@ def test_the_prompt_asks_for_one_plain_sentence_per_line(structured: bool) -> No
     assert "one plain sentence per line" in text
     assert "Nothing after the line's facts" in text
     assert "No time added up" in text
-    assert "never\n  pad it" in text
+    assert "never pad it" in text
 
 
 DATED_RESUME = """Ana Smith | ana.smith@example.com
@@ -907,7 +924,7 @@ async def test_a_letter_that_restates_each_line_passes_the_code_checks_whole() -
         ),
         (
             "At Initech, I built Python REST APIs on AWS Lambda serving 3 million requests a day. "
-            "At Initech, I also cut Postgres query time by 35% with better indexes. From June "
+            "I also cut Postgres query time by 35% with better indexes. From June "
             "2019 to February 2021, as a Junior Developer at Hooli, I maintained a Flask service "
             "for appointment reminders.",
             ["L2", "L3", "L4", "L5", "L6"],
@@ -929,7 +946,7 @@ async def test_a_letter_that_restates_each_line_passes_the_code_checks_whole() -
     assert result.removed == []
 
 
-async def test_paragraphs_past_the_fifth_join_it_instead_of_being_dropped() -> None:
+async def test_one_paragraph_a_sentence_becomes_one_for_each_job() -> None:
     # The 8B model gave each sentence its own paragraph (#282): the line, the degree and the close
     # past the fifth were lost
     paragraphs = [
@@ -954,9 +971,16 @@ async def test_paragraphs_past_the_fifth_join_it_instead_of_being_dropped() -> N
 
     result = await tailor(provider, JOB, DATED_RESUME, token_budget=50_000)
 
-    assert len(result.cover_letter) == 5
-    assert result.cover_letter[-1].text == " ".join(text for text, _ in paragraphs[4:])
-    assert result.cover_letter[-1].sources == ["L5", "L6", "L7"]
+    # What was past the fifth joined it, so a long letter ended in one block (#318)
+    apply, now_at, apis, queries, flask, degree, close = [text for text, _ in paragraphs]
+    assert [p.text for p in result.cover_letter] == [
+        apply,
+        f"{now_at} {apis.replace('At Initech, ', '')} {queries}",
+        flask,
+        # The school has a line of its own in the resume, and isn't Hooli's
+        degree,
+        close,
+    ]
     assert result.removed == []
 
 
@@ -998,3 +1022,432 @@ async def test_a_change_that_repeats_its_line_is_skipped_with_or_without_the_bul
         ("L4", "-5% search latency"),
     ]
     assert result.removed == []
+
+
+# --- Tense, employers and projects (#318) -------------------------------------------------------
+
+# A new graduate's file as a PDF gives it: projects first, a wrapped bullet, two jobs that ended
+GRADUATE = """Ana Smith | ana.smith@example.com
+SUMMARY
+Computer science graduate who builds LLM apps.
+SKILLS
+Python, FastAPI, pgvector, Kotlin
+PROJECTS
+LeaseLens | Python, FastAPI, PostgreSQL + pgvector GitHub
+• Built a question-answering assistant over apartment leases that quotes the clause behind each
+answer, live for 140 students.
+• Designed a 64-question eval set with blind grading; correct answers rose from 58% to 81%.
+TrailTalk | Kotlin, Ktor, SQLite Google Play
+• Shipped an offline hiking guide for Android with 2,300 installs.
+EXPERIENCE
+Programming Tutor Nov 2024 – Oct 2026
+Bayshore College | Tampa, FL
+• Tutored 15 students a week in data structures and debugging.
+AI Trainer (Contract) May 2023 – Dec 2023
+Fernhill Data | Remote
+• Corrected AI-generated Java code in 350 tasks, used as training data for a code model.
+"""
+AI_JOB = JobDetail.model_validate(
+    job_detail_json(
+        title="AI Engineer",
+        company="Acme",
+        technologies=["python", "fastapi", "postgresql"],
+        description="Build assistants on Python, retrieval and eval sets with blind grading.",
+    )
+)
+
+
+def now() -> datetime:
+    return datetime(2026, 12, 26, 12, tzinfo=UTC)
+
+
+class Approving:
+    """Writes the scripted tailoring, then confirms every item it is asked to verify."""
+
+    model = "scripted"
+
+    def __init__(self, generated: ChatResponse) -> None:
+        self.generated = generated
+
+    async def complete(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        *,
+        response_schema: JsonSchema | None = None,
+    ) -> ChatResponse:
+        if response_schema == VERIFY_SCHEMA:
+            ids = re.findall(r"^Item (\w+):", messages[-1].content, re.M)
+            return verdicts(*((i, True, "") for i in ids))
+        return self.generated
+
+
+async def written(
+    *sentences: str,
+    suggestions: list[dict[str, Any]] | None = None,
+    resume: str = GRADUATE,
+    reviewed: ReviewedResume | None = None,
+    facts: Sequence[ResumeFact] = (),
+) -> Tailoring:
+    provider = Approving(letter((" ".join(sentences), []), suggestions=suggestions))
+    return await tailor(
+        provider, AI_JOB, resume, facts, reviewed=reviewed, token_budget=50_000, now=now
+    )
+
+
+async def test_an_ended_job_is_written_in_the_past_with_its_dates() -> None:
+    result = await written(
+        "I have been a Programming Tutor at Bayshore College since November 2024.",
+        "I tutor 15 students a week in data structures and debugging.",
+    )
+
+    assert result.cover_letter[0].text == (
+        "I was a Programming Tutor at Bayshore College from November 2024 to October 2026. I "
+        "tutored 15 students a week in data structures and debugging."
+    )
+    assert result.removed == []
+
+
+async def test_a_letter_of_single_sentences_names_each_project_once_in_its_own_paragraph() -> None:
+    sentences = [
+        ("I am applying for the AI Engineer role at Acme.", []),
+        ("In my LeaseLens project, I built an assistant with FastAPI.", ["L8"]),
+        ("In my LeaseLens project, I built it live for 140 students.", ["L8"]),
+        ("At the TrailTalk project, I shipped an offline hiking guide for Android.", ["L12"]),
+        ("At Fernhill Data, I corrected AI-generated Java code in 350 tasks.", ["L19"]),
+        ("Thank you for considering my application.", []),
+        ("I would welcome the chance to discuss this work with you.", []),
+    ]
+    provider = Approving(letter(*sentences))
+    result = await tailor(provider, AI_JOB, GRADUATE, token_budget=50_000, now=now)
+
+    assert [p.text for p in result.cover_letter] == [
+        "I am applying for the AI Engineer role at Acme.",
+        "In my LeaseLens project, I built an assistant with FastAPI. I built it live for 140 "
+        "students.",
+        "In my TrailTalk project, I shipped an offline hiking guide for Android.",
+        "At Fernhill Data, I corrected AI-generated Java code in 350 tasks.",
+        "Thank you for considering my application. I would welcome the chance to discuss this work "
+        "with you.",
+    ]
+
+
+async def test_a_job_still_held_keeps_its_present_tense() -> None:
+    # The end is to come, or "Present"; and a promotion at the same employer
+    resume = (
+        "EXPERIENCE\n"
+        "Senior Engineer, Initech, Mar 2025 - Present\n- Ran Python services\n"
+        "Engineer, Initech, Jan 2021 - Feb 2025\n- Built Python APIs\n"
+        "Tutor, Bayshore College, Sep 2026 - Jun 2027\n- Tutored 15 students a week"
+    )
+    sentences = [
+        "I have been a Senior Engineer at Initech since March 2025.",
+        "I have worked at Initech since January 2021.",
+        "I am a Tutor at Bayshore College.",
+    ]
+    result = await written(*sentences, resume=resume)
+
+    assert result.cover_letter[0].text == " ".join(sentences)
+    assert result.removed == []
+
+
+async def test_a_wrong_start_for_an_ended_job_is_removed() -> None:
+    result = await written("I have been a Tutor at Bayshore College since May 2023.")
+
+    assert result.cover_letter == []
+    assert result.removed[0].reason == SAYS_CURRENT.format(end="Oct 2026")
+
+
+async def test_work_for_another_employer_says_which() -> None:
+    # The live letter read as if the AI training was done at the college
+    result = await written(
+        "At Bayshore College, I tutored 15 students a week in data structures and debugging.",
+        "I also corrected AI-generated Java code in 350 tasks, used as training data for a code "
+        "model.",
+        "I shipped an offline hiking guide for Android with 2,300 installs.",
+    )
+
+    assert result.cover_letter[0].text == (
+        "At Bayshore College, I tutored 15 students a week in data structures and debugging. At "
+        "Fernhill Data, I corrected AI-generated Java code in 350 tasks, used as training data for "
+        "a code model. In my TrailTalk project, I shipped an offline hiking guide for Android with "
+        "2,300 installs."
+    )
+    assert {"L14", "L16", "L18", "L19"} <= set(result.cover_letter[0].sources)
+    assert result.removed == []
+
+
+async def test_one_place_never_takes_another_ones_facts() -> None:
+    result = await written(
+        "At Bayshore College, I corrected code in 350 tasks.",
+        "In my TrailTalk project, I built an offline guide with FastAPI.",
+        "In my LeaseLens project, I built an assistant with FastAPI, live for 140 students.",
+        suggestions=[
+            {"sources": ["L12"], "text": "Shipped an offline FastAPI hiking guide", "why": "x"},
+            {
+                "sources": ["L8"],
+                "text": "Built a retrieval assistant with FastAPI over apartment leases",
+                "why": "x",
+            },
+        ],
+    )
+
+    assert result.cover_letter[0].text == (
+        "In my LeaseLens project, I built an assistant with FastAPI, live for 140 students."
+    )
+    assert [r.reason for r in result.removed] == [
+        ELSEWHERE.format(name="your work at Bayshore College", facts="the number '350'"),
+        ELSEWHERE.format(name="TrailTalk", facts="the skill 'FastAPI'"),
+        ELSEWHERE.format(name="TrailTalk", facts="the skill 'FastAPI'"),
+    ]
+    assert [s.replaces for s in result.suggestions] == ["L8"]
+
+
+async def test_an_answer_may_add_a_tool_to_any_place() -> None:
+    fact = ResumeFact(topic="fastapi", question="FastAPI?", answer="TrailTalk's sync API uses it")
+    result = await written(
+        "In my TrailTalk project, I wrote the sync API with FastAPI.", facts=[fact]
+    )
+
+    assert result.removed == []
+
+
+async def test_a_wrapped_bullet_is_one_line_that_names_all_its_lines() -> None:
+    result = await written(
+        suggestions=[
+            {
+                "sources": ["L8"],
+                "text": "Built a retrieval assistant over apartment leases, live for 140 students",
+                "why": "x",
+            },
+            # The project's own line, and the line of the employer: never replaced
+            {"sources": ["L7", "L10"], "text": "Designed a 64-question LLM eval set", "why": "x"},
+            {"sources": ["L15"], "text": "Bayshore College, Python tutoring", "why": "x"},
+        ]
+    )
+
+    assert [(s.replaces, s.text[:8]) for s in result.suggestions] == [
+        ("L8", "Built a "),
+        ("L10", "Designed"),
+    ]
+    sources = {s.id: s for s in result.sources}
+    assert sources["L8"].lines == ["L8", "L9"]
+    assert sources["L8"].text.endswith(
+        "quotes the clause behind each answer, live for 140 students."
+    )
+    assert sources["L10"].lines == []
+    assert [r.reason for r in result.removed] == [NOT_A_LINE_CHANGE]
+
+
+def test_the_models_read_which_roles_are_over_and_what_is_closest() -> None:
+    view = line_view(GRADUATE, TODAY)
+
+    assert "L14: Programming Tutor Nov 2024 – Oct 2026 [ended]" in view.listing
+    assert "  L16: • Tutored 15 students a week in data structures and debugging." in view.listing
+    assert closest_entries(AI_JOB, view)[0] == "L7"
+
+
+STRUCTURED_GRADUATE = ReviewedResume.model_validate(
+    {
+        "uploadedAt": "2026-12-01T09:00:00Z",
+        "reviewedAt": "2026-12-02T09:00:00Z",
+        "resume": {
+            "name": "Ana Smith",
+            "headline": "",
+            "summary": [],
+            "experience": [
+                {
+                    "id": "r1",
+                    "title": "Programming Tutor",
+                    "company": "Bayshore College",
+                    "location": "",
+                    "start": "Nov 2024",
+                    "end": "Oct 2026",
+                    "bullets": [{"id": "b1", "text": "Tutored 15 students a week"}],
+                }
+            ],
+            "education": [],
+            "skills": ["Python", "FastAPI", "Kotlin"],
+            "sections": [
+                {
+                    "id": "s1",
+                    "heading": "Projects",
+                    "items": [
+                        {"id": "b2", "text": "LeaseLens | Python, FastAPI", "title": True},
+                        {"id": "b3", "text": "Built an assistant over apartment leases"},
+                        {"id": "b4", "text": "TrailTalk | Kotlin, Ktor", "title": True},
+                        {"id": "b5", "text": "Shipped a hiking guide with 2,300 installs"},
+                    ],
+                }
+            ],
+        },
+    }
+)
+
+
+async def test_a_reviewed_projects_lines_are_under_its_title() -> None:
+    view = structured_view(STRUCTURED_GRADUATE, TODAY)
+    assert view.listing[-6:] == [
+        "s1: Projects:",
+        "  b2: LeaseLens | Python, FastAPI",
+        "    b3: Built an assistant over apartment leases",
+        "  b4: TrailTalk | Kotlin, Ktor",
+        "    b5: Shipped a hiking guide with 2,300 installs",
+        "k1: Skills: Python, FastAPI, Kotlin",
+    ]
+    assert view.replaceable == ["b1", "b3", "b5"]
+
+    result = await written(
+        "In my TrailTalk project, I shipped a hiking guide with 2,300 installs.",
+        reviewed=STRUCTURED_GRADUATE,
+        suggestions=[
+            {"sources": ["b5"], "text": "Shipped a FastAPI hiking guide", "why": "x"},
+            {"sources": ["b3"], "text": "Built a FastAPI assistant over leases", "why": "x"},
+            {
+                "kind": "add",
+                "after": "b2",
+                "sources": ["b3"],
+                "text": "Wrote the assistant in Python",
+                "why": "x",
+            },
+        ],
+    )
+
+    assert [(s.kind, s.replaces, s.after) for s in result.suggestions] == [
+        ("replace", "b3", ""),
+        # Last under the project, not between its title and its first line
+        ("add", "", "b3"),
+    ]
+    assert result.removed[0].reason.startswith("Your resume says this of other work, not of Trail")
+
+
+async def test_other_work_code_cant_name_gets_a_paragraph_and_is_never_removed() -> None:
+    # The 8B model's letter for a career changer: true, and the project has no name to say
+    resume = (
+        "Maya Lee\nExperience\nMath Teacher, Hillcrest High School, 2015 - 2024\n"
+        "- Taught mathematics to 120 students a year\nProjects\n"
+        "- Built a budget tracker web app in Python with Flask and SQLite\n"
+    )
+    taught = "At Hillcrest High School, I taught mathematics to 120 students a year."
+    built = "In my projects, I built a budget tracker web app in Python with Flask and SQLite."
+    result = await written(taught, built, resume=resume)
+
+    assert [p.text for p in result.cover_letter] == [taught, built]
+    assert result.removed == []
+    view = line_view(resume, TODAY)
+    assert out_of_place([taught, built], view, [], ["AI Engineer", "Acme"]) == []
+    assert out_of_place([f"{taught} {built}"], view, [], ["AI Engineer", "Acme"]) == [built]
+
+
+async def test_a_new_wording_that_cites_the_role_goes_to_the_line_it_rewords() -> None:
+    # The 8B model cited each bullet's role instead, and five good changes were removed
+    change = {
+        "kind": "replace",
+        "sources": ["L15"],
+        "text": "Tutored 15 students weekly in debugging and data structures",
+        "why": "x",
+    }
+    result = await written("Thank you.", suggestions=[change])
+    assert [s.replaces for s in result.suggestions] == ["L16"]
+
+    change["text"] = "Mentored engineers"
+    result = await written("Thank you.", suggestions=[change])
+    assert [r.reason for r in result.removed if r.part == "suggestion"] == [NOT_A_LINE_CHANGE]
+
+
+def test_the_model_is_told_the_lines_that_match_the_posting() -> None:
+    view = line_view(GRADUATE, TODAY)
+    matching = matching_lines(AI_JOB, view)
+    assert matching == ["L10"]
+    # A header or a summary is no line to reword
+    assert set(matching) <= set(view.replaceable)
+
+
+BOOTCAMP = (
+    "Lena Fischer\nJunior Software Developer\nProjects\n"
+    "RecipeBox - a Node.js and Express.js app with MongoDB for saving recipes\n"
+    "TrailMap - a React app that shows hiking trails on a map\nEducation\n"
+    "Full-Stack Web Development Bootcamp, CodeForge Academy, 2025\n"
+    "BA History, Riverside College, 2021\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        # What the 8B model wrote, and its verifier confirmed
+        (
+            "I am a Junior Software Developer at CodeForge Academy, where I have worked "
+            "since 2025.",
+            "I am a Junior Software Developer.",
+        ),
+        (
+            "I am a Junior Software Developer at CodeForge Academy.",
+            "I am a Junior Software Developer.",
+        ),
+        ("I was a Junior Software Developer at CodeForge Academy.", None),
+        ("I have been a Junior Software Developer at CodeForge Academy since 2025.", None),
+        ("I worked at CodeForge Academy in 2025.", None),
+        ("I worked as a Software Developer at CodeForge Academy.", None),
+        ("I completed a bootcamp at CodeForge Academy, where I have worked since 2025.", None),
+        (
+            "At CodeForge Academy, I built RecipeBox, a Node.js app with MongoDB for saving "
+            "recipes.",
+            "I built RecipeBox, a Node.js app with MongoDB for saving recipes.",
+        ),
+    ],
+)
+async def test_a_school_is_never_an_employer(said: str, kept: str | None) -> None:
+    result = await written(said, resume=BOOTCAMP)
+
+    assert [p.text for p in result.cover_letter] == ([kept] if kept else [])
+    if kept is None:
+        assert [r.reason for r in result.removed] == [
+            "It says you worked at CodeForge Academy, which your resume gives as a school."
+        ]
+    view = line_view(BOOTCAMP, TODAY)
+    assert out_of_place([said], view, [], ["AI Engineer", "Acme"]) == [said]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "I graduated from the Full-Stack Web Development Bootcamp at CodeForge Academy in 2025.",
+        "I was a student at CodeForge Academy in 2025.",
+        "I studied web development at CodeForge Academy in 2025.",
+        "I am a Junior Software Developer who graduated from CodeForge Academy in 2025.",
+        "I am a Junior Software Developer trained at CodeForge Academy.",
+        "At Riverside College, I completed a BA in History in 2021.",
+        "I hold a BA in History from Riverside College and have used React and MongoDB.",
+        "I completed a bootcamp at CodeForge Academy, where I worked on web development.",
+    ],
+)
+async def test_what_a_letter_says_of_studying_stays(said: str) -> None:
+    view = line_view(BOOTCAMP, TODAY)
+    assert out_of_place([said], view, [], ["AI Engineer", "Acme"]) == []
+
+
+async def test_a_change_never_gives_a_job_at_a_school() -> None:
+    def change(text: str) -> dict[str, object]:
+        return {"sources": ["L2"], "text": text, "why": "x"}
+
+    result = await written(
+        "Thank you.",
+        resume=BOOTCAMP,
+        suggestions=[
+            change("Junior Software Developer, CodeForge Academy"),
+            change("Junior Software Developer, CodeForge Academy graduate"),
+        ],
+    )
+    assert [s.text for s in result.suggestions] == [
+        "Junior Software Developer, CodeForge Academy graduate"
+    ]
+    assert "gives as a school" in result.removed[0].reason
+
+
+async def test_a_city_is_no_employer() -> None:
+    resume = "Sam Reyes\nJunior Software Engineer | Tampa, FL\nSkills: Python"
+    result = await written("I am a Junior Software Engineer at Tampa, FL.", resume=resume)
+    assert [p.text for p in result.cover_letter] == [
+        "I am a Junior Software Engineer in Tampa, FL."
+    ]

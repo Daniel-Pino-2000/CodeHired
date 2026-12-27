@@ -806,7 +806,7 @@ def create_app(
         resume doesn't name. No model call."""
         _, resume_text, facts, reviewed, jobs = await strengthen_inputs(session)
         try:
-            view = resume_view(resume_text, reviewed)
+            view = resume_view(resume_text, reviewed, datetime.now(UTC).date())
         except TailorError as exc:
             raise HTTPException(422, str(exc)) from exc
         targets = target_roles(jobs, view, facts)

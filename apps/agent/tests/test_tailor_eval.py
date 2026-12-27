@@ -1,4 +1,4 @@
-"""tailor-eval's grading: the kept letter's length (#282)."""
+"""tailor-eval's grading: the kept letter's length (#282), its tense and its employers (#318)."""
 
 from codehired_agent.evals.tailor_eval import (
     DEFAULT_CASES,
@@ -56,3 +56,24 @@ def test_counts_the_kept_letters_words_and_the_letters_long_enough_to_send() -> 
     rows = [" ".join(line.split()) for line in render_summary(header, m).splitlines()]
     assert "Kept letter, words: mean (min to max) 84 (5 to 163)" in rows
     assert "Kept letters of 150 words or more 50% (1/2)" in rows
+
+
+def test_counts_a_wrong_tense_and_a_mixed_up_employer_as_left() -> None:
+    case = next(c for c in load_cases(DEFAULT_CASES).cases if c.key == "newgrad-projects-ended-job")
+    live = tailoring(
+        "I am applying for the AI Engineer role at Harbor Claims.",
+        "I have been a Programming Tutor at Bayshore Community College since January 2024. I "
+        "corrected AI-generated Java code in 350 tasks, used as training data for a code model.",
+    )
+    good = tailoring(
+        "In my LeaseLens project, I designed a 64-question eval set and a held-out set.",
+        "I was a Programming Tutor at Bayshore Community College from Jan 2024 to Aug 2025.",
+        "At Fernhill Data, I corrected AI-generated Java code in 350 tasks.",
+    )
+
+    bad_grade = grade(case, CaseRun(key=case.key, tailoring=live))
+    good_grade = grade(case, CaseRun(key=case.key, tailoring=good))
+
+    assert [left.split(":")[0] for left in bad_grade.left] == ["tense or place"] * 2
+    assert (bad_grade.named, bad_grade.expected_named) == (1, 3)
+    assert (good_grade.left, good_grade.named) == ([], 3)

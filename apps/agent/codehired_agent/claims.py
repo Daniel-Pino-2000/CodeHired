@@ -30,7 +30,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from codehired_agent.tools.technologies import tag_technologies
+from codehired_agent.tools.technologies import tag_technologies, without_technologies
 
 SourceKind = Literal["resume", "answer"]
 
@@ -90,7 +90,7 @@ def _digits(text: str) -> int:
 
 
 def _is_years(text: str) -> bool:
-    return bool(re.fullmatch(r"\s*(?:19|20)\d\d\s*[-–/]\s*(?:19|20)\d\d\s*", text))
+    return bool(re.fullmatch(r"\s*\(?(?:19|20)\d\d\s*[-–/]\s*(?:19|20)\d\d\)?\s*", text))
 
 
 def resume_sources(resume_text: str, max_lines: int = 120) -> list[Source]:
@@ -380,6 +380,86 @@ def names(text: str) -> list[str]:
 _SENTENCE_END = re.compile(r"(?<=[.!?])[\"”’)]?\s+(?=[A-Z\"“(])")
 
 
+# "(held-out set: 35% to 85%)": a result with what it was measured on
+_MEASURED_ON = re.compile(r"\(([A-Za-z][\w -]{2,40}):\s*([^()]*\d[^()]*)\)")
+_PERCENT = re.compile(r"\d+(?:\.\d+)?(?=\s?%)")
+
+
+def right_measure(text: str, sources: Sequence[Source]) -> str:
+    """The text without a result tied to what it wasn't measured on (#318). A line says "rose from
+    45% to 85% (held-out set: 35% to 85%)"; a model wrote "from 45% to 85% on the held-out set",
+    which the verifier passed. The numbers are the line's, so only the wrong tie goes."""
+    plain = plain_hyphens(text)
+    said = set(_PERCENT.findall(plain))
+    for source in sources:
+        line = plain_hyphens(source.text)
+        for match in _MEASURED_ON.finditer(line):
+            inside = set(_PERCENT.findall(match[2]))
+            outside = set(_PERCENT.findall(line.replace(match[0], ""))) - inside
+            if not inside or inside <= said or not outside & said:
+                continue
+            tie = re.compile(
+                rf"\s+(?:on|for|in|with|over)\s+(?:(?:an?|the|its|our|my)\s+)?{re.escape(match[1])}\b",
+                re.I,
+            )
+            if len(plain) == len(text) and (tied := tie.search(plain)):
+                text = text[: tied.start()] + text[tied.end() :]
+                plain = plain_hyphens(text)
+    return text
+
+
+# ", demonstrating strong PostgreSQL skills" says what the work shows; ", ensuring data consistency"
+# and ", supporting hospital workflows" say what it was good for
+_TAIL = re.compile(
+    r",\s+(?:(?:and|thereby|thus)\s+)?(?:(?P<shows>demonstrat|showcas|highlight|reflect|underscor"
+    r"|illustrat)|ensur|support|enabl|facilitat|allow|automat|streamlin|enhanc|optimiz)ing\s+"
+    r"(?P<rest>[^,;:]*?)(?P<end>[.!?]?)$",
+    re.I,
+)
+
+
+def without_tail(text: str, sources: Sequence[Source]) -> str:
+    """The text without a last clause that says what the work shows, or an effect no source has
+    most words of (#318). The rest of the sentence is the line's, and a verifier either passed the
+    clause or removed the whole sentence over it."""
+    match = _TAIL.search(text)
+    if match is None:
+        return text
+    words = content_words(plain_hyphens(match["rest"]))
+    for source in sources:
+        line = plain_hyphens(source.text)
+        if match["shows"]:
+            told = re.search(rf"\b{match['shows']}", line, re.I) is not None
+        else:
+            # "ensuring 99.9% uptime" of "Kept uptime at 99.9%"
+            told = len(words & content_words(line)) * 2 > len(words)
+        if told:
+            return text
+    return text[: match.start()] + match["end"]
+
+
+_USING = re.compile(r"\s+using\s+(?P<tools>[^;:]+?)(?P<end>[.!?]?)$", re.I)
+
+
+def without_added_tools(text: str, lines: Sequence[str], answers: Sequence[Source] = ()) -> str:
+    """The text without a closing "using Python" that the work's own `lines` don't say (#318): the
+    skills list names Python, and not what it was used for. Only when the rest retells one of the
+    lines, and every tool named there is new to them."""
+    match = _USING.search(text)
+    if match is None:
+        return text
+    tools = set(tag_technologies(match["tools"]))
+    named = without_technologies(match["tools"])
+    known = {t for line in [*lines, *(a.text for a in answers)] for t in skills(line)}
+    if not tools or tools & known or re.sub(r"\band\b|[\s,&]", "", named):
+        return text
+    rest = text[: match.start()]
+    words = content_words(plain_hyphens(rest))
+    if not any(len(words & content_words(plain_hyphens(line))) >= 3 for line in lines):
+        return text
+    return rest + match["end"]
+
+
 def split_sentences(text: str) -> list[str]:
     text = " ".join(text.split())
     return [s for s in _SENTENCE_END.split(text) if s.strip()]
@@ -532,7 +612,8 @@ _STOP_WORDS = frozenset(
 )
 
 
-def _content_words(text: str) -> set[str]:
+def content_words(text: str) -> set[str]:
+    """The words of a text that say what it is about."""
     words = re.findall(r"[a-z0-9]+(?:[.+#][a-z0-9]+)*", text.casefold())
     return {w for w in words if (len(w) > 2 or w.isdigit()) and w not in _STOP_WORDS}
 
@@ -573,8 +654,8 @@ def _credit(text: str, sources: Sequence[Source]) -> str | None:
     with; when several tie, each must share the credit."""
     if _KEEPS_SHARED.search(text) or _SHARED.search(text):
         return None
-    words = _content_words(text)
-    overlap = [(len(words & _content_words(s.text)), s) for s in sources]
+    words = content_words(text)
+    overlap = [(len(words & content_words(s.text)), s) for s in sources]
     best = max((n for n, _ in overlap), default=0)
     if best < 2:
         return None
@@ -644,7 +725,10 @@ def names_only_the_job(sentence: str, job: Sequence[str], extra: Sequence[str] =
     job_words = {w for n in job for w in re.findall(r"[\w+#.]+", n) if len(w) > 1}
     if job_words:
         word = "|".join(re.escape(w) for w in sorted(job_words, key=len, reverse=True))
-        short = rf"\b(?:{word})(?:\s+(?:{word}))*\s+(?=(?:role|position|opening|job|vacancy)\b)"
+        # "Engineer - Python - Cloud", of a title that goes on "- graduate level" (#318)
+        short = (
+            rf"\b(?:{word})(?:[\s,|/()-]+(?:{word}))*\s+(?=(?:role|position|opening|job|vacancy)\b)"
+        )
         text, count = re.subn(short, " ", text, flags=re.I)
         named = named or count > 0
     if not named or re.search(r"\d", text):

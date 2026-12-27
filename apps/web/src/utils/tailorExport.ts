@@ -46,8 +46,23 @@ export function matchesSources (lines: ResumeLine[], sources: TailorSource[]) {
   return sources
     .filter((source) => source.kind === 'resume')
     .every((source) => {
-      const line = byId.get(source.id)
-      return line !== undefined && sameLine(line, source.text)
+      const parts = (source.lines?.length ? source.lines : [source.id]).map((id) => byId.get(id))
+      return !parts.includes(undefined) && sameLine(parts.join(' '), source.text)
+    })
+}
+
+// The lines with each wrapped bullet that a change replaces or follows as one line (#318): the
+// change is a new wording of all of it, and a new line goes after its end
+export function joinWrapped (lines: ResumeLine[], { sources, suggestions }: Pick<ResumeChanges, 'sources' | 'suggestions'>) {
+  const changed = new Set(suggestions.map((s) => s.replaces || s.after))
+  const wrapped = new Map(sources.flatMap((s) => (s.lines && s.lines.length > 1 && changed.has(s.id) ? [[s.id, s.lines] as const] : [])))
+  const rest = new Set([...wrapped.values()].flatMap((ids) => ids.slice(1)))
+  const byId = new Map(lines.map((line) => [line.id, line.text]))
+  return lines
+    .filter((line) => line.id === null || !rest.has(line.id))
+    .map((line) => {
+      const ids = line.id === null ? undefined : wrapped.get(line.id)
+      return ids ? { ...line, text: ids.map((id) => byId.get(id) ?? '').join(' ') } : line
     })
 }
 
