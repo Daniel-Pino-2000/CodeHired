@@ -112,6 +112,40 @@ describe('ResumeReviewPage', () => {
     })
   })
 
+  test('saves the order of the file, with a section added and one removed (#331)', async () => {
+    const calls = stubApi({
+      parse: {
+        ...PARSE,
+        resume: {
+          ...RESUME,
+          sections: [
+            { id: 's1', heading: 'Projects', items: [{ id: 'b3', text: 'Pantry' }] },
+            { id: 's2', heading: 'Awards', items: [{ id: 'b4', text: 'Hackathon winner' }] }
+          ],
+          order: ['s1', 'summary', 'experience', 'education', 's2', 'skills']
+        }
+      }
+    })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Read my resume' }))
+    expect(await screen.findByText('Order in your tailored resume: Projects, Experience, Awards, Skills.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove: Awards' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add a section' }))
+    const added = screen.getByRole('group', { name: 'Section 2' })
+    await userEvent.type(within(added).getByLabelText('Section 2 line 1'), 'Spanish')
+    await userEvent.type(within(added).getByLabelText('Heading'), 'Languages')
+    expect(screen.getByText('Order in your tailored resume: Projects, Experience, Skills, Languages.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Move up: Languages' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save my resume' }))
+
+    expect(await screen.findByText(/Saved\./)).toBeInTheDocument()
+    const { resume } = calls.find((call) => call.method === 'PUT')!.body as { resume: StructuredResume }
+    const [languages, projects] = resume.sections
+    expect([languages?.heading, projects?.id]).toEqual(['Languages', 's1'])
+    expect(resume.order).toEqual([languages?.id, 's1', 'summary', 'experience', 'education', 'skills'])
+  })
+
   test('lists a line the reading left out, which the user puts back in its role', async () => {
     const lost = 'Wrote the on-call runbooks'
     const calls = stubApi({ parse: { ...PARSE, unplaced: [lost] } })

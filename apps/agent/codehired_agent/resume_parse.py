@@ -26,6 +26,9 @@ One model call, under the same rule as tailoring: nothing that isn't in the resu
    position makes that clear (`with_missed_lines`, #328): a model often cites only the title line
    of each project. Any other is listed.
 
+5. The order of the resume's parts is read from where their lines stand in the file (`_in_order`,
+   #331), never from the model's answer, so the tailored resume keeps Projects above Experience.
+
 Before the model reads them, a bullet or summary line the file wraps over two lines is joined back
 into one when that is clear (`join_wrapped`): a model lost count of the line ids after a few.
 
@@ -40,6 +43,7 @@ the user sees in review. Nothing is stored here: the page saves what the user co
 """
 
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -208,6 +212,10 @@ _DEGREE_DETAIL = re.compile(
     r"(?:(?:magna|summa)\s+)?cum laude)\b",
     re.IGNORECASE,
 )
+# The parts every structured resume has, in the order of one that says nothing of it (#331). In step
+# with DEFAULT_ORDER in apps/web/src/utils/resumeStructure.ts
+_PARTS_IN_ORDER = ("summary", "experience", "education", "skills")
+_SKILLS_HEADING = _words("skills competencies expertise technologies tools")
 _PAGE_NUMBER = re.compile(r"^\W*(?:page\s+)?\d{1,2}(?:\s*(?:of|/)\s*\d{1,2})?\W*$", re.IGNORECASE)
 _SUMMARY_HEADINGS = frozenset(
     {"summary", "profile", "professional summary", "objective", "about", "about me"}
@@ -1197,11 +1205,14 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
     education = _without_repeats(education, _school_fields, lambda e: bool(e.details))
 
     sections: list[ResumeSection] = []
+    # Each section's place in the model's list, by its id
+    section_places: dict[str, Place] = {}
     for number, section in enumerate(generated.sections[:MAX_SECTIONS], 1):
         heading = copied(section.heading, f"section {number}: heading")
         found = items(section.items, "section", ("sections", number - 1))
         if found:
             sections.append(ResumeSection(id=f"s{len(sections) + 1}", heading=heading, items=found))
+            section_places[sections[-1].id] = ("sections", number - 1)
 
     skills: list[str] = []
     seen: set[str] = set()
@@ -1276,6 +1287,45 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
             for i in [*headers[id(read[n])], *near[id(read[n])]]:
                 if i not in taken and is_used(by_id[i]):
                     header_of.setdefault(i, (part, n))
+
+    # Where each part starts (#331): the file is read as blocks, each from a heading to the next
+    free = [n for n, s in enumerate(lines) if s.id not in taken and s.id not in header_of]
+    heading_lines = {
+        n
+        for n in free
+        if is_heading(lines[n].text, cited=lines[n].id in cited_headings)
+        or haystack[n].rstrip(" :") in section_headings
+    }
+    # The heading each line is under, or -1 for the top of the file
+    block_of: list[int] = []
+    for n in range(len(lines)):
+        block_of.append(n if n in heading_lines else block_of[-1] if block_of else -1)
+
+    def about_skills(n: int) -> bool:
+        block = block_of[n]
+        return (
+            block >= 0
+            and block != n
+            and bool(_SKILLS_HEADING.intersection(_WORD.findall(haystack[block])))
+        ) or _only_skills(skills_text[lines[n].id], kept_skills, cited=lines[n].id in placed)
+
+    lines_of: dict[Place, list[int]] = {}
+    for line_id, (part, n) in [*taken.items(), *header_of.items()]:
+        # All the roles are one part, and so are all the degrees
+        lines_of.setdefault((part, n if part == "sections" else 0), []).append(order[line_id])
+    if skills:
+        lines_of["skills", 0] = [n for n in free if n not in heading_lines and about_skills(n)]
+    part_starts = {
+        part: start
+        for part in ("summary", "experience", "education", "skills")
+        if (start := _start(lines_of.get((part, 0), []), block_of)) is not None
+    }
+    for section in sections:
+        start = _start(lines_of[section_places[section.id]], block_of)
+        part_starts[section.id] = len(lines) if start is None else start
+    # The review page lists the sections in the file's order too
+    resume.sections = sorted(sections, key=lambda s: part_starts[s.id])
+    resume.order = _in_order(part_starts, [s.id for s in resume.sections])
     return Reading(
         resume=resume,
         dropped=dropped,
@@ -1284,6 +1334,30 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
         headers=header_of,
         cited=cited | placed | {i for i, parts in honours_of.items() if parts},
     )
+
+
+def _start(own: Sequence[int], block_of: Sequence[int]) -> int | None:
+    """The line a part of the resume starts at, from the lines it has. A model may cite a stray one:
+    the headline as the header of a role with that title, or a line of another part. So a line above
+    every heading counts only for a part with no other, and a block with few of the part's lines
+    not at all."""
+    counts = Counter(block_of[n] for n in own)
+    if len(counts) > 1:
+        counts.pop(-1, None)
+    most = max(counts.values(), default=0)
+    return min((n for n in own if counts[block_of[n]] * 3 >= most), default=None)
+
+
+def _in_order(starts: dict[str, int], section_ids: Sequence[str]) -> list[str]:
+    """The resume's parts in the order they start in the file (#331). One the file doesn't have, or
+    whose place isn't known, goes after the part it usually follows: the user may fill it in."""
+    found = sorted(
+        (p for p in [*_PARTS_IN_ORDER, *section_ids] if p in starts), key=starts.__getitem__
+    )
+    for n, part in enumerate(_PARTS_IN_ORDER):
+        if part not in found:
+            found.insert(found.index(_PARTS_IN_ORDER[n - 1]) + 1 if n else 0, part)
+    return found
 
 
 def _role_fields(role: ResumeRole) -> dict[str, str]:

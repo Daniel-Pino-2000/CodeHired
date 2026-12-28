@@ -56,6 +56,9 @@ const sectionSchema = z.object({
   items: items.min(1)
 })
 
+// The parts every resume has; the others are its sections, by id
+const PARTS = ['summary', 'experience', 'education', 'skills']
+
 export const structuredResumeSchema = z.object({
   name: field,
   headline: field,
@@ -63,11 +66,17 @@ export const structuredResumeSchema = z.object({
   experience: z.array(roleSchema).max(L.roles),
   education: z.array(educationSchema).max(L.education),
   skills: z.array(z.string().trim().min(1).max(L.skillChars)).max(L.skills),
-  sections: z.array(sectionSchema).max(L.sections)
+  sections: z.array(sectionSchema).max(L.sections),
+  // Absent in a resume read before the order was recorded (#331)
+  order: z.array(z.string().max(10)).max(PARTS.length + L.sections).optional()
 }).refine((resume) => {
   const ids = allIds(resume)
   return new Set(ids).size === ids.length
-}, { message: 'Every role, entry, section and line needs its own id' })
+}, { message: 'Every role, entry, section and line needs its own id' }).refine((resume) => {
+  if (!resume.order) return true
+  const parts = new Set([...PARTS, ...resume.sections.map((section) => section.id)])
+  return resume.order.length === parts.size && new Set(resume.order).size === parts.size && resume.order.every((part) => parts.has(part))
+}, { message: 'The order needs every part of the resume once' })
 
 const putSchema = z.object({
   uploadedAt: z.string().max(40),

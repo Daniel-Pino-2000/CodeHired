@@ -445,6 +445,9 @@ export interface StructuredResume {
   education: ResumeEducation[]
   skills: string[]
   sections: ResumeSection[]
+  // Every part once, in the order the file has them (#331): `summary`, `experience`, `education`,
+  // `skills` and each section's id. Absent in a resume saved before that: those four, then `sections`
+  order?: string[]
 }
 
 // GET and PUT /me/resume/structured: the structure the user confirmed for their uploaded file.

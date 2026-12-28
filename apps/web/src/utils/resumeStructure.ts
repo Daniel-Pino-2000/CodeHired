@@ -36,11 +36,37 @@ export function splitSkills (text: string) {
   return [...new Set(skills.map((skill) => skill.trim()).filter(Boolean))]
 }
 
+// The parts every resume has, in the order of one saved without an order (before #331). In step with
+// the agent's resume_parse.py (_PARTS_IN_ORDER)
+const DEFAULT_ORDER = ['summary', 'experience', 'education', 'skills']
+
+// Every part of the resume once, in the order it is shown and downloaded: the saved order, without
+// the sections that are gone and with those it doesn't name last
+export function resumeOrder ({ order = [], sections }: Pick<StructuredResume, 'order' | 'sections'>): string[] {
+  const parts = [...DEFAULT_ORDER, ...sections.map((section) => section.id)]
+  return [...new Set([...order.filter((part) => parts.includes(part)), ...parts])]
+}
+
+// The section moved right above the one before it in the list, wherever that one is in the resume
+export function moveSectionUp (resume: StructuredResume, index: number): Pick<StructuredResume, 'order' | 'sections'> {
+  const moved = resume.sections[index]
+  const above = resume.sections[index - 1]
+  if (!moved || !above) return resume
+  const sections = [...resume.sections.slice(0, index - 1), moved, above, ...resume.sections.slice(index + 1)]
+  if (!resume.order) return { sections }
+  const order = resumeOrder(resume).filter((part) => part !== moved.id)
+  order.splice(order.indexOf(above.id), 0, moved.id)
+  return { sections, order }
+}
+
 const trimItems = (items: ResumeItem[]) =>
   items.map((item) => ({ ...item, text: item.text.trim() })).filter((item) => item.text !== '')
 
 // What is saved: fields trimmed, empty lines and empty sections left out
 export function cleanResume (resume: StructuredResume): StructuredResume {
+  const sections = resume.sections
+    .map((section) => ({ ...section, heading: section.heading.trim(), items: trimItems(section.items) }))
+    .filter((section) => section.items.length > 0)
   return {
     name: resume.name.trim(),
     headline: resume.headline.trim(),
@@ -63,9 +89,9 @@ export function cleanResume (resume: StructuredResume): StructuredResume {
       details: trimItems(entry.details)
     })),
     skills: resume.skills.map((skill) => skill.trim()).filter(Boolean),
-    sections: resume.sections
-      .map((section) => ({ ...section, heading: section.heading.trim(), items: trimItems(section.items) }))
-      .filter((section) => section.items.length > 0)
+    sections,
+    // A resume saved without an order keeps the one it is downloaded in today
+    ...(resume.order && { order: resumeOrder({ order: resume.order, sections }) })
   }
 }
 

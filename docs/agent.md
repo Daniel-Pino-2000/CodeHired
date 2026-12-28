@@ -706,8 +706,8 @@ k1: Skills: Python, AWS, PostgreSQL
   `reviewedAt`, or null for the file's lines.
 - **The full tailored resume** (below) is built from the reviewed one: name, headline, the contact
   lines from the top of the file (the structured resume keeps none), then each part under its
-  heading. It is refused if the user reviewed the resume again since (a different `reviewedAt`)
-  or the place of a change is gone. Without a review it is built from the file's lines, and the
+  heading, in the file's order (#331). It is refused if the user reviewed the resume again since
+  (a different `reviewedAt`) or the place of a change is gone. Without a review it is built from the file's lines, and the
   page links to the review.
 
 ### The full tailored resume: diff and editor (#135)
@@ -790,10 +790,17 @@ user corrects the result and saves it.
   above it are in, until the next heading or entry, right after the line above it. A bullet mark
   is enough. A line without one may be the header of a role the model missed, or a heading in
   unusual words, so it is placed only when it looks like neither; otherwise it and what follows
-  stay in the list. A section the model left out whole comes back under its own heading, after the
-  others. Never placed this way: contact details, a line that gives instructions (#217), a line
+  stay in the list. A section the model left out whole comes back under its own heading, in its
+  place. Never placed this way: contact details, a line that gives instructions (#217), a line
   between items of two different places, a summary line, and any line the model gave a use. If a
   section would pass its limit of lines, nothing is placed.
+- **The parts keep the file's order** (#331). `order` lists `summary`, `experience`, `education`,
+  `skills` and each section's id as the file has them, so a resume that opens with Projects is
+  tailored and downloaded that way. Code reads it from where each part's lines stand, never from
+  the model's answer: the first line of the part, leaving out a stray one the model cites (the
+  headline as a role's header, a line under another heading). A part the file doesn't have goes
+  after the one it usually follows. The review page shows the order; a section the user adds goes
+  last, and "Move up" puts it right above the section before it.
 - **Word files keep their bullets** (#317, `apps/api/src/resume/extract.ts`): a bullet in Word is
   list formatting, so its text had none. The API now writes "• " before each paragraph in a
   bulleted list, its own or its style's ("List Bullet"); numbered lists and headings get none. **A
@@ -833,8 +840,10 @@ user corrects the result and saves it.
   checks the shape and limits (zod) and that `uploadedAt` is still the uploaded file's, then keeps
   it in `resume_structures` (migration 022). What the user types is theirs: the save doesn't
   check it against the file. A new upload or removing the file deletes it, and so does deleting
-  the account. `GET /me/resume` says `reviewedAt`. Every role, entry, section and line has an id
-  (`r1`, `e1`, `s1`, `b12`) that tailored lines cite ([above](#tailoring-from-the-structured-resume-135)).
+  the account. `order` must name every part once; it may be absent, since a resume saved before
+  #331 has none. Such a resume is not rewritten: it keeps the fixed order it had (summary,
+  experience, education, skills, sections) until the file is read again and saved. `GET
+  /me/resume` says `reviewedAt`. Every role, entry, section and line has an id (`r1`, `e1`, `s1`, `b12`) that tailored lines cite ([above](#tailoring-from-the-structured-resume-135)).
 
 Limits: signed-in users only (401), an uploaded file with text (422), the per-IP rate limit, the
 day's token budget, `AGENT_RESUME_PARSE_TOKEN_BUDGET` (24,000) per read, and on the hosted demo
