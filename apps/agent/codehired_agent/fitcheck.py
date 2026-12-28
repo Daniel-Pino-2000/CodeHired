@@ -54,6 +54,7 @@ from codehired_agent.providers.base import (
     ChatProvider,
     JsonSchema,
     Message,
+    ProviderTooLarge,
     Usage,
 )
 from codehired_agent.structured import read_answer, second_try
@@ -331,6 +332,12 @@ class FitCheckError(Exception):
     """The check could not be done. The message is safe to show the user."""
 
 
+TOO_LARGE = (
+    "This posting is too long for the AI to read in one go. Read its requirements on the original "
+    "posting."
+)
+
+
 async def check_fit(
     provider: ChatProvider,
     job: JobDetail,
@@ -362,7 +369,10 @@ async def extract_requirements(
     usage = Usage()
     report: ModelReport | None = None
     for attempt in range(2):
-        response = await provider.complete(messages, [], response_schema=schema)
+        try:
+            response = await provider.complete(messages, [], response_schema=schema)
+        except ProviderTooLarge as exc:
+            raise FitCheckError(TOO_LARGE) from exc
         usage = Usage(
             usage.input_tokens + response.usage.input_tokens,
             usage.output_tokens + response.usage.output_tokens,

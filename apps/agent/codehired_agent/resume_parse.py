@@ -318,7 +318,10 @@ class ModelResume(BaseModel):
 # Little reasoning (#316): saying where each line goes is copying, and at the default effort a dense
 # resume's reasoning alone filled the answer, line by line. docs/agent_eval.md has both compared.
 PARSE_SCHEMA = JsonSchema(
-    name="resume", schema=ModelResume.model_json_schema(), reasoning_effort="low"
+    name="resume",
+    schema=ModelResume.model_json_schema(),
+    reasoning_effort="low",
+    shorter_answer="Write the JSON on one line, with no spaces or line breaks between its parts.",
 )
 
 
@@ -556,6 +559,8 @@ async def parse_resume(
         error=ResumeParseError,
         over_budget="Reading your resume needs more of the model budget than is left. "
         "Try again later.",
+        too_large="Your resume is too long for the AI to read in one go. Shorten it and upload it "
+        "again.",
     )
     resume, unplaced, dropped = build(generated, lines)
     return ResumeParse(

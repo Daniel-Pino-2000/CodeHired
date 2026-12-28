@@ -28,7 +28,7 @@ MAX_ANSWER_TOKENS = 6_000
 @dataclass(frozen=True)
 class JsonSchema:
     """The shape a structured answer must have (a name and a JSON schema), and what the model may
-    spend on it. The provider sends the last two only where they are known to work
+    spend on it. The provider sends the limit and the effort only where they are known to work
     (openai_compat.py)."""
 
     name: str
@@ -37,19 +37,24 @@ class JsonSchema:
     max_tokens: int = MAX_ANSWER_TOKENS
     # None: the model's default
     reasoning_effort: Literal["low", "medium", "high"] | None = None
-    # Whether the provider may lower `max_tokens` for a long prompt
-    fit_the_minute: bool = True
+    # The room an answer needs, its reasoning included (#329). With less, a caller that can shorten
+    # its prompt does (structured.py). 0: whatever the prompt leaves
+    needs: int = 0
+    # What asks for a shorter answer, said to the model after one was cut off
+    shorter_answer: str = ""
     # Low effort from the start when a long prompt leaves too little room to reason at the default
     # one (#318): a tailoring of a dense resume was cut off every time, and asked again with low
     brief_when_tight: bool = False
 
     def after_cut_off(self) -> "JsonSchema":
-        """For asking again after an answer was cut off: with less reasoning or, when it had little
-        already, with twice the room and all of it. That may be refused as too large for the
-        minute, but the same room again would likely be too little again."""
+        """For asking again after an answer was cut off: with less reasoning and, when it had little
+        already, with all the room there is. A prompt that can be shorter is made as short as it
+        gets (`needs`). The provider still keeps the call within the minute's tokens: asking for
+        more is refused, however long one waits (#329)."""
+        most = replace(self, reasoning_effort="low", needs=self.max_tokens if self.needs else 0)
         if self.reasoning_effort != "low":
-            return replace(self, reasoning_effort="low")
-        return replace(self, max_tokens=self.max_tokens * 2, fit_the_minute=False)
+            return most
+        return replace(most, max_tokens=self.max_tokens * 2)
 
 
 @dataclass(frozen=True)
@@ -100,6 +105,19 @@ class Message:
 class ProviderError(Exception):
     """The model could not answer. The message is safe to show the user (no keys, no URLs with
     secrets)."""
+
+
+TOO_LARGE_MESSAGE = (
+    "That is too much text for the AI to read in one go. Try a shorter message or a new chat."
+)
+
+
+class ProviderTooLarge(ProviderError):
+    """The prompt leaves no room for an answer in the tokens the plan allows a minute (Groq's 413),
+    so waiting doesn't help (#329). Callers that know what was too long say so instead."""
+
+    def __init__(self, message: str = TOO_LARGE_MESSAGE) -> None:
+        super().__init__(message)
 
 
 class ProviderUnavailable(ProviderError):

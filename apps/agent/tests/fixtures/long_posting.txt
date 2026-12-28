@@ -1,0 +1,130 @@
+Northquay is the shipping software company behind the Harborline platform, founded in 2014 by two former port engineers. We have raised $210M from leading investors, and our customers move 40 million containers a year with us. As world trade gets faster, the real bottleneck has moved from the ship to the paperwork, and Harborline brings automation to every step of it, from booking to customs to the last mile, while keeping operators in control.
+
+Over the past year, Harborline processed 185 million documents, 82 million bookings and 9 billion position reports, helping carriers such as Bluefin Lines and Osprey Freight cut their paperwork costs by up to 60% and their waiting times by up to 35%.
+
+With 14 offices in 9 countries, Northquay is shaping the future of trade, and we are looking for exceptional people to help us move even faster. Our teams are small, curious and kind, and we celebrate every launch together with a cake shaped like a ship.
+
+The Harborline platform reads bills of lading, packing lists, customs declarations and port notices in 31 languages, checks them against each other, and tells the people who move the goods what is missing before the ship arrives. It runs in the control rooms of 120 ports, in the offices of 300 carriers and on the phones of thousands of truck drivers, and it has kept running through storms, strikes and one memorable flood in our first office.
+
+Position Summary
+
+As a Platform Engineer at Northquay, you will be at the center of how carriers, ports and customs brokers exchange documents. You will combine backend engineering, data engineering and customer empathy to build the services that read, check and route millions of documents a day. You will own services from design to production, work directly with the operators who use them, and turn what you learn into features that every customer can use.
+
+About the role
+
+This role sits between the document platform, the machine learning team and the customers who depend on both.
+What you'll do
+
+- Own the document pipeline end to end: design, build and run the Python services that receive, classify and route shipping documents from more than 300 carriers and ports around the world.
+
+- Build integrations with customers: work hands-on with customer engineering teams to connect their systems to our REST and event APIs, from the first requirements to production.
+
+- Improve reliability: set service level objectives, find the causes of incidents, and make the changes that keep them from happening again, together with the site reliability team.
+
+- Bring language models into the product: build extraction and question answering over shipping documents, with evaluation sets that show whether a change makes the answers better.
+
+- Shape the data model: design the PostgreSQL schemas and Kafka events that other teams build on, and keep them stable while the product grows.
+
+- Grow the people around you: review code and designs, pair with newer engineers, and write the documents that let others work without asking.
+
+- Work with product and design: turn what operators tell us into small steps that ship every week, and say clearly what each step will and will not do.
+
+- Drive adoption with every customer: agree on what success looks like, show results in days and not in quarters, and turn a first small success into a pattern that other ports and carriers can repeat with little help from us.
+
+- Influence the roadmap: bring field-proven use cases, customer problems and new patterns back to the product team as clear proposals, and develop reusable templates, playbooks and examples that speed up every project after yours.
+
+- Lead technical workshops, webinars and customer presentations that show what the platform can do, together with the sales and customer success teams.
+
+About you
+
+- 5+ years of experience in software engineering, with at least 2 years building backend services in production.
+
+- Bachelor’s degree in computer science, engineering, or a related technical field, or equivalent practical experience.
+
+- Strong hands-on skills in Python, and in at least one other language such as TypeScript, Go, or Java.
+
+- Practical experience with PostgreSQL, including schema design, indexes and query plans.
+
+- Experience running services on AWS, GCP or Azure with Docker, Kubernetes and Terraform.
+
+- Experience with event streaming systems such as Kafka, and an understanding of ordering, retries and duplicates.
+
+- Understanding of how large language models are evaluated, what they get wrong, and how to keep customer data safe when they are used.
+
+- Familiarity with CI/CD, automated testing and observability tools such as Grafana.
+
+- The ability to explain technical trade-offs to operators, engineers and executives, in writing and in person.
+
+- Work authorization in the United States. We are not able to sponsor visas for this role.
+
+What Sets You Apart
+
+- Experience with shipping, logistics or customs software.
+
+- Hands-on experience with retrieval pipelines, vector search or the Model Context Protocol (MCP).
+
+- A track record of turning one customer's request into a feature that many customers use.
+
+Our values
+
+- Calm seas: we plan ahead, we write things down, and we do not make a drama of small problems. When something goes wrong, we fix it first and learn from it together afterwards.
+
+- One crew: we help before we are asked, we share credit, and we say thank you. Nobody at Northquay has ever been too senior to refill the coffee machine or to answer a support ticket.
+
+- True north: we tell customers the truth, also when it costs us a deal. We would rather lose a sale in spring than a friend in autumn, and our oldest customers have been with us since the first year.
+
+How we hire: the interview process
+
+- A first call of 30 minutes with a recruiter, to get to know each other and answer your questions about the company.
+
+- A conversation of one hour with the hiring manager, about your past projects and what you would like to do next.
+
+- A practical session of two hours with two engineers from the team, on a small problem much like the ones we solve every day. You may use the tools you use at work.
+
+- A last talk with one of our founders, and an answer within five working days, whatever the answer is.
+
+Work Location
+
+- Hybrid: 3 days a week in our Tampa office.
+
+What you will have at Northquay
+
+- Competitive salary and a yearly bonus
+
+- Medical, dental and vision insurance from the first day
+
+- 401(k) with a company match
+
+- Flexible time off and 16 weeks of parental leave
+
+- A monthly internet reimbursement and a yearly learning budget
+
+- Quarterly team events, from kayaking to pottery
+
+Pay transparency
+
+$150,000 - $185,000 USD
+
+The range above is for new hires in this location. Where you start in it depends on your skills, your background and the needs of the team, and the total package also includes equity and the benefits listed above. We review everyone's pay twice a year against the market and against each other, and we publish the ranges of all of our positions inside the company.
+
+Northquay in the news:
+
+- Our Series D: Bringing Automation to Every Port
+
+- How Northquay Runs 16 Small Teams Like Startups
+
+- Northquay Named to the Coastal 100 List of Best Places to Work
+
+- What a Cake Shaped Like a Ship Taught Us About Launches
+
+All qualified applicants will receive consideration for employment without regard to race, color, religion, sex, sexual orientation, gender identity, national origin, disability or protected veteran status.
+
+We are committed to protecting your personal data. For more information on this topic, you can visit our privacy portal.
+
+Note on Fraudulent Recruiting
+
+We have become aware of fraudulent recruiting attempts by people posing as representatives of Northquay. These scams may involve fake job postings, unsolicited emails, or messages claiming to be from our recruiters or hiring managers.
+
+Please note that we never ask for sensitive or financial information by chat, text or social media, and that all of our email comes from our own domain. Northquay will never ask an applicant for a payment, a fee or a purchase. Interviews are held by video conference unless the candidate asks for something else.
+
+If you believe you have been the target of an interview or offer scam by someone posing as a representative of Northquay, please do not share any personal or financial information, and write to our security team right away. You can also report false employment offers to the consumer protection office of your state, or contact your local law enforcement agency. We take every report seriously, and we thank everyone who takes the time to tell us about one of these attempts, since each report makes it easier to have the false postings taken down.

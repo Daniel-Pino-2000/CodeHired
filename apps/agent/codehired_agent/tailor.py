@@ -93,10 +93,12 @@ from codehired_agent.models import (
 from codehired_agent.periods import has_ended, in_past, present_as_past
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION, tailor_prompt, tailor_verify_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
+from codehired_agent.providers.room import estimated_tokens
 from codehired_agent.resume_parse import Line, wrapped_groups
 from codehired_agent.schools import says_job_at, titled_line, without_job_at
 from codehired_agent.structured import ask_json
-from codehired_agent.tools.job import format_job
+from codehired_agent.tools.job import format_job, untrusted_text
+from codehired_agent.tools.posting import work_and_requirements
 from codehired_agent.tools.technologies import (
     tag_technologies,
     technology_as_written,
@@ -115,6 +117,10 @@ MAX_LETTER_WORDS = 400
 MAX_ITEM_CHARS = 600
 # The structured resume's lines and headers the model reads; the file's lines stop at 120
 MAX_STRUCTURED_SOURCES = 160
+# The most of a posting the model reads, about 8,000 characters, and the least a prompt with little
+# room keeps of it: its requirements, or most of them
+MAX_POSTING_TOKENS = 1_800
+LEAST_POSTING_TOKENS = 400
 # Profile skills shown as background
 MAX_BACKGROUND_SKILLS = 60
 
@@ -217,6 +223,9 @@ class TailorError(Exception):
 
 
 UNREADABLE = "The model's answer could not be read. Try again in a moment."
+RESUME_TOO_LARGE = (
+    "Your resume is too long for the AI to work on in one go. Shorten it and try again."
+)
 OVER_BUDGET = "Tailoring needs more of the model budget than is left. Try again later."
 
 
@@ -520,8 +529,14 @@ class ModelVerification(BaseModel):
     items: list[ModelItemCheck]
 
 
+# With low effort a full page's letter and changes took 1,047 to 1,793 tokens, and once more than
+# 3,072 (#318, #329): with less room than `needs`, the posting is shortened
 TAILOR_SCHEMA = JsonSchema(
-    name="tailoring", schema=ModelTailoring.model_json_schema(), brief_when_tight=True
+    name="tailoring",
+    schema=ModelTailoring.model_json_schema(),
+    brief_when_tight=True,
+    needs=3_000,
+    shorter_answer="Give at most 4 changes and a letter of at most 200 words.",
 )
 VERIFY_SCHEMA = JsonSchema(name="verification", schema=ModelVerification.model_json_schema())
 
@@ -950,18 +965,24 @@ async def tailor(
     view = resume_view(resume_text, reviewed, today)
     answers = answer_sources((fact_label(f), f.answer) for f in facts)
 
-    usage = Usage()
-    generated, usage = await ask_json(
-        provider,
-        [
+    description = untrusted_text(job.description_html or job.description)
+    whole = min(estimated_tokens(description), MAX_POSTING_TOKENS)
+
+    def ask(posting_tokens: int) -> list[Message]:
+        posting = format_job(job, work_and_requirements(description, posting_tokens))
+        background = background_skills(profile_skills)
+        return [
             Message(role="system", content=tailor_prompt(structured=reviewed is not None)),
             Message(
                 role="user",
-                content=_generate_request(
-                    job, view, answers, background_skills(profile_skills), today
-                ),
+                content=_generate_request(job, posting, view, answers, background, today),
             ),
-        ],
+        ]
+
+    usage = Usage()
+    generated, usage = await ask_json(
+        provider,
+        ask(whole),
         TAILOR_SCHEMA,
         ModelTailoring,
         usage,
@@ -969,6 +990,9 @@ async def tailor(
         UNREADABLE,
         error=TailorError,
         over_budget=OVER_BUDGET,
+        too_large=RESUME_TOO_LARGE,
+        # The resume's lines all stay: the checks compare every claim with them
+        shorter=lambda tokens: ask(max(whole - tokens, LEAST_POSTING_TOKENS)),
     )
     # The role and the company only, never the description: naming them is not a claim about the
     # candidate, and the posting's text never reaches the verifier
@@ -1290,6 +1314,7 @@ async def check_and_verify(
             "Try again in a moment.",
             error=TailorError,
             over_budget=OVER_BUDGET,
+            too_large=RESUME_TOO_LARGE,
         )
         verdicts = {v.id.strip(): v for v in verification.items}
 
@@ -1727,6 +1752,7 @@ def _reason(problems: Sequence[Problem], text: str, sources: Sequence[Source]) -
 
 def _generate_request(
     job: JobDetail,
+    posting: str,
     view: ResumeView,
     answers: Sequence[Source],
     background: Sequence[str],
@@ -1751,7 +1777,7 @@ def _generate_request(
             ", ".join(background),
             "",
         ]
-    parts += ["The posting:", format_job(job), ""]
+    parts += ["The posting:", posting, ""]
     closest = closest_entries(job, view)
     if closest:
         parts += [

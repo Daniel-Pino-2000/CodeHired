@@ -22,6 +22,7 @@ from codehired_agent.providers.base import (
     Message,
     ProviderError,
     ProviderRateLimited,
+    ProviderTooLarge,
     ProviderUnavailable,
     ToolCall,
     ToolSpec,
@@ -29,7 +30,7 @@ from codehired_agent.providers.base import (
 )
 from codehired_agent.resume_parse import parse_resume
 from codehired_agent.structured import CUT_OFF_MESSAGE, ask_json
-from codehired_agent.tailor import OVER_BUDGET, UNREADABLE, TailorError
+from codehired_agent.tailor import OVER_BUDGET, RESUME_TOO_LARGE, UNREADABLE, TailorError
 from tests.conftest import job_detail_json
 
 BASE_URL = "http://llm.test/v1/"
@@ -554,6 +555,7 @@ async def test_a_refused_answer_that_is_valid_needs_no_second_call(llm: respx.Mo
         UNREADABLE,
         error=TailorError,
         over_budget=OVER_BUDGET,
+        too_large=RESUME_TOO_LARGE,
     )
 
     assert answer.count == 7
@@ -581,6 +583,7 @@ async def test_a_refused_answer_that_is_not_valid_is_asked_for_once_more(
         UNREADABLE,
         error=TailorError,
         over_budget=OVER_BUDGET,
+        too_large=RESUME_TOO_LARGE,
     )
 
     assert answer.count == 7
@@ -618,6 +621,7 @@ async def ask_count(base_url: str, schema: JsonSchema = COUNT_SCHEMA) -> int:
         UNREADABLE,
         error=TailorError,
         over_budget=OVER_BUDGET,
+        too_large=RESUME_TOO_LARGE,
     )
     return answer.count
 
@@ -651,26 +655,46 @@ async def test_a_long_prompt_leaves_room_for_itself_in_the_minute(groq: respx.Mo
         json=completion({"role": "assistant", "content": '{"count": 7}'})
     )
     provider = OpenAICompatProvider(GROQ_BASE_URL, "m")
-    # About 3,750 and 7,500 tokens, at the 3.8 bytes a token measured
-    for size in (14_250, 28_500):
-        message = Message(role="user", content="x" * size)
+    for size in (3_000, 6_000):
+        message = Message(role="user", content="code " * size)
         await provider.complete([message], [], response_schema=COUNT_SCHEMA)
     await provider.complete([message], [], response_schema=LOW_EFFORT.after_cut_off())
 
     # With little room, a schema that asks for it reasons briefly from the start (#318)
     brief = replace(COUNT_SCHEMA, brief_when_tight=True)
-    for size in (3_000, 28_500):
-        message = Message(role="user", content="x" * size)
+    for size in (600, 6_000):
+        message = Message(role="user", content="code " * size)
         await provider.complete([message], [], response_schema=brief)
 
     *plain, roomy, tight = sent(route)
     assert "reasoning_effort" not in plain[1]
     assert "reasoning_effort" not in roomy
-    assert (tight["reasoning_effort"], tight["max_completion_tokens"]) == ("low", 3_072)
     long, longer, retry = [body["max_completion_tokens"] for body in plain]
-    assert 3_500 < long < 8_000 - 3_750
-    assert longer == 3_072  # never less than Groq's own default
-    assert retry == 2 * MAX_ANSWER_TOKENS
+    assert 4_600 < long < 5_000
+    assert 1_400 < longer < 2_000
+    # Asking again doesn't ask for more than there is (#329)
+    assert retry == longer
+    assert (tight["reasoning_effort"], tight["max_completion_tokens"]) == ("low", longer)
+
+
+async def test_a_prompt_that_leaves_no_room_is_not_sent(groq: respx.MockRouter) -> None:
+    message = Message(role="user", content="code " * 7_500)
+    with pytest.raises(ProviderTooLarge, match="too much text"):
+        await OpenAICompatProvider(GROQ_BASE_URL, "m").complete(
+            [message], [], response_schema=COUNT_SCHEMA
+        )
+    assert not groq.calls
+
+
+async def test_a_413_says_so_in_plain_words(llm: respx.MockRouter) -> None:
+    llm.post("chat/completions").respond(413, json={"error": {"message": "Request too large"}})
+    provider = OpenAICompatProvider(BASE_URL, "m")
+    with pytest.raises(ProviderTooLarge) as failed:
+        await provider.complete([], [])
+    assert "413" not in str(failed.value)
+    with pytest.raises(ProviderTooLarge):
+        async for _ in provider.stream([], []):
+            pass
 
 
 async def test_other_servers_get_neither(llm: respx.MockRouter) -> None:
@@ -734,7 +758,8 @@ async def test_with_little_reasoning_already_the_retry_gets_more_room(
 
     before, retry = sent(route)
     assert retry["reasoning_effort"] == before["reasoning_effort"] == "low"
-    assert retry["max_completion_tokens"] == 2 * before["max_completion_tokens"]
+    # All the minute's, less the prompt
+    assert before["max_completion_tokens"] < retry["max_completion_tokens"] < 8_000
 
 
 async def test_an_answer_cut_off_twice_is_an_error(groq: respx.MockRouter) -> None:

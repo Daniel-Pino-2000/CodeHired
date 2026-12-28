@@ -35,6 +35,7 @@ from codehired_agent.tailor import (
     MAX_QUESTIONS,
     RESUME_END,
     RESUME_START,
+    RESUME_TOO_LARGE,
     UNREADABLE,
     GapQuestion,
     ModelSuggestion,
@@ -213,7 +214,12 @@ class ModelStrengthening(BaseModel):
     suggestions: list[ModelSuggestion] = Field(default_factory=lambda: [])
 
 
-STRENGTHEN_SCHEMA = JsonSchema(name="strengthening", schema=ModelStrengthening.model_json_schema())
+STRENGTHEN_SCHEMA = JsonSchema(
+    name="strengthening",
+    schema=ModelStrengthening.model_json_schema(),
+    brief_when_tight=True,
+    shorter_answer="Give at most 4 changes, the ones that matter most.",
+)
 
 
 class Strengthening(BaseModel):
@@ -274,6 +280,7 @@ async def strengthen(
         error=TailorError,
         over_budget="Strengthening your resume needs more of the model budget than is left. Try "
         "again later.",
+        too_large=RESUME_TOO_LARGE,
     )
     checked = await check_and_verify(
         provider,
