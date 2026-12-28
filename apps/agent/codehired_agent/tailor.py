@@ -29,6 +29,10 @@ A fixed workflow, not the chat loop, each step with typed input and output:
    A sentence that only says the candidate applies for the job ("I am applying for the Backend
    Engineer role at Parcelpoint.", `claims.names_only_the_job`) claims nothing, so it is kept
    without the verifier: an 8B one removed it now and then (#205).
+   A sentence whose only fault is a verb its line doesn't use ("built and shipped" of "Shipped")
+   isn't lost (#330): code writes it with the line's own verb (verbs.py), and the verifier reads
+   that wording in the same call. It is used when the verifier confirms it, and finds nothing but
+   the verb wrong with the model's.
 
 Everything removed comes back in `removed`, with the reason, so the user sees it. The templates
 around the text (greeting, closing) are code's. Nothing is stored: the web app builds the full
@@ -41,7 +45,7 @@ logs any of its text or the answers.
 import hashlib
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Literal
 
@@ -106,6 +110,7 @@ from codehired_agent.tools.technologies import (
     technology_spans,
     without_technologies,
 )
+from codehired_agent.verbs import Correction, own_verbs
 
 MAX_QUESTIONS = 8
 MAX_PARAGRAPHS = 5
@@ -538,7 +543,12 @@ TAILOR_SCHEMA = JsonSchema(
     needs=3_000,
     shorter_answer="Give at most 4 changes and a letter of at most 200 words.",
 )
-VERIFY_SCHEMA = JsonSchema(name="verification", schema=ModelVerification.model_json_schema())
+# With less room than `needs`, the verifier doesn't read the corrected wordings (#330)
+VERIFY_SCHEMA = JsonSchema(
+    name="verification", schema=ModelVerification.model_json_schema(), needs=2_500
+)
+# Corrected wordings the verifier reads along with the sentences they are of, at most
+MAX_CORRECTED = 8
 
 
 # --- What the endpoint answers with ------------------------------------------------------------
@@ -614,6 +624,17 @@ class Tailoring(BaseModel):
 
 
 @dataclass
+class _Own:
+    """The same sentence or change with the verbs of the line it retells (#330). It passed the code
+    checks too, and is used when the verifier finds those verbs, and nothing else, unsupported."""
+
+    correction: Correction
+    linked: list[Source]
+    # Its id in the verifier's request, "" when it isn't in it
+    id: str = ""
+
+
+@dataclass
 class _Sentence:
     """A cover-letter sentence that passed the code checks, before the verifier reads it."""
 
@@ -629,6 +650,7 @@ class _Sentence:
     # It tells of other work than the sentence before, and code can't name it there: it starts a
     # paragraph
     apart: bool = False
+    own: _Own | None = None
 
 
 @dataclass
@@ -656,6 +678,7 @@ class _Change:
     skills: list[str] = field(default_factory=lambda: [])
     original: list[str] = field(default_factory=lambda: [])
     added: list[str] = field(default_factory=lambda: [])
+    own: _Own | None = None
 
     @property
     def claim(self) -> str:
@@ -1005,6 +1028,7 @@ async def tailor(
         generated.cover_letter,
         letter_extra=[job.company, job.title, job.location],
         job=[job.title, job.company],
+        closest=closest_entries(job, view),
         today=today,
         verify_intro=[
             f'The candidate is applying for this role: "{role}". Naming the role or the company,'
@@ -1043,6 +1067,21 @@ def resume_view(resume_text: str, reviewed: ReviewedResume | None, today: date) 
 
 
 @dataclass
+class _CodeCheck:
+    """What the code checks say of a sentence or a change."""
+
+    # As the checks leave it, with what no line says cut off its end
+    text: str
+    linked: list[Source]
+    # Why it has to go, "" when it may stay
+    reason: str = ""
+    # Every fact holds, and only a word that claims more than its sources stands in the way
+    overstated: bool = False
+    # A change that says what the resume already does: nothing to suggest, nothing to report
+    unchanged: bool = False
+
+
+@dataclass
 class Checked:
     """What passed the code checks and the verifier, what they removed, and the sources cited."""
 
@@ -1067,6 +1106,7 @@ async def check_and_verify(
     one_line_adds: bool = True,
     keep_facts: bool = False,
     keep_skills_lines: bool = False,
+    closest: Sequence[str] = (),
     usage: Usage,
     token_budget: int,
 ) -> Checked:
@@ -1081,12 +1121,90 @@ async def check_and_verify(
     line it replaces (strengthening, #286: with no job in mind, nothing the line says is beside
     the point);
     `keep_skills_lines`: True removes a new wording of a skills line ("Skills: Python, AWS") that
-    is no longer that list (strengthening, #292)."""
+    is no longer that list (strengthening, #292); `closest`: the ids of the roles and projects
+    closest to the job, closest first, for a letter that lost the paragraph it led with (#330)."""
     every = [*view.sources, *answers]
     by_id = {s.id.casefold(): s for s in every}
     order = {source_id: n for n, source_id in enumerate(view.replaceable)}
     entries = Entries(view.entries, view.sources)
     schools = entries.schools_not_jobs(answers)
+
+    def own_wording(
+        text: str, linked: Sequence[Source], about: Sequence[Entry]
+    ) -> Correction | None:
+        """The text with the verbs its lines use for the same work. Only lines of the work it is
+        about count, when that is known, and answers."""
+        homes = [e for one in about for e in entries.same_employer(one)]
+        lines = [s for s in linked if not homes or (e := entries.of(s.id)) is None or e in homes]
+        under = {s.id: entries.of(s.id) for s in lines}
+        projects = {i: e.name for i, e in under.items() if e and e.kind in ("project", "item")}
+        return own_verbs(text, lines, projects)
+
+    def check_sentence(
+        sentence: str, cited: Sequence[Source], about: Sequence[Entry]
+    ) -> _CodeCheck:
+        sentence = without_tail(right_measure(sentence, every), every)
+        sentence = without_added_tools(sentence, _lines_of(about, entries), answers)
+        linked, problems = relink(sentence, cited, every, letter_extra)
+        linked = _with_headers(linked, by_id, view.parents)
+        if problems:
+            return _CodeCheck(sentence, linked, _reason(problems, sentence, every))
+        problems = overstatements(sentence, linked, letter_extra, speaks_for_candidate(sentence))
+        if problems:
+            reason = _reason(problems, sentence, every)
+            stronger = all(p.kind == "overstated" for p in problems)
+            return _CodeCheck(sentence, linked, reason, overstated=stronger)
+        return _CodeCheck(sentence, linked)
+
+    def check_change(
+        text: str,
+        kind: Literal["replace", "add"],
+        direct: Sequence[Source],
+        cited: Sequence[Source],
+        lines: Sequence[str],
+        after: str,
+    ) -> _CodeCheck:
+        """A new wording of `lines[0]`, or a new line that goes after `after`."""
+        line = "" if kind == "add" else by_id[lines[0].casefold()].text
+        # The same words as a line it cites (or, for a new line, as any line) change nothing
+        same = {without_bullet(s.text).casefold() for s in (every if kind == "add" else cited)}
+        if text.casefold() in same:
+            return _CodeCheck(text, [], unchanged=True)
+        if _EDIT_NOTE.search(text):
+            return _CodeCheck(text, [], EDIT_NOTE)
+        if keep_skills_lines and line and (label := broken_skills_label(line, text)):
+            return _CodeCheck(text, [], BREAKS_SKILLS_LINE.format(label=label))
+        # "Python: built services..." (#281), unless the line it replaces opens with that label
+        label = leading_label(text)
+        if label and label.casefold() != leading_label(line).casefold():
+            return _CodeCheck(text, [], TECHNOLOGY_LABEL.format(label=label))
+        # A line of one role or project never takes what only another one's lines say (#318)
+        home = entries.of(after or lines[0])
+        borrowed = entries.elsewhere(text, entries.same_employer(home), answers) if home else []
+        if home and borrowed:
+            facts = _facts(borrowed, text, "")
+            return _CodeCheck(text, [], ELSEWHERE.format(name=_called(home), facts=facts))
+        school = next((e for e in schools if _job_line_at(text, e, entries)), None)
+        if school is not None:
+            return _CodeCheck(text, [], NOT_AN_EMPLOYER.format(name=school.name))
+        text = without_tail(right_measure(text, every), every)
+        text = without_added_tools(text, _lines_of([home] if home else [], entries), answers)
+        if text.casefold() in same:
+            return _CodeCheck(text, [], unchanged=True)
+        linked, problems = relink(text, cited, every)
+        linked = _with_headers(linked, by_id, view.parents)
+        if problems:
+            return _CodeCheck(text, linked, _reason(problems, text, every))
+        if problems := overstatements(text, linked):
+            stronger = all(p.kind == "overstated" for p in problems)
+            reason = _reason(problems, text, every)
+            return _CodeCheck(text, linked, reason, overstated=stronger)
+        if kind == "add" and not one_line_adds and _repeats_a_line(direct, linked, cited, view):
+            return _CodeCheck(text, linked, REPEATS_A_LINE)
+        if keep_facts and line and (lost := lost_facts(line, text)):
+            reason = LOSES_FACTS.format(facts=_facts(lost, line, text))
+            return _CodeCheck(text, linked, reason)
+        return _CodeCheck(text, linked)
 
     removed: list[Removed] = []
     # The letter's sentences and the suggestions that pass the code checks
@@ -1110,6 +1228,7 @@ async def check_and_verify(
                 continue
             names_job = bool(job) and names_only_the_job(sentence, job, letter_extra)
             wrong, apart = "", False
+            spoke_of = speaking_of
             if not names_job:
                 sentence, speaking_of, wrong, apart = _in_its_place(
                     sentence, entries, view, speaking_of, answers, letter_extra, leans=leans
@@ -1118,22 +1237,26 @@ async def check_and_verify(
                 removed.append(Removed(part="cover_letter", text=sentence, reason=wrong, by="code"))
                 previous = None
                 continue
-            sentence = without_tail(right_measure(sentence, every), every)
-            sentence = without_added_tools(sentence, _lines_of(speaking_of, entries), answers)
-            linked, problems = relink(sentence, cited, every, letter_extra)
-            linked = _with_headers(linked, by_id, view.parents)
-            if not problems:
-                problems = overstatements(
-                    sentence, linked, letter_extra, speaks_for_candidate(sentence)
+            check = check_sentence(sentence, cited, speaking_of)
+            own = None
+            if not names_job and (check.overstated or not check.reason):
+                own = own_wording(check.text, check.linked, speaking_of)
+            if own is not None:
+                # The corrected sentence is checked as if the model had written it
+                put, about, wrong, moved = _in_its_place(
+                    own.text, entries, view, spoke_of, answers, letter_extra, leans=leans
                 )
-            if problems:
+                again = check_sentence(put, cited, about)
+                if wrong or again.reason or again.text != own.text or moved != apart:
+                    own = None
+                elif check.overstated:
+                    check, own = again, None
+                else:
+                    own = _Own(own, again.linked)
+            sentence, linked = check.text, check.linked
+            if check.reason:
                 removed.append(
-                    Removed(
-                        part="cover_letter",
-                        text=sentence,
-                        reason=_reason(problems, sentence, every),
-                        by="code",
-                    )
+                    Removed(part="cover_letter", text=sentence, reason=check.reason, by="code")
                 )
                 previous = None
                 continue
@@ -1146,6 +1269,7 @@ async def check_and_verify(
                     names_job=names_job,
                     about=None if names_job else _subject(sentence, linked, entries),
                     apart=apart,
+                    own=own,
                 )
             )
             previous = len(sentences) - 1
@@ -1199,113 +1323,63 @@ async def check_and_verify(
                 Removed(part="suggestion", text=text, reason=NOT_A_LINE_CHANGE, by="code")
             )
             continue
-        # The same words as a line it cites (or, for a new line, as any line) change nothing
-        same = every if kind == "add" else cited
-        if any(text.casefold() == without_bullet(s.text).casefold() for s in same):
+        check = check_change(text, kind, direct, cited, lines, after)
+        own = None
+        if not check.unchanged and (check.overstated or not check.reason):
+            home = entries.of(after or lines[0])
+            own = own_wording(check.text, check.linked, [home] if home else [])
+        if own is not None:
+            again = check_change(own.text, kind, direct, cited, lines, after)
+            if again.unchanged or again.reason or again.text != own.text:
+                own = None
+            elif check.overstated:
+                check, own = again, None
+            else:
+                own = _Own(own, again.linked)
+        if check.unchanged:
             continue
-        if _EDIT_NOTE.search(text):
+        if check.reason:
             removed.append(
-                Removed(
-                    part="suggestion",
-                    text=text,
-                    reason=EDIT_NOTE,
-                    by="code",
-                )
+                Removed(part="suggestion", text=check.text, reason=check.reason, by="code")
             )
             continue
-        if keep_skills_lines and kind == "replace":
-            label = broken_skills_label(by_id[lines[0].casefold()].text, text)
-            if label:
-                removed.append(
-                    Removed(
-                        part="suggestion",
-                        text=text,
-                        reason=BREAKS_SKILLS_LINE.format(label=label),
-                        by="code",
-                    )
-                )
-                continue
-        # "Python: built services..." (#281), unless the line it replaces opens with that label
-        label = leading_label(text)
-        replaced = "" if kind == "add" else leading_label(by_id[lines[0].casefold()].text)
-        if label and label.casefold() != replaced.casefold():
-            removed.append(
-                Removed(
-                    part="suggestion",
-                    text=text,
-                    reason=TECHNOLOGY_LABEL.format(label=label),
-                    by="code",
-                )
-            )
-            continue
-        # A line of one role or project never takes what only another one's lines say (#318)
-        home = entries.of(after or lines[0])
-        borrowed = entries.elsewhere(text, entries.same_employer(home), answers) if home else []
-        if home and borrowed:
-            facts = _facts(borrowed, text, "")
-            removed.append(
-                Removed(
-                    part="suggestion",
-                    text=text,
-                    reason=ELSEWHERE.format(name=_called(home), facts=facts),
-                    by="code",
-                )
-            )
-            continue
-        school = next((e for e in schools if _job_line_at(text, e, entries)), None)
-        if school is not None:
-            reason = NOT_AN_EMPLOYER.format(name=school.name)
-            removed.append(Removed(part="suggestion", text=text, reason=reason, by="code"))
-            continue
-        text = without_tail(right_measure(text, every), every)
-        text = without_added_tools(text, _lines_of([home] if home else [], entries), answers)
-        if any(text.casefold() == without_bullet(s.text).casefold() for s in same):
-            continue
-        linked, problems = relink(text, cited, every)
-        linked = _with_headers(linked, by_id, view.parents)
-        if not problems:
-            problems = overstatements(text, linked)
-        if problems:
-            removed.append(
-                Removed(
-                    part="suggestion",
-                    text=text,
-                    reason=_reason(problems, text, every),
-                    by="code",
-                )
-            )
-        elif kind == "add" and not one_line_adds and _repeats_a_line(direct, linked, cited, view):
-            removed.append(Removed(part="suggestion", text=text, reason=REPEATS_A_LINE, by="code"))
-        elif kind == "add":
-            changes.append(_Change("add", text, why, linked, after=after))
-        elif keep_facts and (lost := lost_facts(line := by_id[lines[0].casefold()].text, text)):
-            removed.append(
-                Removed(
-                    part="suggestion",
-                    text=text,
-                    reason=LOSES_FACTS.format(facts=_facts(lost, line, text)),
-                    by="code",
-                )
-            )
-        else:
-            changes.append(_Change("replace", text, why, linked, replaces=lines[0]))
+        replaces = "" if kind == "add" else lines[0]
+        changes.append(
+            _Change(kind, check.text, why, check.linked, replaces=replaces, after=after, own=own)
+        )
 
     # A sentence that only names the job claims nothing to check: an 8B verifier still removed
     # "I am applying for the X role at Y" now and then (#205), and the sentence leaning on it too
     items = [_letter_item(n, sentences) for n, s in enumerate(sentences) if not s.names_job]
     # A skills list that only drops or reorders names claims nothing new: no check to make
     items += [_Item(f"S{i}", c.claim, c.linked) for i, c in enumerate(changes, 1) if c.claim]
+    # The corrected wordings, in the same call (#330): a call of their own would be one more of the
+    # day's requests, and often another minute's wait
+    corrected: list[_Item] = []
+    for number, one in [*enumerate(sentences), *enumerate(changes)]:
+        if one.own is None or len(corrected) >= MAX_CORRECTED:
+            continue
+        one.own.id = f"V{len(corrected) + 1}"
+        text = one.own.correction.text
+        if isinstance(one, _Sentence):
+            put = replace(one, text=text, linked=one.own.linked)
+            item = _letter_item(number, [*sentences[:number], put])
+            corrected.append(replace(item, id=one.own.id))
+        else:
+            corrected.append(_Item(one.own.id, text, one.own.linked))
     verdicts: dict[str, ModelItemCheck] = {}
+
+    def ask(asked: Sequence[_Item]) -> list[Message]:
+        request = _verify_request([today_line(today), *verify_intro], asked, view)
+        return [
+            Message(role="system", content=tailor_verify_prompt()),
+            Message(role="user", content=request),
+        ]
+
     if items:
         verification, usage = await ask_json(
             provider,
-            [
-                Message(role="system", content=tailor_verify_prompt()),
-                Message(
-                    role="user",
-                    content=_verify_request([today_line(today), *verify_intro], items, view),
-                ),
-            ],
+            ask([*items, *corrected]),
             VERIFY_SCHEMA,
             ModelVerification,
             usage,
@@ -1315,6 +1389,7 @@ async def check_and_verify(
             error=TailorError,
             over_budget=OVER_BUDGET,
             too_large=RESUME_TOO_LARGE,
+            shorter=(lambda _: ask(items)) if corrected else None,
         )
         verdicts = {v.id.strip(): v for v in verification.items}
 
@@ -1330,6 +1405,14 @@ async def check_and_verify(
         removed.append(Removed(part=part, text=text, reason=reason, by="verifier"))
         return False
 
+    def verb_only(item_id: str, own: _Own | None) -> bool:
+        """Whether the verifier found nothing but the verb unsupported, and confirmed the wording
+        with the line's own."""
+        verdict, again = verdicts.get(item_id), verdicts.get(own.id) if own else None
+        if own is None or verdict is None or verdict.supported or again is None:
+            return False
+        return again.supported and own.correction.answers(verdict.unsupported)
+
     words = 0
     kept: set[int] = set()
     letter_sentences: list[_Sentence] = []
@@ -1339,7 +1422,11 @@ async def check_and_verify(
                 Removed(part="cover_letter", text=sentence.text, reason=LEANS_ON_REMOVED, by="code")
             )
             continue
-        if not sentence.names_job and not confirmed(
+        if sentence.own and verb_only(f"C{number + 1}", sentence.own):
+            sentence = replace(
+                sentence, text=sentence.own.correction.text, linked=sentence.own.linked
+            )
+        elif not sentence.names_job and not confirmed(
             f"C{number + 1}", "cover_letter", sentence.text
         ):
             continue
@@ -1359,7 +1446,9 @@ async def check_and_verify(
 
     kept_suggestions: list[Suggestion] = []
     for number, change in enumerate(changes, 1):
-        if change.claim and not confirmed(f"S{number}", "suggestion", change.claim):
+        if change.own and verb_only(f"S{number}", change.own):
+            change = replace(change, text=change.own.correction.text, linked=change.own.linked)
+        elif change.claim and not confirmed(f"S{number}", "suggestion", change.claim):
             if change.kind != "skills":
                 continue
             # The skills it adds go; the order and the names it dropped can stay
@@ -1368,10 +1457,9 @@ async def check_and_verify(
                 continue
         kept_suggestions.append(change.suggestion(f"S{len(kept_suggestions) + 1}"))
 
-    kept_letter = [
-        _letter_paragraph(paragraph, entries)
-        for paragraph in _regrouped(letter_sentences, in_paragraphs=len(letter) <= MAX_PARAGRAPHS)
-    ]
+    groups = _regrouped(letter_sentences, in_paragraphs=len(letter) <= MAX_PARAGRAPHS)
+    groups = _closest_first(groups, entries, closest)
+    kept_letter = [_letter_paragraph(paragraph, entries) for paragraph in groups]
     # With the line or header a new line goes after, so the page can check it is still there
     cited_ids = {i for p in kept_letter for i in p.sources} | {
         i for s in kept_suggestions for i in [*s.sources, s.after] if i
@@ -1609,6 +1697,58 @@ def _regrouped(sentences: Sequence[_Sentence], *, in_paragraphs: bool) -> list[l
         n = min(range(1, len(groups) - 2), key=lambda i: sizes[i] + sizes[i + 1])
         groups[n : n + 2] = [[*groups[n], *groups[n + 1]]]
     return groups
+
+
+# "Before that, I..." says when by what it follows
+_AFTER_ANOTHER = re.compile(
+    r"^(?:before|after|then|later|previously|earlier|next|since|prior|subsequently|following"
+    r"|meanwhile|afterwards?|in addition|additionally|besides|another|finally|lastly)\b",
+    re.I,
+)
+
+
+def _closest_first(
+    groups: list[list[_Sentence]], entries: Entries, closest: Sequence[str]
+) -> list[list[_Sentence]]:
+    """The letter's paragraphs, with the work closest to the job first again when the checks
+    removed the whole paragraph it led with (#330): what is left of a letter to an AI company
+    opened with a job in a shop. As they were when nothing before the first of them is gone, or
+    when a paragraph doesn't say on its own whose work it tells."""
+
+    def rank(group: Sequence[_Sentence]) -> int:
+        homes = [e.id for s in group if s.about for e in entries.same_employer(s.about)]
+        return min((closest.index(i) for i in homes if i in closest), default=len(closest))
+
+    def is_work(group: Sequence[_Sentence]) -> bool:
+        return any(s.about and s.about.kind != "education" for s in group)
+
+    # The first paragraph the model wrote is the opening, with the candidate's role or degree
+    work = [n for n, g in enumerate(groups) if g[0].paragraph > 0 and is_work(g)]
+    if len(work) < 2:
+        return groups
+    first = groups[work[0]]
+    kept = {s.paragraph for g in groups for s in g}
+    if all(n in kept for n in range(first[0].paragraph)):
+        return groups
+    best = min(work, key=lambda n: rank(groups[n]))
+    if rank(groups[best]) >= rank(first):
+        return groups
+    for n in work:
+        opening = groups[n][0]
+        named = entries.named(opening.text)
+        if opening.before is not None or _AFTER_ANOTHER.match(opening.text):
+            return groups
+        if opening.about is None or not any(
+            e in entries.same_employer(opening.about) for e in named
+        ):
+            return groups
+    if any(g[0].before is not None for g in groups):
+        return groups
+    lead = groups[best]
+    # "In my TripDeck project, I also built..." follows nothing now
+    lead = [replace(lead[0], text=re.sub(r"\bI also\b", "I", lead[0].text, count=1)), *lead[1:]]
+    rest = [g for n, g in enumerate(groups) if n != best]
+    return [*rest[: work[0]], lead, *rest[work[0] :]]
 
 
 def _letter_paragraph(sentences: Sequence[_Sentence], entries: Entries) -> LetterParagraph:
