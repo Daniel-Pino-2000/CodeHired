@@ -1548,6 +1548,30 @@ def test_a_degree_that_holds_its_whole_line_is_split(
     assert (entry.details, unplaced, dropped) == ([], [], [])
 
 
+def test_a_degree_with_two_years_and_no_dash_keeps_its_dates() -> None:
+    # They were read as a phone number, and the copied degree was dropped (#340)
+    line = "BS CS, State University, 2013 2017"
+    [entry] = whole_line(line)[0].education
+    assert entry.degree == line
+
+    resume, unplaced, dropped = read(
+        f"Education\n{line}\nSkills\n",
+        education=[
+            {
+                "degree": "BS CS",
+                "school": "State University",
+                "start": "2013",
+                "end": "2017",
+                "header": ["L2"],
+            }
+        ],
+    )
+    [entry] = resume.education
+    assert (entry.degree, entry.school) == ("BS CS", "State University")
+    assert (entry.start, entry.end) == ("2013", "2017")
+    assert (unplaced, dropped) == ([], [])
+
+
 def test_honours_in_the_degrees_name_stay_there_when_its_line_is_split() -> None:
     resume, _, dropped = whole_line("BSc (Honours) Physics, State University, 2019")
 
