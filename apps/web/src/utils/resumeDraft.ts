@@ -1,6 +1,7 @@
 import type { ResumeItem, StructuredResume } from '@codehired/shared/api'
 import type { TailorSuggestion } from '../services/agent.ts'
 import type { DocumentParagraph } from './documents.ts'
+import { resumeOrder } from './resumeStructure.ts'
 import type { ResumeLine } from './tailorExport.ts'
 
 // The full rewritten resume of "Tailor my application" (#135): the resume the result was written
@@ -108,7 +109,7 @@ function applyChanges (sections: DraftSection[], suggestions: TailorSuggestion[]
 }
 
 // The structured resume the user reviewed: name, headline and contact lines, then each part under
-// its heading, as the download lays it out
+// its heading, in the order the file has them (#331), as the download lays it out
 export function structuredDraft (resume: StructuredResume, contact: string[], suggestions: TailorSuggestion[]): ResumeDraft {
   const items = (list: ResumeItem[]) => list.map((item) => ({ ...line(item.id, item.text), ...(item.title && { title: true }) }))
   const top = [
@@ -117,8 +118,7 @@ export function structuredDraft (resume: StructuredResume, contact: string[], su
     ...contact.map((text, index) => line(`contact${index + 1}`, text))
   ]
   const hasSkills = resume.skills.length > 0 || suggestions.some((s) => s.kind === 'skills')
-  const sections: DraftSection[] = [
-    { key: 'top', title: null, entries: [{ key: 'top', heading: null, bullet: false, lines: top }] },
+  const parts: DraftSection[] = [
     { key: 'summary', title: 'Summary', entries: [{ key: 'summary', heading: null, bullet: false, lines: items(resume.summary) }] },
     {
       key: 'experience',
@@ -151,7 +151,11 @@ export function structuredDraft (resume: StructuredResume, contact: string[], su
       entries: [{ key: section.id, heading: null, bullet: true, lines: items(section.items) }]
     }))
   ]
-  return applyChanges(sections, suggestions)
+  const order = resumeOrder(resume)
+  return applyChanges([
+    { key: 'top', title: null, entries: [{ key: 'top', heading: null, bullet: false, lines: top }] },
+    ...parts.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
+  ], suggestions)
 }
 
 // The bullet a file's line starts with, and the space after it: "- ", "• ". A hyphen or asterisk

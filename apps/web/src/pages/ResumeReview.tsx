@@ -11,7 +11,7 @@ import { ApiError, errorStatus } from '../services/api.ts'
 import { getResumeStatus, getReviewedResume, saveReviewedResume } from '../services/resume.ts'
 import { useAiPaused } from '../store/aiStatusStore.ts'
 import { formatDate } from '../utils/format.ts'
-import { cleanResume, highestId, splitSkills, STRUCTURE_LIMITS, structureErrors } from '../utils/resumeStructure.ts'
+import { cleanResume, highestId, moveSectionUp, resumeOrder, splitSkills, STRUCTURE_LIMITS, structureErrors } from '../utils/resumeStructure.ts'
 import { stillUnplaced } from '../utils/unplacedLines.ts'
 import profileStyles from './Profile.module.css'
 import styles from './ResumeReview.module.css'
@@ -195,6 +195,7 @@ function ResumeEditor ({ initial, notes, reviewedAt, busy, error, saved, onChang
   }
 
   const { experience, education, sections } = draft
+  const shownParts = partNames(cleanResume({ ...draft, skills: splitSkills(skills) }))
 
   return (
     <form className={profileStyles.form} onSubmit={submit} noValidate>
@@ -290,6 +291,7 @@ function ResumeEditor ({ initial, notes, reviewedAt, busy, error, saved, onChang
       <fieldset className={profileStyles.section}>
         <legend>Other sections</legend>
         <p className={styles.muted}>Projects, certifications, awards, languages… A section with no lines is left out. A title, such as a project's name, has its bullets under it.</p>
+        {shownParts.length > 1 && <p className={styles.muted}>Order in your tailored resume: {shownParts.join(', ')}.</p>}
         {sections.map((section, index) => {
           const set = (change: Partial<typeof section>) => update({ sections: sections.map((s) => (s.id === section.id ? { ...s, ...change } : s)) })
           return (
@@ -298,7 +300,7 @@ function ResumeEditor ({ initial, notes, reviewedAt, busy, error, saved, onChang
               title={section.heading || `Section ${index + 1}`}
               error={errors[section.id]}
               onRemove={() => update({ sections: sections.filter((s) => s.id !== section.id) })}
-              onMoveUp={index > 0 ? () => update({ sections: moveUp(sections, index) }) : null}
+              onMoveUp={index > 0 ? () => update(moveSectionUp(draft, index)) : null}
             >
               <Field label='Heading' value={section.heading} maxLength={STRUCTURE_LIMITS.fieldChars} onChange={(e) => set({ heading: e.target.value })} />
               <ItemsEditor label='Lines' itemLabel={`${section.heading || `Section ${index + 1}`} line`} items={section.items} onChange={(items) => set({ items })} newItem={newItem} titles />
@@ -333,6 +335,16 @@ function ResumeEditor ({ initial, notes, reviewedAt, busy, error, saved, onChang
       {!reviewedAt && <p className={styles.muted}>Not saved yet: nothing is kept until you save.</p>}
     </form>
   )
+}
+
+// The parts the resume has something in, in the order the download has them
+function partNames (resume: StructuredResume) {
+  const names = new Map(resume.sections.map((section) => [section.id, section.heading || 'Untitled section']))
+  if (resume.summary.length > 0) names.set('summary', 'Summary')
+  if (resume.experience.length > 0) names.set('experience', 'Experience')
+  if (resume.education.length > 0) names.set('education', 'Education')
+  if (resume.skills.length > 0) names.set('skills', 'Skills')
+  return resumeOrder(resume).flatMap((part) => names.get(part) ?? [])
 }
 
 // Called with 1 <= index < list.length

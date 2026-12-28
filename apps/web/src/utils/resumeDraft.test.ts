@@ -182,6 +182,15 @@ describe('from the structured resume', () => {
     expect(lineOf(draft, 'k1')).toMatchObject({ original: 'Python, AWS', text: 'AWS, Python, Kafka' })
   })
 
+  test('the parts follow the order of the file, and a resume saved without one keeps the usual order (#331)', () => {
+    const titles = (order?: string[]) => draftParagraphs(structuredDraft({ ...RESUME, order }, [], []))
+      .flatMap((p) => (typeof p !== 'string' && p.kind !== 'entry' ? [p.text] : []))
+
+    expect(titles(['s1', 'experience', 'skills', 'education', 'summary']))
+      .toEqual(['Ada Lovelace', 'Projects', 'Experience', 'Skills', 'Education', 'Summary'])
+    expect(titles()).toEqual(['Ada Lovelace', 'Summary', 'Experience', 'Education', 'Skills', 'Projects'])
+  })
+
   test("a project's title line reads as a heading over its bullets, also when a change rewords it", () => {
     const projects = {
       ...RESUME,

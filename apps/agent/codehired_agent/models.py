@@ -164,6 +164,9 @@ class StructuredResume(BaseModel):
     education: list[ResumeEducation]
     skills: list[str]
     sections: list[ResumeSection]
+    # The order the file has its parts in (#331): "summary", "experience", "education", "skills"
+    # and each section's id. None in a resume saved before that
+    order: list[str] | None = None
 
 
 class ReviewedResume(ApiModel):

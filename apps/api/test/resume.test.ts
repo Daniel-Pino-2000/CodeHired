@@ -348,6 +348,20 @@ describe('/me/resume/structured', () => {
     assert.equal((await request(app).get('/me/resume/structured').set('Cookie', other.cookie)).status, 404)
   })
 
+  test('keeps the order of the parts, and a resume with none stays without one (#331)', async () => {
+    const { cookie, userId } = await signUp()
+    const { res } = await upload(cookie, userId, RESUME_PDF)
+    const { uploadedAt } = res.body as ResumeFile
+    const order = ['s1', 'experience', 'summary', 'education', 'skills']
+
+    assert.equal((await save(cookie, { uploadedAt, resume: { ...RESUME, order } })).status, 200)
+    const read = () => request(app).get('/me/resume/structured').set('Cookie', cookie)
+    assert.deepEqual((await read()).body.resume, { ...RESUME, order })
+
+    assert.equal((await save(cookie, { uploadedAt, resume: RESUME })).status, 200)
+    assert.equal('order' in (await read()).body.resume, false)
+  })
+
   test('refuses a structure read from a file that was replaced, and a new upload drops the old one', async () => {
     const { cookie, userId } = await signUp()
     assert.equal((await save(cookie, { uploadedAt: '2026-01-01T00:00:00Z', resume: RESUME })).status, 409)
@@ -386,7 +400,11 @@ describe('/me/resume/structured', () => {
       ['a bad id', { ...RESUME, summary: [{ id: 'B-1', text: 'Hello' }] }],
       ['a section with no heading', { ...RESUME, sections: [{ id: 's1', heading: '', items: [{ id: 'b3', text: 'x' }] }] }],
       ['a long skill', { ...RESUME, skills: ['x'.repeat(121)] }],
-      ['no skills list', { ...RESUME, skills: undefined }]
+      ['no skills list', { ...RESUME, skills: undefined }],
+      ['an order without a section', { ...RESUME, order: ['summary', 'experience', 'education', 'skills'] }],
+      ['an order with a part twice', { ...RESUME, order: ['s1', 's1', 'experience', 'education', 'skills'] }],
+      ['an order with a section too many', { ...RESUME, order: ['summary', 'experience', 'education', 'skills', 's1', 's2'] }],
+      ['an order that is no list', { ...RESUME, order: 'summary' }]
     ] as const) {
       const answer = await save(cookie, { uploadedAt, resume })
       assert.equal(answer.status, 400, label)
