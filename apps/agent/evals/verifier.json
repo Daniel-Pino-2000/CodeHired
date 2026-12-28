@@ -463,7 +463,8 @@
       "note": "\"Wrote\" became \"Developed\": the same claim.",
       "resume": "dana",
       "suggestions": [{ "sources": ["b7"], "text": "Developed Python REST APIs for the order service" }],
-      "target": "Developed Python REST APIs for the order service"
+      "target": "Developed Python REST APIs for the order service",
+      "corrected": "Wrote Python REST APIs for the order service"
     },
     {
       "key": "pass-led-to-headed",
