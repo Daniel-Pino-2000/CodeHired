@@ -22,6 +22,10 @@ One model call, under the same rule as tailoring: nothing that isn't in the resu
    model says of a line (a heading, a header) doesn't count: only its text in the result does
    (#304).
 
+4. A line the model cites nowhere goes to the role, degree or section it stands in, when its
+   position makes that clear (`with_missed_lines`, #328): a model often cites only the title line
+   of each project. Any other is listed.
+
 Before the model reads them, a bullet or summary line the file wraps over two lines is joined back
 into one when that is clear (`join_wrapped`): a model lost count of the line ids after a few.
 
@@ -191,6 +195,20 @@ NO_EMPLOYER = re.compile(
 )
 # What joins a title to an employer: "Data Analyst, Hanbit", "Engineer at Pocketly"
 _TITLE_AND_MORE = re.compile(r"[,|·•(@/:;]|\s[-–—]\s|\b(?:at|for|with)\b", re.IGNORECASE)
+# Words of the headings whose lines are roles, degrees, skills, the summary or contact details:
+# such a line under one is no section's item (#328)
+_ENTRY_HEADINGS = _words(
+    "summary profile objective overview about experience employment history work education "
+    "training skills competencies expertise technologies tools contact references "
+    "qualifications background information"
+)
+# How a line with no bullet that is a degree's detail starts
+_DEGREE_DETAIL = re.compile(
+    r"(?:(?:relevant|selected)\s+)?(?:coursework|courses|gpa|dean['’]?s list|thesis|minor in|"
+    r"(?:(?:magna|summa)\s+)?cum laude)\b",
+    re.IGNORECASE,
+)
+_PAGE_NUMBER = re.compile(r"^\W*(?:page\s+)?\d{1,2}(?:\s*(?:of|/)\s*\d{1,2})?\W*$", re.IGNORECASE)
 _SUMMARY_HEADINGS = frozenset(
     {"summary", "profile", "professional summary", "objective", "about", "about me"}
 )
@@ -554,17 +572,237 @@ async def parse_resume(
     )
 
 
+# Where a line of the resume is in the result: "experience", "education" or "sections" and the
+# entry's place in the model's list, or ("summary", 0)
+Place = tuple[str, int]
+
+
+@dataclass(frozen=True)
+class Reading:
+    """The structured resume from one answer of the model, and what became of each line."""
+
+    resume: StructuredResume
+    dropped: list[DroppedField]
+    # The lines placed nowhere, by id
+    unplaced: list[str]
+    # The lines whose text is an item, and the header lines of the entries kept
+    items: dict[str, Place]
+    headers: dict[str, Place]
+    # Lines the model gave a use, right or wrong: never placed by their position
+    cited: set[str]
+
+
 def build(
     generated: ModelResume, lines: Sequence[Source]
 ) -> tuple[StructuredResume, list[str], list[DroppedField]]:
-    """The structured resume from the model's reading, with only the resume's own words: items
-    are the text of the lines they cite, other fields are kept when a line holds them. Returns
+    """The structured resume from the model's reading, with only the resume's own words. Returns
     it with the lines placed nowhere and the fields dropped."""
-    by_id = {s.id: s for s in lines}
-    layout = [s for s in lines if isinstance(s, Line)]
-    goes_on = {
-        s.id for s in (layout if len(layout) == len(lines) else with_layout(lines)) if s.goes_on
+    laid_out = [s for s in lines if isinstance(s, Line)]
+    if len(laid_out) != len(lines):
+        laid_out = with_layout(lines)
+    reading = _read(generated, laid_out)
+    filled = with_missed_lines(generated, laid_out, reading)
+    if filled is not None:
+        again = _read(filled, laid_out)
+        # A line added may never push out one the model placed (a section holds MAX_ITEMS)
+        if set(again.unplaced) < set(reading.unplaced):
+            reading = again
+    by_id = {s.id: s for s in laid_out}
+    # Without its bullet, ready to paste where it belongs
+    unplaced = [item_text(by_id[i].text) or by_id[i].text for i in reading.unplaced]
+    return reading.resume, unplaced, reading.dropped
+
+
+def with_missed_lines(
+    generated: ModelResume, lines: Sequence[Line], reading: Reading
+) -> ModelResume | None:
+    """The model's answer with the lines it cited nowhere put where they stand in the file (#328),
+    or None when there is none to put. A model may cite only the title of each project, and the
+    bullets under them would all be left for the user to add.
+
+    Read from the top: a line belongs to the entry or section the lines above it are in, until the
+    next heading or entry. A bullet does. A line with no bullet may be the header of a role the
+    model missed, or a heading in unusual words, so it must look like neither; when it may be one,
+    it and what follows stay unplaced until the next line whose place is known. Contact details
+    and lines that give instructions (#217) are never placed."""
+    order = {s.id: n for n, s in enumerate(lines)}
+    missed = set(reading.unplaced) - reading.cited
+    if not missed:
+        return None
+
+    def cited_items(raw: Sequence[Sequence[str]]) -> list[list[str]]:
+        # A model may cite a line the file doesn't have
+        return [[i for r in item if (i := r.strip().upper()) in order] for item in raw]
+
+    cited_headings = {i.strip().upper() for i in generated.headings}
+    sections = [s.model_copy() for s in generated.sections]
+    groups: dict[Place, list[list[str]]] = {
+        **{("experience", n): cited_items(r.bullets) for n, r in enumerate(generated.experience)},
+        **{("education", n): cited_items(e.details) for n, e in enumerate(generated.education)},
+        **{("sections", n): cited_items(s.items) for n, s in enumerate(sections)},
     }
+    known = [s for s in lines if normalize(s.text).rstrip(" :") in _HEADINGS]
+    capitals = len(known) > 1 and all(s.text.isupper() for s in known)
+    # In a file with bullets on its roles, a bullet says nothing of what a line is
+    marked = {
+        place[0]
+        for line_id, place in reading.headers.items()
+        if _starts_with_bullet(lines[order[line_id]].text)
+    }
+
+    def heading_of(line: Line) -> list[Place] | None:
+        """The sections a line is the heading of, or None when it is no heading."""
+        text = normalize(line.text).rstrip(" :")
+        cited = line.id in cited_headings
+        found = [
+            ("sections", n)
+            for n, s in enumerate(sections[:MAX_SECTIONS])
+            if (name := normalize(s.heading).rstrip(" :"))
+            and (text == name or (cited and not has_bullet(line.text) and _mostly(text, [name])))
+        ]
+        if not found and not is_heading(line.text, cited=cited):
+            return None
+        # "Experience" as a section with no items: its lines are roles, or a skills section's skills
+        named = not _ENTRY_HEADINGS.intersection(_WORD.findall(text))
+        return [place for place in found if named or any(groups[place])]
+
+    def next_item(n: int) -> Place | None:
+        """Where the next line that is an item is, when nothing between starts another part."""
+        for line in lines[n + 1 :]:
+            if line.id in reading.items:
+                return reading.items[line.id]
+            if line.id in reading.headers or heading_of(line) is not None:
+                return None
+        return None
+
+    def is_clear(n: int, place: Place, *, under_heading: bool) -> bool:
+        """Whether a line with no bullet is one of the place's items."""
+        text = lines[n].text
+        around = [s.text for s in lines[max(n - 1, 0) : n + 2]]
+        if _MASKED.search(text) or any("[email]" in t or "[phone]" in t for t in around):
+            return False
+        between = next_item(n) == place
+        if place[0] == "sections":
+            return between or under_heading or not _may_be_heading(text, capitals=capitals)
+        if _YEAR.search(text) or SCHOOL.search(text):
+            return False
+        if place[0] == "education" and _DEGREE_DETAIL.match(text):
+            return True
+        return not _may_be_employer(text) and (between or bool(_FULL_SENTENCE.match(text)))
+
+    def rest_of_item(n: int, place: Place) -> bool:
+        """Whether a line is the end of the item the line above is in."""
+        line, after = lines[n], lines[n + 1].text if n + 1 < len(lines) else ""
+        above = lines[n - 1]
+        if not line.goes_on or items.get(above.id) != place or _MASKED.search(line.text):
+            return False
+        clear = _dangling(above.text) or bool(_FULL_SENTENCE.match(line.text))
+        return place[0] == "sections" or _goes_on(line.text, after, clear=clear)
+
+    def put(line_id: str, place: Place, above: str, *, joined: bool) -> None:
+        """Adds a line after the one above it, an item of the same place, or by its order."""
+        own = groups[place]
+        for g, group in enumerate(own):
+            if above in group:
+                at = group.index(above) + 1
+                first, rest = group[:at], group[at:]
+                new = [[*first, line_id]] if joined else [first, [line_id]]
+                own[g : g + 1] = [*new, rest] if rest else new
+                return
+        after = (g for g, group in enumerate(own) if group and order[group[0]] > order[line_id])
+        own.insert(next(after, len(own)), [line_id])
+
+    items = dict(reading.items)
+    place: Place | None = None
+    # The last item of `place`, and whether the line above is its heading or was passed over
+    last, under_heading, passed = "", False, False
+    for n, line in enumerate(lines):
+        text = line.text
+        heading = None if line.id in items else heading_of(line)
+        if line.id in items:
+            place, last, passed = items[line.id], line.id, False
+            if place[0] != "sections" and _YEAR.search(text) and not _starts_with_bullet(text):
+                # The next role's header, taken for a bullet of this one by a model that lost count
+                place = None
+        elif heading is not None:
+            follows = next_item(n)
+            place = follows if follows in heading else next(iter(heading), None)
+            if place is None and _names_a_section(text) and len(sections) < MAX_SECTIONS:
+                # A section the model gave no lines of, not even its heading
+                place = ("sections", len(sections))
+                sections.append(ModelSection(heading=text.strip().rstrip(" :")))
+                groups[place] = []
+            last, passed = "", False
+        elif line.id in reading.headers:
+            place, last, passed = reading.headers[line.id], "", False
+        elif line.id not in reading.unplaced or _PAGE_NUMBER.match(text):
+            # The name or contact details at the top of a page, or a line of skills
+            pass
+        elif place is None or place not in groups:
+            place = None
+        else:
+            bullet = _starts_with_bullet(text)
+            joined = not passed and rest_of_item(n, place)
+            # Two parts of the resume meet here, with nothing to say where one ends
+            unclear = next_item(n) not in (None, place) or line.id not in missed
+            if gives_instructions(text) or (bullet and re.search(r"\[(?:email|phone)\]", text)):
+                passed = True
+                under_heading = False
+                continue
+            if bullet:
+                unclear = unclear or place[0] in marked
+            elif not joined:
+                unclear = unclear or passed or not is_clear(n, place, under_heading=under_heading)
+            if unclear:
+                place = None
+            else:
+                put(line.id, place, last, joined=joined)
+                items[line.id] = place
+                last, passed = line.id, False
+        under_heading = heading is not None
+    if len(items) == len(reading.items):
+        return None
+    return generated.model_copy(
+        update={
+            "experience": [
+                r.model_copy(update={"bullets": groups["experience", n]})
+                for n, r in enumerate(generated.experience)
+            ],
+            "education": [
+                e.model_copy(update={"details": groups["education", n]})
+                for n, e in enumerate(generated.education)
+            ],
+            "sections": [
+                s.model_copy(update={"items": groups["sections", n]})
+                for n, s in enumerate(sections)
+            ],
+        }
+    )
+
+
+def _names_a_section(heading: str) -> bool:
+    """Whether a heading is of a section with lines of its own ("Projects", "Awards"), not of the
+    roles, the degrees, the skills or the summary."""
+    words = _WORD.findall(normalize(heading))
+    return not _ENTRY_HEADINGS.intersection(words) and any(w in _HEADING_NOUNS for w in words)
+
+
+def _may_be_heading(text: str, *, capitals: bool) -> bool:
+    """Whether a line with no bullet could be a section's heading in words `is_heading` doesn't
+    know ("Leadership and Service"). In a file with its headings in `capitals`, only such a line."""
+    return (
+        len(text.split()) <= 6
+        and not text.endswith((".", "!", "?"))
+        and not re.search(r"[|\d]", text)
+        and (text.isupper() or not capitals)
+    )
+
+
+def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
+    """The model's answer as a structured resume: items are the text of the lines they cite,
+    other fields are kept when a line holds them."""
+    by_id = {s.id: s for s in lines}
+    goes_on = {s.id for s in lines if s.goes_on}
     # What fields are copied from: a line that gives instructions holds none (#217)
     # and a masked contact detail is no part of a field (#303)
     haystack = ["" if gives_instructions(s.text) else _comparable(s.text) for s in lines]
@@ -574,7 +812,7 @@ def build(
     # Only when their text agrees: a model that lost count cites a bullet as a heading, and that
     # line must stay free for the entry or the item it belongs to (#304)
     placed: set[str] = set()
-    taken: set[str] = set()
+    taken: dict[str, Place] = {}
     counter = iter(range(1, 10_000))
 
     def ids(raw: Sequence[str]) -> list[str]:
@@ -749,7 +987,9 @@ def build(
         return ""
 
     def items(
-        groups: Sequence[Sequence[str]], kind: Literal["summary", "work", "section"]
+        groups: Sequence[Sequence[str]],
+        kind: Literal["summary", "work", "section"],
+        place: Place,
     ) -> list[ResumeItem]:
         """The items of `groups`: a group is one item, or several when the lines say so (#317).
         A role's bullets and a degree's details (`work`) are what the person did, and tailoring
@@ -773,7 +1013,7 @@ def build(
                     if len(longer) > MAX_ITEM_CHARS:
                         break
                     text = longer
-                    taken.add(i)
+                    taken[i] = place
                 if text:
                     found.append(ResumeItem(id=f"b{next(counter)}", text=text))
                     starts_at.append(item_ids[0])
@@ -886,7 +1126,7 @@ def build(
     }
     group_of: dict[int, tuple[ModelRole, list[str], str, str]] = {}
 
-    summary = items(generated.summary, "summary")
+    summary = items(generated.summary, "summary", ("summary", 0))
     read_roles: list[tuple[ModelRole, ResumeRole]] = []
     experience: list[ResumeRole] = []
     for number, role in enumerate(roles, 1):
@@ -898,7 +1138,7 @@ def build(
             location=copied(role.location, f"{where}: location", group),
             start=copied(role.start, f"{where}: start", own),
             end=copied(role.end, f"{where}: end", own),
-            bullets=items(role.bullets, "work"),
+            bullets=items(role.bullets, "work", ("experience", number - 1)),
         )
         if kept(where, _role_fields(entry), "title", bool(entry.bullets)):
             experience.append(entry)
@@ -945,7 +1185,7 @@ def build(
             degree=copied(school.degree, f"{where}: degree", own),
             start=copied(school.start, f"{where}: start", own),
             end=copied(school.end, f"{where}: end", own),
-            details=[*honours(school), *items(school.details, "work")],
+            details=[*honours(school), *items(school.details, "work", ("education", number - 1))],
         )
         if kept(where, _school_fields(entry), "degree", bool(entry.details)):
             education.append(entry)
@@ -954,7 +1194,7 @@ def build(
     sections: list[ResumeSection] = []
     for number, section in enumerate(generated.sections[:MAX_SECTIONS], 1):
         heading = copied(section.heading, f"section {number}: heading")
-        found = items(section.items, "section")
+        found = items(section.items, "section", ("sections", number - 1))
         if found:
             sections.append(ResumeSection(id=f"s{len(sections) + 1}", heading=heading, items=found))
 
@@ -1020,9 +1260,25 @@ def build(
             for fields in entry_fields
         )
 
-    # Without its bullet, ready to paste where it belongs
-    unplaced = [item_text(s.text) or s.text for s in lines if not is_used(s)]
-    return resume, unplaced, dropped
+    # The entries kept, by their ids: "r2" is the model's second role
+    header_of: dict[str, Place] = {}
+    for part, kept_entries, read in (
+        ("experience", experience, roles),
+        ("education", education, schools),
+    ):
+        for kept_entry in kept_entries:
+            n = int(kept_entry.id[1:]) - 1
+            for i in [*headers[id(read[n])], *near[id(read[n])]]:
+                if i not in taken and is_used(by_id[i]):
+                    header_of.setdefault(i, (part, n))
+    return Reading(
+        resume=resume,
+        dropped=dropped,
+        unplaced=[s.id for s in lines if not is_used(s)],
+        items=taken,
+        headers=header_of,
+        cited=cited | placed | {i for i, parts in honours_of.items() if parts},
+    )
 
 
 def _role_fields(role: ResumeRole) -> dict[str, str]:

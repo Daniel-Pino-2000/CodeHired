@@ -12,10 +12,12 @@ import { getResumeStatus, getReviewedResume, saveReviewedResume } from '../servi
 import { useAiPaused } from '../store/aiStatusStore.ts'
 import { formatDate } from '../utils/format.ts'
 import { cleanResume, highestId, splitSkills, STRUCTURE_LIMITS, structureErrors } from '../utils/resumeStructure.ts'
+import { stillUnplaced } from '../utils/unplacedLines.ts'
 import profileStyles from './Profile.module.css'
 import styles from './ResumeReview.module.css'
 
-type Notes = Pick<ResumeParse, 'unplaced' | 'dropped' | 'truncated'>
+// `read` is the resume as it was read: a line placed nowhere leaves the list when the draft gets it
+type Notes = Pick<ResumeParse, 'unplaced' | 'dropped' | 'truncated'> & { read: StructuredResume }
 
 type Load =
   | { state: 'loading' }
@@ -64,7 +66,7 @@ export default function ResumeReviewPage () {
     setSaved(false)
     try {
       const result = await readResume({ signal: controller.signal })
-      const notes = { unplaced: result.unplaced, dropped: result.dropped, truncated: result.truncated }
+      const notes = { unplaced: result.unplaced, dropped: result.dropped, truncated: result.truncated, read: result.resume }
       setLoad({ state: 'editing', uploadedAt: result.uploaded_at, draft: result.resume, reviewedAt: null, notes })
     } catch (caught) {
       if (!controller.signal.aborted) setError(messageOf(caught))
@@ -196,7 +198,7 @@ function ResumeEditor ({ initial, notes, reviewedAt, busy, error, saved, onChang
 
   return (
     <form className={profileStyles.form} onSubmit={submit} noValidate>
-      {notes && <ReadingNotes notes={notes} />}
+      {notes && <ReadingNotes notes={{ ...notes, unplaced: stillUnplaced(notes.unplaced, notes.read, { ...draft, skills: splitSkills(skills) }) }} />}
 
       <fieldset className={profileStyles.section}>
         <legend>You</legend>

@@ -746,6 +746,16 @@ user corrects the result and saves it.
   a bullet is a **title** (`title: true` on the item; in text with no marks, a line with `|` above
   one without): the review page shows it in bold and can turn it on or off, and the download prints
   it like a role's heading, over its bullets. Tailoring reads it as a line like the rest.
+- **Lines the model cites nowhere are put where they stand** (`with_missed_lines`, #328). A model
+  may cite only the title of each project and none of its bullets. After the first pass, code
+  reads the file from the top: a missed line belongs to the role, degree or section the lines
+  above it are in, until the next heading or entry, right after the line above it. A bullet mark
+  is enough. A line without one may be the header of a role the model missed, or a heading in
+  unusual words, so it is placed only when it looks like neither; otherwise it and what follows
+  stay in the list. A section the model left out whole comes back under its own heading, after the
+  others. Never placed this way: contact details, a line that gives instructions (#217), a line
+  between items of two different places, a summary line, and any line the model gave a use. If a
+  section would pass its limit of lines, nothing is placed.
 - **Word files keep their bullets** (#317, `apps/api/src/resume/extract.ts`): a bullet in Word is
   list formatting, so its text had none. The API now writes "• " before each paragraph in a
   bulleted list, its own or its style's ("List Bullet"); numbered lists and headings get none. **A
@@ -758,7 +768,8 @@ user corrects the result and saves it.
 - **Honours on the school's line** (#317): the parts between `|` or `·` that name a GPA, honours, a
   dean's list, a scholarship, a thesis or coursework become details of the degree, word for word.
 - **No line goes missing without a word** (#304): the answer lists every field dropped and every
-  line placed nowhere, and the page shows both, to put back where they belong. What the model
+  line placed nowhere, and the page shows both, to put back where they belong. A line leaves the
+  page's list when the user has added it (#328). What the model
   calls a line doesn't count, only where its text ended up: a line is placed when it is an item,
   when at least half its words are one kept entry's fields (all of them, for a line with a
   bullet), when it lists only kept skills, or when it is a section heading, contact details or

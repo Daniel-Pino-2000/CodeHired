@@ -123,9 +123,12 @@ describe('ResumeReviewPage', () => {
     const role = screen.getByRole('group', { name: 'Role 1: Backend Engineer' })
     await userEvent.click(within(role).getByRole('button', { name: '+ Add a line' }))
     await userEvent.type(within(role).getByLabelText('Role 1 bullet 3'), lost)
+    // The box still holds the text: only the list lets go of it (#328)
+    expect(screen.queryByText(/weren't placed anywhere/)).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Save my resume' }))
 
     expect(await screen.findByText(/Saved\./)).toBeInTheDocument()
+    expect(screen.queryByText(/weren't placed anywhere/)).not.toBeInTheDocument()
     const { resume } = calls.find((call) => call.method === 'PUT')!.body as { resume: ReviewedResume['resume'] }
     expect(resume.experience[0]!.bullets.map((bullet) => bullet.text)).toContain(lost)
   })
