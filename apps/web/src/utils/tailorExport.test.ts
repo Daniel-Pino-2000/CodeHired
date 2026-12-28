@@ -164,8 +164,16 @@ describe('from the structured resume', () => {
     'Engineer, T-Mobile 2013 2017',
     'Analyst, Washington, D.C. 2013 2017',
     'Analyst, Washington, D.C. 2013-2017',
-    'Backend Engineer, 2020-2024'
-  ])('contactLines: two years are no phone number: %s', (line) => {
+    'Backend Engineer, 2020-2024',
+    'Engineer, Acme, 2013-2017.',
+    'Engineer, Acme, 2013 2017.',
+    'Engineer, Acme, 2013-2017. 3 projects',
+    'Engineer, Acme, 2013 2017. 3 projects',
+    'Engineer, Acme, 2013-2017 (3 years)',
+    'Published on 2024-03-15.',
+    'Tested on Ubuntu 20.04 22.04.',
+    'Processed 1234567.8 rows'
+  ])('contactLines: years, dates and decimals are no phone number: %s', (line) => {
     expect(contactLines(line, 'Ada Lovelace')).toEqual([])
   })
 
@@ -178,7 +186,19 @@ describe('from the structured resume', () => {
     '(2013) 2017',
     '2017 2013',
     '2345 6789',
-    '2013 2017 | +1 (555) 123-4567'
+    '2013 2017 | +1 (555) 123-4567',
+    // Whatever stands next to it (#343)
+    'Call 555-123-4567.',
+    'Call 555 123 4567...',
+    'Call +1 (555) 123-4567.Next',
+    'Call 555-123-4567x12',
+    'Call 555-1234 ext. 12.',
+    'Call +44 20 7946 0958.',
+    '555-123-4567Email',
+    'phone555-123-4567',
+    '555–123–4567',
+    '555 - 123 - 4567',
+    '555/123-4567'
   ])('contactLines: a phone number that looks like years stays one: %s', (line) => {
     expect(contactLines(line, 'Ada Lovelace')).toEqual([line])
   })
