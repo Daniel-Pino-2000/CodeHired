@@ -6,7 +6,14 @@ import json
 import pytest
 
 from codehired_agent.claims import Source, resume_sources
-from codehired_agent.entries import Entries, Entry, file_entries, placed, said_plainly
+from codehired_agent.entries import (
+    Entries,
+    Entry,
+    file_entries,
+    is_placed,
+    placed,
+    said_plainly,
+)
 from codehired_agent.evals.parse_eval import DEFAULT_CASES
 from codehired_agent.resume_parse import with_layout
 
@@ -112,6 +119,19 @@ def test_says_where_the_work_was_done() -> None:
     assert placed("I built an API.", project) == "In my LeaseLens project, I built an API."
     assert placed("I built an API.", loose) == "In a project, I built an API."
     assert placed("Built an API.", project) is None
+
+
+def test_knows_the_words_it_puts_in_front() -> None:
+    loose = Entry("b2", "item", frozenset(["b2"]), is_project=True)
+    named = Entry("b1", "project", frozenset(["b1"]), "LeaseLens", is_project=True)
+    trainer = role("r1", "AI Trainer (Contract)", "")
+    assert is_placed("In a project, I built an API.", loose)
+    assert is_placed("As an AI Trainer, I built an API.", trainer)
+    # One with a name is called by it
+    assert not is_placed("In a project, I built an API.", named)
+    assert not is_placed("In a project, I built an API.", trainer)
+    assert not is_placed("In one project, I built an API.", loose)
+    assert not is_placed("I built an API.", loose)
 
 
 def test_a_role_with_an_unknown_kind_of_title_answers_to_its_title_and_its_employer() -> None:

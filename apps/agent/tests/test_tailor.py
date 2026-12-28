@@ -1339,6 +1339,59 @@ async def test_other_work_code_cant_name_gets_a_paragraph_and_is_never_removed()
     assert out_of_place([f"{taught} {built}"], view, [], ["AI Engineer", "Acme"]) == [built]
 
 
+CAREER_CHANGER = (
+    "Maya Lee\nExperience\nMath Teacher, Hillcrest High School, 2015 - 2024\n"
+    "- Taught mathematics to 120 students a year\n"
+    "- Wrote Python scripts that automated grading for the math department\nProjects\n"
+    "- Built a budget tracker web app in Python with Flask and SQLite\n"
+)
+GRADING = "At Hillcrest High School, I wrote Python scripts that automated grading."
+TRACKER = "I built a budget tracker web app in Python with Flask and SQLite."
+
+
+async def test_the_recount_accepts_the_words_code_puts_before_a_project_with_no_name() -> None:
+    result = await written(f"{GRADING} {TRACKER}", resume=CAREER_CHANGER)
+
+    letter = [p.text for p in result.cover_letter]
+    assert letter == [f"{GRADING} In a project, I{TRACKER[1:]}"]
+    view = line_view(CAREER_CHANGER, TODAY)
+    assert out_of_place(letter, view, [], ["AI Engineer", "Acme"]) == []
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # Doesn't say whose work it is
+        TRACKER,
+        # Not the words code writes
+        f"In one project, I{TRACKER[1:]}",
+        f"At work, I{TRACKER[1:]}",
+        # The students are the school's
+        "In a project, I built a budget tracker web app in Python with Flask for 120 students.",
+    ],
+)
+def test_the_recount_still_finds_other_work_out_of_place(said: str) -> None:
+    view = line_view(CAREER_CHANGER, TODAY)
+    assert out_of_place([f"{GRADING} {said}"], view, [], ["AI Engineer", "Acme"]) == [said]
+
+
+async def test_the_recount_accepts_the_words_code_puts_before_a_role_with_no_employer() -> None:
+    resume = (
+        "Maya Lee\nExperience\nMath Teacher, Hillcrest High School, 2015 - 2024\n"
+        "- Wrote Python scripts that automated grading for the math department\n"
+        "Freelance Web Developer, 2020 - 2023\n"
+        "- Built booking sites in Django and PostgreSQL for local restaurants\n"
+    )
+    said = "I built booking sites in Django and PostgreSQL for local restaurants."
+    result = await written(f"{GRADING} {said}", resume=resume)
+
+    letter = [p.text for p in result.cover_letter]
+    assert letter == [f"{GRADING} As a Freelance Web Developer, {said}"]
+    view = line_view(resume, TODAY)
+    assert out_of_place(letter, view, [], ["AI Engineer", "Acme"]) == []
+    assert out_of_place([f"{GRADING} {said}"], view, [], ["AI Engineer", "Acme"]) == [said]
+
+
 async def test_a_new_wording_that_cites_the_role_goes_to_the_line_it_rewords() -> None:
     # The 8B model cited each bullet's role instead, and five good changes were removed
     change = {
