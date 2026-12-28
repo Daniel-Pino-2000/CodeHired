@@ -1,0 +1,275 @@
+{
+ "_comment": "Fictional: a full one-page resume, as the user reviewed it (#329)",
+ "uploadedAt": "2026-12-20T10:00:00Z",
+ "reviewedAt": "2026-12-20T10:05:00Z",
+ "resume": {
+  "name": "Mara Quill",
+  "headline": "Software Engineer | Python, TypeScript, AWS",
+  "summary": [
+   {
+    "id": "b1",
+    "text": "Software engineer with experience building data platforms, internal developer tools and LLM features for logistics and health products.",
+    "title": false
+   }
+  ],
+  "experience": [
+   {
+    "id": "r1",
+    "title": "Software Engineer",
+    "company": "Brightline Logistics",
+    "location": "Tampa, FL",
+    "start": "Jan 2023",
+    "end": "Present",
+    "bullets": [
+     {
+      "id": "b2",
+      "text": "Built Django REST APIs for shipment tracking used by 40 enterprise customers, with OpenAPI contracts and contract tests in GitHub Actions",
+      "title": false
+     },
+     {
+      "id": "b3",
+      "text": "Moved nightly reports from cron jobs to Celery workers on AWS ECS, cutting the reporting window from 5 hours to 50 minutes",
+      "title": false
+     },
+     {
+      "id": "b4",
+      "text": "Wrote a retrieval pipeline over 12,000 support articles with OpenAI embeddings and pgvector that answers routing questions for support agents",
+      "title": false
+     },
+     {
+      "id": "b5",
+      "text": "Added evaluation tests of 180 labeled questions that run on every prompt change and block a release under 85% correct answers",
+      "title": false
+     },
+     {
+      "id": "b6",
+      "text": "Helped the platform team move 14 services to Kubernetes with Helm charts and Terraform modules",
+      "title": false
+     },
+     {
+      "id": "b7",
+      "text": "Designed an event schema with Kafka and Avro for 6 warehouse systems, so that a late or duplicated scan no longer creates a second shipment record",
+      "title": false
+     },
+     {
+      "id": "b8",
+      "text": "Traced a memory leak in the label printing service with Grafana and pprof, and cut its restarts from 9 a week to none over two months",
+      "title": false
+     },
+     {
+      "id": "b9",
+      "text": "Wrote the on-call runbook for the shipment API and took one week of on-call duty in every five",
+      "title": false
+     },
+     {
+      "id": "b10",
+      "text": "Reviewed about 10 pull requests a week and mentored 2 interns through their first production releases",
+      "title": false
+     }
+    ]
+   },
+   {
+    "id": "r2",
+    "title": "Junior Developer",
+    "company": "Pinecrest Health",
+    "location": "Orlando, FL",
+    "start": "Jun 2021",
+    "end": "Dec 2022",
+    "bullets": [
+     {
+      "id": "b11",
+      "text": "Developed React and TypeScript screens for a patient scheduling portal used by 9 clinics",
+      "title": false
+     },
+     {
+      "id": "b12",
+      "text": "Cut the appointment search time by 60% by adding PostgreSQL indexes and caching results in Redis",
+      "title": false
+     },
+     {
+      "id": "b13",
+      "text": "Automated regression tests with Playwright, covering 75 booking flows that testers ran by hand before",
+      "title": false
+     },
+     {
+      "id": "b14",
+      "text": "Replaced hand-written SQL reports with a FastAPI service and typed TypeScript client used by the billing and care teams",
+      "title": false
+     },
+     {
+      "id": "b15",
+      "text": "Wrote accessibility fixes for keyboard and screen reader users after an audit with 38 findings, all closed in one quarter",
+      "title": false
+     },
+     {
+      "id": "b16",
+      "text": "Fixed HIPAA audit findings in the export service together with the security team",
+      "title": false
+     }
+    ]
+   },
+   {
+    "id": "r3",
+    "title": "Software Engineering Intern",
+    "company": "Tidewater Analytics",
+    "location": "Miami, FL",
+    "start": "May 2020",
+    "end": "Aug 2020",
+    "bullets": [
+     {
+      "id": "b17",
+      "text": "Wrote Python scripts that clean and load 3 GB of daily sensor data into BigQuery",
+      "title": false
+     },
+     {
+      "id": "b18",
+      "text": "Compared 3 anomaly detection methods in scikit-learn on 14 months of labeled readings and presented the results to the research team",
+      "title": false
+     },
+     {
+      "id": "b19",
+      "text": "Built a Grafana dashboard that shows late or missing sensor files to the operations team",
+      "title": false
+     }
+    ]
+   }
+  ],
+  "education": [
+   {
+    "id": "e1",
+    "school": "Lakeview College",
+    "degree": "Bachelor of Science in Computer Science",
+    "start": "Aug 2017",
+    "end": "May 2021",
+    "details": [
+     {
+      "id": "b20",
+      "text": "GPA 3.8, Dean's List for 6 semesters",
+      "title": false
+     },
+     {
+      "id": "b21",
+      "text": "Teaching assistant for Data Structures, 2 semesters",
+      "title": false
+     }
+    ]
+   }
+  ],
+  "skills": [
+   "Python",
+   "TypeScript",
+   "JavaScript",
+   "SQL",
+   "Go",
+   "Django",
+   "FastAPI",
+   "React",
+   "Node.js",
+   "PostgreSQL",
+   "Redis",
+   "BigQuery",
+   "AWS",
+   "Docker",
+   "Kubernetes",
+   "Terraform",
+   "Helm",
+   "GitHub Actions",
+   "Celery",
+   "Playwright",
+   "pytest",
+   "Grafana",
+   "OpenAI API",
+   "pgvector",
+   "LangChain"
+  ],
+  "sections": [
+   {
+    "id": "s1",
+    "heading": "Projects",
+    "items": [
+     {
+      "id": "b22",
+      "text": "TripLedger | FastAPI, React, PostgreSQL, Docker | github.example/tripledger",
+      "title": true
+     },
+     {
+      "id": "b23",
+      "text": "Built an expense-sharing app with FastAPI and React that 300 students used during a study-abroad semester",
+      "title": false
+     },
+     {
+      "id": "b24",
+      "text": "Designed the PostgreSQL schema and wrote 120 pytest tests that run in GitHub Actions on each push",
+      "title": false
+     },
+     {
+      "id": "b25",
+      "text": "Deployed with Docker on AWS Lightsail, with nightly backups to S3",
+      "title": false
+     },
+     {
+      "id": "b26",
+      "text": "AgentDesk | Python, LangChain, MCP | hackathon",
+      "title": true
+     },
+     {
+      "id": "b27",
+      "text": "Built an MCP server with 6 tools that lets an LLM agent file and search Jira tickets",
+      "title": false
+     },
+     {
+      "id": "b28",
+      "text": "Added a step that shows the agent's planned change and waits for a person to approve it before a ticket is written",
+      "title": false
+     },
+     {
+      "id": "b29",
+      "text": "Measured tool choice on 60 recorded requests and raised correct first calls from 71% to 90% with clearer tool descriptions",
+      "title": false
+     },
+     {
+      "id": "b30",
+      "text": "Won second place of 41 teams at the Gulf Coast AI Hackathon 2024",
+      "title": false
+     },
+     {
+      "id": "b31",
+      "text": "ReefWatch | TypeScript, Node.js, BigQuery",
+      "title": true
+     },
+     {
+      "id": "b32",
+      "text": "Wrote a Node.js service that collects water temperature readings from 22 public buoys every 10 minutes",
+      "title": false
+     },
+     {
+      "id": "b33",
+      "text": "Fills gaps in the readings with a seasonal model written in Python and marks every filled value as an estimate",
+      "title": false
+     },
+     {
+      "id": "b34",
+      "text": "Published the cleaned data set, downloaded more than 1,500 times",
+      "title": false
+     }
+    ]
+   },
+   {
+    "id": "s2",
+    "heading": "Certifications",
+    "items": [
+     {
+      "id": "b35",
+      "text": "AWS Certified Developer - Associate, 2024",
+      "title": false
+     },
+     {
+      "id": "b36",
+      "text": "Certified Kubernetes Application Developer, 2025",
+      "title": false
+     }
+    ]
+   }
+  ]
+ }
+}

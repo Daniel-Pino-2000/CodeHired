@@ -41,6 +41,7 @@ from codehired_agent.providers.base import (
     Message,
     ProviderError,
     ProviderRateLimited,
+    ProviderTooLarge,
     StreamingChatProvider,
     ToolCall,
     ToolSpec,
@@ -244,6 +245,10 @@ async def run_agent(
                 "provider_error",
                 model_daily_limit_message(exc.retry_after) if exc.daily else MODEL_BUSY_MESSAGE,
             )
+        except ProviderTooLarge as exc:
+            # It was reached: the chat is too long for it (#329)
+            trajectory.error = str(exc)
+            return finish("provider_error", str(exc))
         except ProviderError as exc:
             trajectory.error = str(exc)
             return finish("provider_error", PROVIDER_ERROR_MESSAGE.format(error=exc))

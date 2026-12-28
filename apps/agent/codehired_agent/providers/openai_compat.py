@@ -7,7 +7,6 @@ request and response shapes are the part worth seeing.
 
 import json
 import logging
-import math
 import re
 import uuid
 from collections.abc import AsyncGenerator
@@ -22,12 +21,14 @@ from codehired_agent.providers.base import (
     Message,
     ProviderError,
     ProviderRateLimited,
+    ProviderTooLarge,
     ProviderUnavailable,
     StreamItem,
     ToolCall,
     ToolSpec,
     Usage,
 )
+from codehired_agent.providers.room import LEAST_ROOM, room_for_answer
 
 logger = logging.getLogger(__name__)
 
@@ -40,17 +41,8 @@ _TRANSIENT_STATUSES = frozenset({500, 502, 503, 504})
 # Others get neither: Ollama has no low default to get past, and refuses `reasoning_effort` on
 # models without effort levels.
 _GROQ_HOST = "api.groq.com"
-# Before a call, Groq sets aside its prompt plus as many tokens as some recent answer took, up to
-# the call's limit (measured 2026-12-26). More than the free plan's tokens a minute is a 413,
-# however long one waits, so prompt and limit together stay under it. The limit is never less than
-# Groq's own default, which is what a call with none gets.
-_GROQ_TOKENS_PER_MINUTE = 8_000
-_GROQ_DEFAULT_LIMIT = 3_072
 # What a tailoring may take at the default effort: 2,900 to 4,300 for a dense resume (#316)
 _ROOM_TO_REASON = 4_000
-# Measured with their schema: 3.7 to 3.9 on 15 resumes to read, 3.2 to 3.9 on one tailoring sent
-# three times (Groq doesn't always count a prompt the same)
-_BYTES_PER_TOKEN = 3.4
 
 # A tool call's standard fields; anything else is provider data to send back as it came
 _CALL_FIELDS = ("id", "type", "function", "index")
@@ -180,12 +172,14 @@ class OpenAICompatProvider:
 
 def _groq_limit(messages: list[Message], schema: JsonSchema) -> int:
     """The completion limit of a structured call: the schema's, or what the prompt leaves of the
-    minute's tokens."""
-    if not schema.fit_the_minute:
-        return schema.max_tokens
-    texts = [*(m.content for m in messages), json.dumps(schema.schema)]
-    prompt = math.ceil(sum(len(t.encode()) for t in texts) / _BYTES_PER_TOKEN)
-    return min(schema.max_tokens, max(_GROQ_TOKENS_PER_MINUTE - prompt, _GROQ_DEFAULT_LIMIT))
+    minute's tokens. Before a call, Groq sets aside its prompt plus as many tokens as some recent
+    answer took, up to this limit (measured 2026-12-26), and answers 413 when that passes the
+    minute's: so the two never do together (#329). Raises `ProviderTooLarge`, with nothing sent,
+    when the prompt leaves no room for an answer."""
+    room = room_for_answer(messages, schema)
+    if room < LEAST_ROOM:
+        raise ProviderTooLarge
+    return min(schema.max_tokens, room)
 
 
 def _refused(response: httpx.Response) -> ChatResponse | None:
@@ -199,6 +193,9 @@ def _refused(response: httpx.Response) -> ChatResponse | None:
             limits,
             daily=_is_daily_limit(response, limits),
         )
+    if response.status_code == 413:
+        logger.warning("The model's API answered 413")
+        raise ProviderTooLarge
     if response.status_code in _TRANSIENT_STATUSES:
         raise ProviderUnavailable(
             f"The model's API answered {response.status_code}.",

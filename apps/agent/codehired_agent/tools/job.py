@@ -30,7 +30,9 @@ async def get_job(client: ApiClient, job_id: str) -> str:
     return format_job(job)
 
 
-def format_job(job: JobDetail) -> str:
+def format_job(job: JobDetail, chosen: str | None = None) -> str:
+    """The job as the model reads it. `chosen`: the parts of a long description to give in place of
+    its first `MAX_DESCRIPTION_CHARS`, from `untrusted_text` (tools/posting.py)."""
     lines = [
         f"Job {job.id}: {job.title}",
         f"Company: {job.company}",
@@ -51,7 +53,14 @@ def format_job(job: JobDetail) -> str:
     description = untrusted_text(job.description_html or job.description)
     if job.description_is_snippet:
         lines.append("The source gave only a snippet; the full description is on the original.")
-    if len(description) > MAX_DESCRIPTION_CHARS:
+    if chosen is not None:
+        if chosen != description:
+            lines.append(
+                "Only what the description says of the work and its requirements is here; the "
+                "original posting has the rest."
+            )
+        description = chosen
+    elif len(description) > MAX_DESCRIPTION_CHARS:
         description = description[:MAX_DESCRIPTION_CHARS].rstrip()
         lines.append("The description is cut short here; the original posting has the rest.")
 

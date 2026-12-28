@@ -15,7 +15,13 @@ from codehired_agent.loop import Guards, model_daily_limit_message, run_agent
 from codehired_agent.mcp_server import TOOLS_VERSION, build_server
 from codehired_agent.pending import PendingActionStore
 from codehired_agent.prompts import SYSTEM_PROMPT_VERSION
-from codehired_agent.providers.base import ChatResponse, Message, ToolCall
+from codehired_agent.providers.base import (
+    TOO_LARGE_MESSAGE,
+    ChatResponse,
+    Message,
+    ProviderTooLarge,
+    ToolCall,
+)
 from codehired_agent.providers.scripted import ScriptedProvider, answer, call, tools
 from codehired_agent.trajectory import Trajectory, TrajectoryLog
 from tests.conftest import API_URL, job_detail_json, job_json, me_json, page_json
@@ -181,6 +187,19 @@ async def test_a_provider_error_ends_the_request_with_a_readable_answer(
     assert result.stop_reason == "provider_error"
     assert result.answer.startswith("I could not reach the language model")
     assert result.trajectory.error
+
+
+async def test_a_chat_too_long_for_the_model_says_so(api: respx.MockRouter) -> None:
+    class TooLarge(ScriptedProvider):
+        async def complete(self, *args: Any, **kwargs: Any) -> Any:
+            raise ProviderTooLarge
+
+    async with Client(server()) as session:
+        result = await run_agent(TooLarge([]), session, REQUEST)
+
+    # The model was reached, so it isn't said to be out of reach (#329)
+    assert result.stop_reason == "provider_error"
+    assert result.answer == TOO_LARGE_MESSAGE
 
 
 @pytest.mark.parametrize(
