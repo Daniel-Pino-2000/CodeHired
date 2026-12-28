@@ -46,6 +46,112 @@ def test_contact_details_never_reach_a_source() -> None:
     assert "<<<" not in lines[4].text
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "BS CS, State University, 2013 2017",
+        "2013 2017",
+        "2013 2017 BS CS, State University",
+        "BS CS | 1998 2002 | State University",
+        "State University (Springfield) 2013 2017",
+        "GPA 3.8, 2013 2017",
+        "Ph.D. 2013 2017",
+        # A phone's words in an employer or a title
+        "Engineer, T-Mobile 2013 2017",
+        "2013 2017 Mobile Developer, Acme",
+        "MSc Social Work, 2013 2017",
+        "Analyst, Washington, D.C. 2013 2017",
+        "LL.M. 2013 2017",
+        "Analyst, Washington, D.C. 2013-2017",
+        "MSc Social Work. 2013-2017",
+        "Boost Mobile 2013-2017",
+        "Data Engineer, Acme (2013-2017)",
+        "Acme 2013-2017 | https://acme.example.com",
+    ],
+)
+def test_two_years_are_no_phone_number(line: str) -> None:
+    assert redact(line) == line.replace("https://acme.example.com", "[link]")
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        # Labels, before and after
+        "Tel: 2013 2017",
+        "Tel 2013 2017",
+        "Tél. 2013 2017",
+        "Phone no. 2013 2017",
+        "Phone number: 2013 2017",
+        "Teléfono: 2013 2017",
+        "Mobile 2013 2017",
+        "Cell: 2013 2017",
+        "WhatsApp: 2013 2017",
+        "M: 2013 2017",
+        "T 2013 2017",
+        "Office: 2013 2017",
+        "(mobile) 2013 2017",
+        "2013 2017 (mobile)",
+        "2013 2017 (M)",
+        "2013 2017 mobile",
+        "2013 2017 ext. 12",
+        "Tel: 2013-2017",
+        "Tel 2013-2017",
+        "Phone no. 2013-2017",
+        "M: 2013-2017",
+        "Office: 2013-2017",
+        # Country and area codes: Hong Kong, Singapore, Norway, Britain, China, Brazil, the US
+        "+852 2013 2017",
+        "+852-2013-2017",
+        "(852) 2013 2017",
+        "(+852) 2013 2017",
+        "+852 / 2013 2017",
+        "852 / 2013 2017",
+        "852/2013 2017",
+        "852–2013 2017",
+        "+ 2013 2017",
+        "00852 2013 2017",
+        "+65 2013 2017",
+        "+47 20 13 20 17",
+        "020 2013 2017",
+        "(020) 2013 2017",
+        "139 2013 2017",
+        "11 92013-2017",
+        "+1 (201) 320-1720",
+        "201-320-1720",
+        # Two groups of four that are no two years in order
+        "(2013) 2017",
+        "(2013 2017)",
+        "2013.2017",
+        "2017 2013",
+        "2013 2013",
+        "2345 6789",
+        "2013 6789",
+        "9123 2017",
+        "2088 2099",
+        "1800 2017",
+        "20132017",
+        # More digits after them
+        "2013 2017 2019",
+        "2013 2017 5",
+        "2013 2017 / 18",
+        "2013 2017 / 2013 2018",
+    ],
+)
+def test_a_phone_number_that_looks_like_years_is_masked(number: str) -> None:
+    for line in (number, f"Ana Smith | {number}", f"{number} | Springfield"):
+        assert "[phone]" in redact(line)
+        assert "2013 2017" not in redact(line)
+        assert "2013-2017" not in redact(line)
+
+
+@pytest.mark.parametrize(
+    "contact", ["ana@example.com", "linkedin.com/in/ana", "+1 (555) 123-4567", "555 123 4567"]
+)
+def test_two_groups_of_four_on_a_line_of_contact_details_are_a_phone_number(contact: str) -> None:
+    for line in (f"{contact} | 2013 2017", f"2013 2017 · {contact}"):
+        assert "2013" not in redact(line)
+
+
 def test_flags_numbers_skills_names_months_and_links_no_source_states() -> None:
     sources = [s.text for s in resume_sources(RESUME)]
     text = (

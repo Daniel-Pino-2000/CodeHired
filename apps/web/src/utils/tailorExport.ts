@@ -101,13 +101,34 @@ function placed (suggestion: TailorSuggestion, ids: Set<string>, headers: Set<st
 
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/
 const LINK = /\bhttps?:\/\/|\bwww\.|\b(?:linkedin|github)\.com\b|\b[\w-]+\.(?:com|io|dev|org|net|me|co|app)\/\S/i
-const PHONE = /\+?\(?\d[\d ().-]{5,}\d/
-const YEARS = /^\s*(?:19|20)\d\d\s*[-–/]\s*(?:19|20)\d\d\s*$/
+const PHONE = /\+?\(?\d[\d ().-]{5,}\d/g
+// Two years are eight digits, as many phone numbers are, so they are years only when nothing says
+// phone (#340). In step with claims.py (_is_years), which says what each pattern is for
+const YEAR_RANGE = /^\s*(?:19|20)\d\d\s*-\s*(?:19|20)\d\d\s*$/
+const TWO_YEARS = /^(?:19[4-9]|20[0-3])\d (?:19[4-9]|20[0-3])\d$/
+const PHONE_WORD = '(?:t[eé]l(?:[eé](?:ph|f)on\\w*)?|(?:tele)?phones?|ph|fax|(?<!t-)mobile?|mob|m[oó]vil|' +
+  'cel(?:l|ular|lular|lphone)?|handy|whatsapp|viber|telegram|call|contact)'
+const PHONE_LETTER = '(?<!\\.)[tpmchwo]'
+const PHONE_NUMBER = `${PHONE_WORD}\\W*(?:no|nr|num|number)`
+const PHONE_PLACE = '(?:office|home|work|direct|main)'
+const PHONE_LABEL = new RegExp(`\\b(?:${PHONE_WORD}|${PHONE_NUMBER}|${PHONE_LETTER}|${PHONE_PLACE}\\s*:)[\\W_]*$`, 'i')
+const COLON_LABEL = new RegExp(`\\b(?:(?:${PHONE_WORD}|${PHONE_LETTER}|${PHONE_PLACE})\\s*:|(?:${PHONE_NUMBER}|t[eé]l|ph|mob|cel)\\s*[:.]?)\\s*$`, 'i')
+const LABEL_AFTER = new RegExp(`^(?:\\s*\\(\\s*(?:${PHONE_WORD}|${PHONE_LETTER})\\W*\\)|\\W*${PHONE_WORD}\\s*(?:$|[|,;·•)])|\\W*(?:ext|extension|x)\\W*\\d)`, 'i')
+const NUMBER_BEFORE = /(?:[\d+][\s.:/)\-–—]*|[([]\s*)$/
+const NUMBER_AFTER = /^(?:[\s./\-–—]*[\d+]|\s*[)\]])/
 const SEPARATORS = /^[\s|·•,;/–—-]+/
 
+function isYears (text: string, before: string, after: string) {
+  if (YEAR_RANGE.test(text)) return !COLON_LABEL.test(before)
+  return TWO_YEARS.test(text) && text.slice(0, 4) < text.slice(5) &&
+    !PHONE_LABEL.test(before) && !NUMBER_BEFORE.test(before) &&
+    !LABEL_AFTER.test(after) && !NUMBER_AFTER.test(after)
+}
+
 function hasPhone (line: string) {
-  const match = PHONE.exec(line)
-  return match !== null && match[0].replace(/\D/g, '').length >= 7 && !YEARS.test(match[0])
+  return [...line.matchAll(PHONE)].some(({ 0: text, index }) =>
+    text.replace(/\D/g, '').length >= 7 &&
+    !isYears(text, line.slice(Math.max(index - 60, 0), index), line.slice(index + text.length).slice(0, 60)))
 }
 
 // The structured resume keeps no contact details (the agent never reads them): the lines of the

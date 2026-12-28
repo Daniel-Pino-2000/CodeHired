@@ -42,6 +42,38 @@ _URL = re.compile(
 _PHONE = re.compile(r"(?<![\w.])\+?\(?\d{1,4}\)?(?:[ .-]?\(?\d{2,4}\)?){2,4}(?![\w.])")
 _HANDLE = re.compile(r"(?<![\w@])(?:linkedin|github)\.com\S*", re.I)
 
+# Two years are eight digits, as many phone numbers are ("2013 2017", "2013-2017"), so they stay
+# only when nothing says phone (#340). In step with hasPhone in apps/web/src/utils/tailorExport.ts
+_YEAR_RANGE = re.compile(r"\(?(?:19|20)\d\d-(?:19|20)\d\d\)?")
+_TWO_YEARS = re.compile(r"((?:19[4-9]|20[0-3])\d) ((?:19[4-9]|20[0-3])\d)")
+_PHONE_WORD = (
+    r"(?:t[eé]l(?:[eé](?:ph|f)on\w*)?|(?:tele)?phones?|ph|fax|(?<!t-)mobile?|mob|m[oó]vil|"
+    r"cel(?:l|ular|lular|lphone)?|handy|whatsapp|viber|telegram|call|contact)"
+)
+# The letters of a business card, not the last one of "D.C." or "LL.M."
+_PHONE_LETTER = r"(?<!\.)[tpmchwo]"
+_PHONE_NUMBER = rf"{_PHONE_WORD}\W*(?:no|nr|num|number)"
+_PHONE_PLACE = r"(?:office|home|work|direct|main)"
+# "Tel: ", "Phone no. ", "M ", "Office: "
+_PHONE_LABEL = re.compile(
+    rf"\b(?:{_PHONE_WORD}|{_PHONE_NUMBER}|{_PHONE_LETTER}|{_PHONE_PLACE}\s*:)[\W_]*$", re.I
+)
+# Before "2013-2017" only a label that is clearly one: "Boost Mobile 2013-2017" is a job's dates
+_COLON_LABEL = re.compile(
+    rf"\b(?:(?:{_PHONE_WORD}|{_PHONE_LETTER}|{_PHONE_PLACE})\s*:"
+    rf"|(?:{_PHONE_NUMBER}|t[eé]l|ph|mob|cel)\s*[:.]?)\s*$",
+    re.I,
+)
+# "(mobile)", " mobile |", "ext. 12". Not "2013 2017 Mobile Developer"
+_LABEL_AFTER = re.compile(
+    rf"\s*\(\s*(?:{_PHONE_WORD}|{_PHONE_LETTER})\W*\)|\W*{_PHONE_WORD}\s*(?:$|[|,;·•)])"
+    r"|\W*(?:ext|extension|x)\W*\d",
+    re.I,
+)
+# More of the same number, or a bracket around it: "852 / 2013 2017", "(2013 2017)"
+_NUMBER_BEFORE = re.compile(r"(?:[\d+][\s.:/)\-–—]*|[(\[]\s*)$")
+_NUMBER_AFTER = re.compile(r"[\s./\-–—]*[\d+]|\s*[)\]]")
+
 # Words that end a resume's text early or hide another instruction: the markers the prompts use
 _MARKERS = re.compile(r"<<<\s*/?\s*[A-Z_]+\s*>>>")
 
@@ -76,21 +108,39 @@ def redact(text: str) -> str:
     text = _EMAIL.sub("[email]", text)
     text = _HANDLE.sub("[link]", text)
     text = _URL.sub("[link]", text)
-    # A phone number needs 7+ digits; dates such as 2019-2023 have 8 but sit between letters
-    return _PHONE.sub(_phone, text)
+    # A phone number needs 7+ digits; two years have 8 (_is_years)
+    text = _PHONE.sub(_phone, text)
+    if re.search(r"\[(?:email|link|phone)\]", text):
+        # A line of contact details: two groups of four digits there are a number, not two years
+        text = _PHONE.sub(lambda m: "[phone]" if _TWO_YEARS.fullmatch(m[0]) else m[0], text)
+    return text
 
 
 def _phone(match: re.Match[str]) -> str:
     value = match.group()
-    return "[phone]" if _digits(value) >= 7 and not _is_years(value) else value
+    return "[phone]" if _digits(value) >= 7 and not _is_years(match) else value
 
 
 def _digits(text: str) -> int:
     return sum(ch.isdigit() for ch in text)
 
 
-def _is_years(text: str) -> bool:
-    return bool(re.fullmatch(r"\s*\(?(?:19|20)\d\d\s*[-–/]\s*(?:19|20)\d\d\)?\s*", text))
+def _is_years(match: re.Match[str]) -> bool:
+    before = match.string[max(match.start() - 60, 0) : match.start()]
+    after = match.string[match.end() :][:60]
+    if _YEAR_RANGE.fullmatch(match[0]):
+        return not _COLON_LABEL.search(before)
+    # With only a space between them (two columns of a PDF): two plausible years, in order, with
+    # nothing next to them that a phone number has
+    years = _TWO_YEARS.fullmatch(match[0])
+    return (
+        years is not None
+        and years[1] < years[2]
+        and not _PHONE_LABEL.search(before)
+        and not _NUMBER_BEFORE.search(before)
+        and not _LABEL_AFTER.match(after)
+        and not _NUMBER_AFTER.match(after)
+    )
 
 
 def resume_sources(resume_text: str, max_lines: int = 120) -> list[Source]:

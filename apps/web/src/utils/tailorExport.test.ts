@@ -157,4 +157,29 @@ describe('from the structured resume', () => {
     const text = 'Ada Lovelace | ada@example.com\nlinkedin.com/in/ada  ·  +1 (555) 123-4567\nBackend Engineer, 2020 - 2024\n- Built APIs'
     expect(contactLines(text, 'Ada Lovelace')).toEqual(['ada@example.com', 'linkedin.com/in/ada · +1 (555) 123-4567'])
   })
+
+  test.each([
+    'BS CS, State University, 2013 2017',
+    '2013 2017 Mobile Developer',
+    'Engineer, T-Mobile 2013 2017',
+    'Analyst, Washington, D.C. 2013 2017',
+    'Analyst, Washington, D.C. 2013-2017',
+    'Backend Engineer, 2020-2024'
+  ])('contactLines: two years are no phone number: %s', (line) => {
+    expect(contactLines(line, 'Ada Lovelace')).toEqual([])
+  })
+
+  test.each([
+    'Tel: 2013 2017',
+    'Tel: 2013-2017',
+    '2013 2017 (mobile)',
+    '+852 2013 2017',
+    '852 / 2013 2017',
+    '(2013) 2017',
+    '2017 2013',
+    '2345 6789',
+    '2013 2017 | +1 (555) 123-4567'
+  ])('contactLines: a phone number that looks like years stays one: %s', (line) => {
+    expect(contactLines(line, 'Ada Lovelace')).toEqual([line])
+  })
 })
