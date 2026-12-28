@@ -9,7 +9,7 @@ import pytest
 import respx
 
 from codehired_agent.claims import open_brackets, resume_sources
-from codehired_agent.models import StructuredResume
+from codehired_agent.models import ResumeEducation, StructuredResume
 from codehired_agent.providers.scripted import Broken, ScriptedProvider, answer
 from codehired_agent.resume_parse import (
     DroppedField,
@@ -1650,3 +1650,81 @@ def test_a_whole_line_that_gives_instructions_gives_no_field() -> None:
 
     assert resume.education == []
     assert unplaced == [line]
+
+
+# --- Honours between the commas of a one-line degree (#339) ---------------------------------------
+
+
+def one_line(
+    line: str, degree: str = "BS CS", end: str = "2017", **rest: Any
+) -> tuple[ResumeEducation, list[str]]:
+    entry = {"degree": degree, "school": "State University", "end": end, "header": ["L2"], **rest}
+    resume, unplaced, _ = read(f"Education\n{line}\nSkills\n", education=[entry])
+    [school] = resume.education
+    return school, unplaced
+
+
+@pytest.mark.parametrize(
+    ("line", "degree", "details"),
+    [
+        ("BSc (Honours) Physics, State University, 2017", "BSc (Honours) Physics", []),
+        ("BSc (Honours) Physics | State University | 2017", "BSc (Honours) Physics", []),
+        ("BS CS, State University, GPA 3.9, 2017", "BS CS", ["GPA 3.9"]),
+        ("- BS CS, State University, 2017, GPA 3.9", "BS CS", ["GPA 3.9"]),
+        (
+            "BS CS, Magna Cum Laude, State University, 2017, GPA: 3.9/4.0",
+            "BS CS",
+            ["Magna Cum Laude", "GPA: 3.9/4.0"],
+        ),
+        ("BS CS, GPA 3.9 | State University | 2017", "BS CS", ["GPA 3.9"]),
+        ("BS CS | State University | GPA 3.9, 2017", "BS CS", ["GPA 3.9"]),
+        # The model left the honours in the degree: nothing to add
+        ("BS CS, GPA 3.9, State University, 2017", "BS CS, GPA 3.9", []),
+        # Letters of a field inside a word of the honours are no field
+        ("MA | State University | Magna Cum Laude | 2017", "MA", ["Magna Cum Laude"]),
+    ],
+)
+def test_a_one_line_degree_with_honours_is_not_listed(
+    line: str, degree: str, details: list[str]
+) -> None:
+    entry, unplaced = one_line(line, degree)
+
+    assert (entry.degree, entry.school, entry.end) == (degree, "State University", "2017")
+    assert [d.text for d in entry.details] == details
+    assert unplaced == []
+
+
+@pytest.mark.parametrize(
+    ("line", "degree"),
+    [
+        # Honours the model left out of the degree's name
+        ("BSc (Honours) Physics, State University, 2017", "Physics"),
+        ("BS CS (GPA 3.9), State University, 2017", "BS CS"),
+        ("BS CS with Honors | State University | 2017", "BS CS"),
+        # Words that are in no field: no half of a list becomes a detail
+        ("BS CS, State University, Coursework: Algorithms, Databases, 2017", "BS CS"),
+        ("BS CS, State University, Austin, TX, GPA 3.9, 2017", "BS CS"),
+    ],
+)
+def test_a_one_line_degree_with_text_in_no_field_is_still_listed(line: str, degree: str) -> None:
+    entry, unplaced = one_line(line, degree)
+
+    assert entry.details == []
+    assert unplaced == [line]
+
+
+def test_a_field_that_was_not_kept_does_not_count_for_its_line() -> None:
+    line = "BSc (Honours) Physics, State University, 2017"
+    _, unplaced = one_line(line, "BSc (Honours) Physics", end="2018")
+
+    assert unplaced == [line]
+
+
+def test_a_line_of_only_honours_is_a_detail_and_not_listed() -> None:
+    resume, unplaced = degree("Magna Cum Laude, GPA 3.9")
+
+    assert [d.text for d in resume.education[0].details] == [
+        "Magna Cum Laude, GPA 3.9",
+        "Chess club",
+    ]
+    assert unplaced == []
