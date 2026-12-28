@@ -582,3 +582,9 @@ def placed(text: str, entry: Entry) -> str | None:
     if entry.name:
         return f"In my {entry.name} project, {rest}" if entry.is_project else None
     return f"In a project, {rest}" if entry.is_project else None
+
+
+def is_placed(text: str, entry: Entry) -> bool:
+    """Whether a sentence opens with the very words `placed` puts in front for the entry."""
+    opening = text.find(", I ")
+    return opening > 0 and placed(text[opening + 2 :], entry) == text

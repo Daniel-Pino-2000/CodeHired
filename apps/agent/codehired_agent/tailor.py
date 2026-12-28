@@ -81,6 +81,7 @@ from codehired_agent.entries import (
     Entries,
     Entry,
     file_entries,
+    is_placed,
     placed,
     said_plainly,
     structured_entries,
@@ -1619,6 +1620,10 @@ def out_of_place(
             put, speaking_of, wrong, apart = _in_its_place(
                 sentence, entries, view, speaking_of, answers, extra, leans=leans
             )
+            if apart and is_placed(sentence, speaking_of[0]):
+                # "In a project, I built...": code's own words for one with no name (#336), which
+                # `named` can't find. What it tells must still be that project's
+                apart = bool(entries.elsewhere(sentence, speaking_of, answers, extra))
             if wrong or put != sentence or (apart and n > 0):
                 found.append(sentence)
     return found
