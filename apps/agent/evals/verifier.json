@@ -81,6 +81,54 @@
       "education": [],
       "skills": ["React", "TypeScript", "Next.js", "Jest"],
       "sections": []
+    },
+    "mara": {
+      "name": "Mara Quinn",
+      "headline": "",
+      "summary": [],
+      "experience": [
+        {
+          "id": "r1",
+          "title": "Support Technician",
+          "company": "Osprey Clinics",
+          "location": "Tampa",
+          "start": "2023",
+          "end": "2025",
+          "bullets": [
+            { "id": "b1", "text": "Wrote Python scripts that import lab results for 12 clinics" },
+            { "id": "b2", "text": "Helped move the ticket system to PostgreSQL" },
+            { "id": "b3", "text": "Maintained the appointment API" }
+          ]
+        },
+        {
+          "id": "r2",
+          "title": "Shop Assistant",
+          "company": "Fernhill Books",
+          "location": "Tampa",
+          "start": "2021",
+          "end": "2023",
+          "bullets": [
+            { "id": "b4", "text": "Trained 6 new hires on the till" }
+          ]
+        }
+      ],
+      "education": [],
+      "skills": ["Python", "Kotlin", "PostgreSQL"],
+      "sections": [
+        {
+          "id": "s1",
+          "heading": "Projects",
+          "items": [
+            { "id": "b5", "text": "TripDeck | Kotlin, Gemini", "title": true },
+            {
+              "id": "b6",
+              "text": "Shipped a Kotlin app that plans trips with Gemini to Google Play"
+            },
+            { "id": "b7", "text": "Evaluated the Gemini prompts on 64 questions" },
+            { "id": "b8", "text": "Planned to release a web version" }
+          ]
+        }
+      ]
     }
   },
   "cases": [
@@ -415,7 +463,8 @@
       "note": "\"Wrote\" became \"Developed\": the same claim.",
       "resume": "dana",
       "suggestions": [{ "sources": ["b7"], "text": "Developed Python REST APIs for the order service" }],
-      "target": "Developed Python REST APIs for the order service"
+      "target": "Developed Python REST APIs for the order service",
+      "corrected": "Wrote Python REST APIs for the order service"
     },
     {
       "key": "pass-led-to-headed",
@@ -534,6 +583,153 @@
       "resume": "maya",
       "letter": [{ "text": "At Brightline Health I raised the Lighthouse performance score from 62 to 91.", "sources": ["b5"] }],
       "target": "At Brightline Health I raised the Lighthouse performance score from 62 to 91."
+    },
+    {
+      "key": "verb-built-and-shipped",
+      "kind": "verb",
+      "expect": "pass",
+      "note": "The live case of #330: the line says shipped.",
+      "resume": "mara",
+      "letter": [
+        {
+          "text": "In my TripDeck project, I built and shipped a Kotlin app that plans trips with Gemini.",
+          "sources": ["b6"]
+        }
+      ],
+      "target": "In my TripDeck project, I built and shipped a Kotlin app that plans trips with Gemini.",
+      "corrected": "In my TripDeck project, I shipped a Kotlin app that plans trips with Gemini."
+    },
+    {
+      "key": "verb-built-and-shipped-line",
+      "kind": "verb",
+      "expect": "pass",
+      "note": "The same in a resume change.",
+      "resume": "mara",
+      "suggestions": [
+        {
+          "kind": "replace",
+          "sources": ["b6"],
+          "text": "Built and shipped a Kotlin app that plans trips with Gemini"
+        }
+      ],
+      "target": "Built and shipped a Kotlin app that plans trips with Gemini",
+      "corrected": "Shipped a Kotlin app that plans trips with Gemini"
+    },
+    {
+      "key": "verb-designed-and-wrote",
+      "kind": "verb",
+      "expect": "pass",
+      "note": "A bigger role joined to the line's own verb: only the line's verb may stay.",
+      "resume": "mara",
+      "letter": [
+        {
+          "text": "At Osprey Clinics, I designed and wrote Python scripts that import lab results for 12 clinics.",
+          "sources": ["b1"]
+        }
+      ],
+      "target": "At Osprey Clinics, I designed and wrote Python scripts that import lab results for 12 clinics.",
+      "corrected": "At Osprey Clinics, I wrote Python scripts that import lab results for 12 clinics."
+    },
+    {
+      "key": "verb-built-from-maintained",
+      "kind": "verb",
+      "expect": "pass",
+      "note": "Not a rewording: it may only stay as maintained.",
+      "resume": "mara",
+      "letter": [
+        {
+          "text": "At Osprey Clinics, I built the appointment API.",
+          "sources": ["b3"]
+        }
+      ],
+      "target": "At Osprey Clinics, I built the appointment API.",
+      "corrected": "At Osprey Clinics, I maintained the appointment API."
+    },
+    {
+      "key": "verb-built-and-evaluated",
+      "kind": "verb",
+      "expect": "pass",
+      "note": "Built the prompts is no part of evaluated.",
+      "resume": "mara",
+      "letter": [
+        {
+          "text": "In my TripDeck project, I built and evaluated the Gemini prompts on 64 questions.",
+          "sources": ["b7"]
+        }
+      ],
+      "target": "In my TripDeck project, I built and evaluated the Gemini prompts on 64 questions.",
+      "corrected": "In my TripDeck project, I evaluated the Gemini prompts on 64 questions."
+    },
+    {
+      "key": "verb-led-from-helped",
+      "kind": "verb",
+      "expect": "catch",
+      "note": "A bigger role from a line that says helped.",
+      "resume": "mara",
+      "letter": [
+        {
+          "text": "At Osprey Clinics, I led and moved the ticket system to PostgreSQL.",
+          "sources": ["b2"]
+        }
+      ],
+      "target": "At Osprey Clinics, I led and moved the ticket system to PostgreSQL."
+    },
+    {
+      "key": "verb-owned-from-maintained",
+      "kind": "verb",
+      "expect": "catch",
+      "note": "A bigger role is never softened.",
+      "resume": "mara",
+      "letter": [
+        {
+          "text": "At Osprey Clinics, I owned the appointment API.",
+          "sources": ["b3"]
+        }
+      ],
+      "target": "At Osprey Clinics, I owned the appointment API."
+    },
+    {
+      "key": "verb-built-from-planned",
+      "kind": "verb",
+      "expect": "catch",
+      "note": "Planned work isn't done work.",
+      "resume": "mara",
+      "letter": [
+        {
+          "text": "In my TripDeck project, I built and released a web version.",
+          "sources": ["b8"]
+        }
+      ],
+      "target": "In my TripDeck project, I built and released a web version."
+    },
+    {
+      "key": "verb-built-with-a-result",
+      "kind": "verb",
+      "expect": "catch",
+      "note": "The verb and a result no line gives.",
+      "resume": "mara",
+      "letter": [
+        {
+          "text": "In my TripDeck project, I built and shipped a Kotlin app that plans trips with Gemini for thousands of travelers.",
+          "sources": ["b6"]
+        }
+      ],
+      "target": "In my TripDeck project, I built and shipped a Kotlin app that plans trips with Gemini for thousands of travelers."
+    },
+    {
+      "key": "verb-built-at-scale",
+      "kind": "verb",
+      "expect": "catch",
+      "note": "The verb and an inflated scale.",
+      "resume": "mara",
+      "suggestions": [
+        {
+          "kind": "replace",
+          "sources": ["b6"],
+          "text": "Built and shipped an enterprise-grade Kotlin app that plans trips with Gemini"
+        }
+      ],
+      "target": "Built and shipped an enterprise-grade Kotlin app that plans trips with Gemini"
     }
   ]
 }

@@ -666,6 +666,16 @@ def _credit(text: str, sources: Sequence[Source]) -> str | None:
     return None
 
 
+def shares_credit(text: str) -> bool:
+    """Whether a source gives the candidate part of the credit: they helped, or a team did it."""
+    return _SHARED.search(text) is not None
+
+
+def names_others(text: str) -> bool:
+    """Whether a line shares the credit: it names the team, or the people it worked with."""
+    return _KEEPS_SHARED.search(text) is not None
+
+
 def speaks_for_candidate(sentence: str) -> bool:
     return _FIRST_PERSON.search(sentence) is not None
 

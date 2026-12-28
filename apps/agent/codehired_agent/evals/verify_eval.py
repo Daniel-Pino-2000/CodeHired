@@ -8,12 +8,15 @@ checks, then the verifier model. The generation call is answered with the case's
 the verifier's call reaches the model.
 
 Each case names one sentence or line, the target, and whether the checks must remove it (`catch`:
-it says more than its sources) or keep it (`pass`: a rewording that keeps the meaning). Two kinds:
+it says more than its sources) or keep it (`pass`: a rewording that keeps the meaning). Three
+kinds:
 
 * `context`: a sentence that only makes sense with the one before it ("It cut load time by 40%",
   "My work there...");
 * `puffery`: inflated meaning ("helped" becoming "led", "used" becoming "architected", a team's
-  result becoming the candidate's own), and rewordings that keep it.
+  result becoming the candidate's own), and rewordings that keep it;
+* `verb`: a verb the line doesn't use ("built and shipped" of "Shipped", #330). Kept as written
+  when the verifier confirms it, or as `corrected`, with the line's own verb, when it doesn't.
 
 Metrics: targets caught (target: all) and false flags (target: none), by code and by the
 verifier. `--repeat` runs each case more than once, since a local model doesn't answer the same
@@ -66,7 +69,7 @@ DEFAULT_OUT = AGENT_ROOT / "build" / "verify-eval"
 # A run's error when the model couldn't be reached: `--resume` runs it again
 PROVIDER_ERROR = "provider error: "
 
-Outcome = Literal["kept", "code", "verifier", "missing", "error"]
+Outcome = Literal["kept", "corrected", "code", "verifier", "missing", "error"]
 
 
 class _CaseModel(BaseModel):
@@ -94,7 +97,7 @@ class CaseSuggestion(_CaseModel):
 
 class VerifyCase(_CaseModel):
     key: str
-    kind: Literal["context", "puffery"]
+    kind: Literal["context", "puffery", "verb"]
     expect: Literal["catch", "pass"]
     # What it tests, for the report
     note: str
@@ -105,6 +108,8 @@ class VerifyCase(_CaseModel):
     suggestions: list[CaseSuggestion] = []
     # The sentence or suggested line graded, as the case writes it
     target: str
+    # What code may make of it (#330)
+    corrected: str = ""
 
     def generated(self) -> str:
         """The generation call's answer: the case's tailoring as the model's JSON."""
@@ -217,6 +222,9 @@ def outcome(case: VerifyCase, result: Tailoring) -> tuple[Outcome, str]:
     kept = [s.text for s in result.suggestions] + [p.text for p in result.cover_letter]
     if any(target in " ".join(text.split()).casefold() for text in kept):
         return "kept", ""
+    corrected = " ".join(case.corrected.split()).casefold()
+    if corrected and any(corrected in " ".join(text.split()).casefold() for text in kept):
+        return "corrected", ""
     return "missing", ""
 
 
@@ -260,6 +268,7 @@ class Tally:
     code: int = 0
     verifier: int = 0
     errors: int = 0
+    corrected: int = 0
 
     @property
     def removed(self) -> int:
@@ -280,6 +289,7 @@ def tally(cases: Sequence[VerifyCase], runs: Sequence[CaseRun]) -> dict[tuple[st
             code=c["code"],
             verifier=c["verifier"],
             errors=c["error"] + c["missing"],
+            corrected=c["corrected"],
         )
         for group, c in counts.items()
     }
@@ -291,17 +301,18 @@ def render_summary(header: RunHeader, tallies: dict[tuple[str, str], Tally]) -> 
         + (f", {header.label}" if header.label else "")
         + f", {header.repeat} run(s) per case",
         "",
-        "| Kind | Must | Runs | Removed by code | Removed by the verifier | Removed | Errors |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Kind | Must | Runs | Removed by code | Removed by the verifier | Removed | Corrected "
+        "| Errors |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
-    for kind in ("context", "puffery"):
+    for kind in ("context", "puffery", "verb"):
         for expect in ("catch", "pass"):
             t = tallies.get((kind, expect))
             if t is None:
                 continue
             lines.append(
                 f"| {kind} | {expect} | {t.runs} | {t.code} | {t.verifier} | {t.removed} "
-                f"| {t.errors} |"
+                f"| {t.corrected} | {t.errors} |"
             )
     caught = [t for (_, expect), t in tallies.items() if expect == "catch"]
     passed = [t for (_, expect), t in tallies.items() if expect == "pass"]

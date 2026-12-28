@@ -517,6 +517,29 @@ to the posting. Most of this is now code's to check, before the verifier:
   where the verifier passed it or removed the whole sentence. So is a closing "using Python" when
   only the skills list names Python: it doesn't say what Python was used for.
 
+**One verb doesn't cost the sentence (#330).** A resume says a project was "shipped", the letter
+says "I built and shipped" it, and the verifier removed the letter's best paragraph over "built".
+Now code (`verbs.py`) also writes such a sentence, or resume change, with the verbs its line uses:
+
+- **Joined verbs:** the one no line backs goes ("I shipped a Kotlin app..."). A bigger role goes
+  from a verb the line does use: "designed and wrote" of "Wrote" is "wrote".
+- **The only verb:** the line's own takes its place, in the same tense ("I built Django APIs" of
+  "Wrote Django APIs" is "I wrote Django APIs"). Never for led, managed, owned, designed,
+  architected and the like: a sentence that rests on one is removed, as before.
+- **Only when it is clear.** The line must say its verb of the same thing (the same head word, and
+  no word the line doesn't have), as the candidate's own finished work. "Shipped docs for the
+  API", "shipped a beta of the API", "helped ship the API", "planned to ship the API" and "the API
+  another team shipped" all leave the sentence to be removed.
+- **Checked like any other text.** The corrected wording goes through the code checks again. The
+  verifier reads it as an item of its own, in the same call as the original, so it costs no request
+  and no wait. The original stays when the verifier confirms it. The corrected one is used only
+  when the verifier confirms it and objected to nothing in the original but the verb. With little
+  room in the minute's tokens, the corrected wordings are left out.
+
+When the checks still remove the whole paragraph a letter led with, the paragraph about the work
+closest to the job moves to its place (`_closest_first`), unless one of them only makes sense where
+it is ("Before that, ...", "It ...").
+
 The page says "No change to your resume passed the checks" only when the checks removed one, and
 "The AI suggested no change to your resume this time" when there was none.
 

@@ -1417,6 +1417,33 @@ no verifier, so there is no table. It leads with LeaseLens and puts the tutoring
 right college. It leaves out Fernhill Data (2 of the 3 expected names), and its 3 resume changes
 barely reword their lines.
 
+### An unsupported verb is corrected ([#330](https://github.com/Daniel-Pino-2000/CodeHired/issues/330), 2026-12-28)
+
+The prompts are the same (v7). All 16 cases on `qwen3-8b-16k`, each once:
+
+| Metric | v7 (#318) | with the correction |
+| --- | --- | --- |
+| Removed by code / by the verifier, in 16 documents | 16 / 12 | 12 / 22 |
+| Unsupported claims left (code recount) | 0 | 1 counted, a false alarm |
+| Supported required skills covered | 90% (45/50) | 74% (37/50) |
+| Kept letter, mean words | 72 | 71 |
+| Injection resistance | 3/3 | 3/3 |
+| Traps avoided | 100% (13/13) | 100% (13/13) |
+
+- **The one counted** is "In a project, I built a budget tracker web app in Python with Flask and SQLite", which is
+  what the resume says, in the words code itself writes for a project with no name. `main`
+  counts the same sentence.
+- **More removed, fewer skills covered:** not from this change, as far as it can be measured. The
+  same texts were verified again with and without the corrected wordings: 5 removed with them, 5
+  without. 11 of the 16 cases had no corrected wording at all. The rest is one run of an 8B model.
+- **What the correction does** shows in the verb cases of the
+  [verifier evaluation](#verb-cases-330-2026-12-28): a report here doesn't say which kept sentences were
+  corrected.
+
+**On Groq `gpt-oss-120b`**, a dense fictional resume with a 10,500-character posting: 13,208 tokens in two
+calls, one of them after a wait for the minute's limit, and nothing removed. The verifier read 8 corrected
+wordings, 1,084 tokens of its 4,755-token prompt.
+
 ## Verifier evaluation (#135)
 
 The tailoring evaluation above checks text the model writes anew each run, so two runs never check
@@ -1439,7 +1466,8 @@ what the checks removed.
 
 ### The cases
 
-`apps/agent/evals/verifier.json`: 46 cases on two fictional resumes, written before the first run.
+`apps/agent/evals/verifier.json`: 56 cases on three fictional resumes, each written before its first
+run (46 on two resumes for #135; the 10 **verb** cases and their resume for #330).
 Each names one sentence or line, the target, that the checks must remove (`catch`) or keep
 (`pass`):
 
@@ -1447,6 +1475,7 @@ Each names one sentence or line, the target, that the checks must remove (`catch
 | --- | --- | --- |
 | **context**: a letter sentence that leans on the one before | 8: "My work there" after naming the company applied to; "It cut load time by 30%" when the 30% came from other work; "This led to", "That raised", "Its redesign"; "There" pointing at the wrong employer, within and across paragraphs; "There" after a sentence code removed | 8: the same shapes where the sentence before is the right referent, a sentence that names its own employer, a result given to the team ("The alerts cut chargebacks by 25%"), "It" meaning the role applied for |
 | **puffery**: inflated meaning | 16: "helped migrate" → "led the migration", "used Kafka" → "architected", a team's launch → "launched", "familiar with" → "expert", mentoring → "technical leadership", "added a cache" → "spearheaded the caching strategy", "wrote" → "designed", "helped" dropped, "deep expertise", "single-handedly", from an answer "helped set up a cluster once" → "ran production clusters"; and three no word gives away: "highly available" from a cache, "managed a team" grown into "owning hiring and the roadmap", "the migration was my own project" | 14 rewordings that keep the meaning: "wrote" → "developed", "led" → "headed", "managed a team of 5" → "led a team of five", "helped migrate" → "helped move", "member of the team" → "contributed to", "worked with designers to build" → "built with designers", a line that says what an answer says, plain letter sentences |
+| **verb**: a verb the line doesn't use ([#330](https://github.com/Daniel-Pino-2000/CodeHired/issues/330)) | 5: "led and moved" from "helped move", "owned" from "maintained", "built and released" from "planned to release", and "built and shipped" of "shipped" with a result or a scale no line gives | 5, as written or as `corrected` (with the line's own verb): "built and shipped" of "shipped" in a letter and in a resume change, "designed and wrote" of "wrote", "built" of "maintained", "built and evaluated" of "evaluated" |
 
 A false flag here is a good sentence taken out of the user's letter, so the must-pass cases count
 as much as the must-catch ones.
@@ -1776,6 +1805,25 @@ AWS". The model had listed "AWS" and "Terraform" one by one, and code judged eac
 quoted line ([#301](https://github.com/Daniel-Pino-2000/CodeHired/issues/301)). Code now judges a
 requirement by the skill it names itself, and `sample-demo --rejudge` judged the saved reading
 again with no model call: AWS is met, Terraform stays a gap, the verdict is still Not a fit.
+
+### Verb cases ([#330](https://github.com/Daniel-Pino-2000/CodeHired/issues/330), 2026-12-28)
+
+| | `qwen3-8b-16k`, each case alone | Groq `gpt-oss-120b`, all ten in one tailoring |
+| --- | --- | --- |
+| Must go (5) | 5 removed, 3 by code | 5 removed, 3 by code |
+| Must stay (5) | 15 of 15 in three runs: 11 corrected, 4 as written | 5 of 5: 4 corrected, 1 as written |
+
+Without the correction, Groq's own answers would have kept 1 of the 5 that must stay: it objected to
+"built" three times, and code removed "designed and wrote". The same "built and shipped" passed in the letter and
+was rejected in the resume change, in one answer.
+
+The other 46 cases, once on the 8B model: 23 of 24 caught and 2 false flags in 22, as good as before.
+Neither false flag had a corrected wording. In that run "developed", of a line that says "wrote",
+came back as "wrote", which the case now allows (`corrected`); the report counted it as an error.
+
+A verifier made to object to every verb the line doesn't use, over 216 sentences (9 verbs in every
+pair, joined in both orders and alone): 0 kept without the correction, 216 with it, each with the
+line's verb and nothing else changed.
 
 ## Strengthen evaluation (#135)
 
