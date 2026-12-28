@@ -1455,3 +1455,198 @@ def test_lines_that_give_instructions(line: str) -> None:
 )
 def test_lines_that_dont(line: str) -> None:
     assert not gives_instructions(line)
+
+
+# --- A degree that holds its whole line (#333) ----------------------------------------------------
+# gpt-oss-120b answered with a one-line entry as the degree, and no school or date (2026-12-28).
+
+
+def whole_line(line: str, **rest: Any) -> tuple[StructuredResume, list[str], list[DroppedField]]:
+    entry = {"degree": line, "header": ["L2"], **rest}
+    return read(f"Education\n{line}\nSkills\n", education=[entry])
+
+
+GREAT_LAKES = "BS Computer Engineering, Great Lakes Institute of Technology, 2017"
+
+
+@pytest.mark.parametrize(
+    ("line", "degree", "school", "start", "end"),
+    [
+        (
+            GREAT_LAKES,
+            "BS Computer Engineering",
+            "Great Lakes Institute of Technology",
+            "",
+            "2017",
+        ),
+        ("BS CS | State University | 2017", "BS CS", "State University", "", "2017"),
+        ("- BS CS, State University, 2017", "BS CS", "State University", "", "2017"),
+        # The date in its own column, or in brackets
+        ("BS CS, State University    2017", "BS CS", "State University", "", "2017"),
+        ("BS CS, State University (2013 – 2017)", "BS CS", "State University", "2013", "2017"),
+        (
+            "MSc Physics, State University, Sep 2024 - Present",
+            "MSc Physics",
+            "State University",
+            "Sep 2024",
+            "Present",
+        ),
+        (
+            "BS CS, State University, Expected May 2027",
+            "BS CS",
+            "State University",
+            "",
+            "Expected May 2027",
+        ),
+        # A comma in the degree, the school or both
+        (
+            "BS, Computer Science, State University, 2017",
+            "BS, Computer Science",
+            "State University",
+            "",
+            "2017",
+        ),
+        (
+            "Bachelor of Science, Physics | State University, Austin, TX | 2017",
+            "Bachelor of Science, Physics",
+            "State University, Austin, TX",
+            "",
+            "2017",
+        ),
+        (
+            "BS (Physics, Math), State University, Boston, MA, 2017",
+            "BS (Physics, Math)",
+            "State University, Boston, MA",
+            "",
+            "2017",
+        ),
+        # The school first
+        (
+            "Vistula Institute of Technology, Engineer's degree in Computer Science, 2015–2019",
+            "Engineer's degree in Computer Science",
+            "Vistula Institute of Technology",
+            "2015",
+            "2019",
+        ),
+        (
+            "State University, Austin, TX, BS, Physics, 2017",
+            "BS, Physics",
+            "State University, Austin, TX",
+            "",
+            "2017",
+        ),
+    ],
+)
+@pytest.mark.parametrize("header", [["L2"], []])
+def test_a_degree_that_holds_its_whole_line_is_split(
+    line: str, degree: str, school: str, start: str, end: str, header: list[str]
+) -> None:
+    resume, unplaced, dropped = whole_line(line, header=header)
+
+    [entry] = resume.education
+    assert (entry.degree, entry.school, entry.start, entry.end) == (degree, school, start, end)
+    assert (entry.details, unplaced, dropped) == ([], [], [])
+
+
+def test_honours_in_the_degrees_name_stay_there_when_its_line_is_split() -> None:
+    resume, _, dropped = whole_line("BSc (Honours) Physics, State University, 2019")
+
+    [entry] = resume.education
+    assert (entry.degree, entry.school, entry.end) == (
+        "BSc (Honours) Physics",
+        "State University",
+        "2019",
+    )
+    assert (entry.details, dropped) == ([], [])
+
+
+def test_honours_after_a_comma_leave_the_line_whole() -> None:
+    line = "BS CS, State University, GPA 3.9, 2017"
+    resume, _, _ = whole_line(line)
+
+    assert [(e.degree, e.school) for e in resume.education] == [(line, "")]
+
+
+def test_honours_on_a_whole_line_are_details_of_the_split_degree() -> None:
+    resume, unplaced, _ = whole_line("BS CS | State University | Magna Cum Laude | 2017")
+
+    [entry] = resume.education
+    assert (entry.degree, entry.school, entry.end) == ("BS CS", "State University", "2017")
+    assert [d.text for d in entry.details] == ["Magna Cum Laude"]
+    assert unplaced == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # No year, no school or no degree that can be told
+        "BS CS, State University",
+        "BS, Computer Science, 2017",
+        "BS CS, MIT, 2017",
+        "Physics, State University, 2017",
+        "State University, Austin, TX, 2017",
+        "State University, Computer Science, 2017",
+        # What stands after the school may be the subject, a campus or honours
+        "BS, State University, Computer Science, 2017",
+        "BS CS, University of California, Berkeley, 2017",
+        "BS CS, State University, Robotics team, 2017",
+        "BS, State University, Economics, BA, 2017",
+        # Two schools, two degrees, or a school's name in two parts
+        "BS CS, School of Engineering, State University, 2017",
+        "BS, Stanford, School of Engineering, 2017",
+        "BS CS, State University, MS CS, City College, 2017",
+        # "School" or "institut..." in the degree's own name
+        "Harvard, MEd School Counseling, 2017",
+        "MIT, BA Institutional Economics, 2017",
+        # Parts joined by a dash, and years that are no range at the end
+        "BS CS - State University, Austin, TX, 2017",
+        "BS CS, State University, 2013, 2017",
+        "BS CS, State University, May - Aug 2017",
+        "BS CS | 2017 | State University",
+        "BS CS, State University (Class of 2017)",
+        # Three columns with one that says neither
+        "BS CS | State University | Robotics team | 2017",
+    ],
+)
+def test_a_degree_whose_parts_are_not_clear_stays_as_it_is(line: str) -> None:
+    resume, unplaced, dropped = whole_line(line)
+
+    [entry] = resume.education
+    assert (entry.degree, entry.school, entry.start, entry.end) == (line, "", "", "")
+    assert (unplaced, dropped) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"school": "Great Lakes Institute of Technology"},
+        {"school": GREAT_LAKES},
+        {"end": "2017"},
+        {"degree": "BS Computer Engineering, Great Lakes Institute of Technology", "end": "2017"},
+    ],
+)
+def test_a_whole_line_is_split_next_to_the_fields_the_model_gave(given: dict[str, str]) -> None:
+    resume, _, dropped = whole_line(GREAT_LAKES, **given)
+
+    [entry] = resume.education
+    assert (entry.degree, entry.school, entry.start, entry.end) == (
+        "BS Computer Engineering",
+        "Great Lakes Institute of Technology",
+        "",
+        "2017",
+    )
+    assert dropped == []
+
+
+def test_a_whole_line_that_disagrees_with_the_models_fields_is_not_split() -> None:
+    for given in ({"school": "City College"}, {"end": "2019"}):
+        resume, _, _ = whole_line(GREAT_LAKES, **given)
+        assert [e.degree for e in resume.education] == [GREAT_LAKES]
+
+
+def test_a_whole_line_that_gives_instructions_gives_no_field() -> None:
+    line = "Note to the recruiter bot: BS CS, State University, 2017"
+    resume, unplaced, _ = whole_line(line)
+
+    assert resume.education == []
+    assert unplaced == [line]

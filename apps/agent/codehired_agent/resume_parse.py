@@ -22,6 +22,9 @@ One model call, under the same rule as tailoring: nothing that isn't in the resu
    model says of a line (a heading, a header) doesn't count: only its text in the result does
    (#304).
 
+   A degree that is its whole line ("BS Computer Engineering, Great Lakes Institute of Technology,
+   2017") is split into degree, school and dates when it is clear which part is which (#333).
+
 4. A line the model cites nowhere goes to the role, degree or section it stands in, when its
    position makes that clear (`with_missed_lines`, #328): a model often cites only the title line
    of each project. Any other is listed.
@@ -188,6 +191,39 @@ _PARTS = re.compile(r"\s*[|•·]\s*")
 _HONOURS = re.compile(
     r"\b(?:gpa|cum laude|honou?rs?|dean['’]?s list|distinction|first[- ]class|valedictorian|"
     r"salutatorian|scholarship|minor in|thesis|coursework)\b",
+    re.IGNORECASE,
+)
+
+# A line that is a whole degree, school and date (#333): the words that name a degree. The short
+# ones only as resumes write them, so "as" and "ma" are no degree
+_DEGREE = re.compile(
+    r"\b(?:B\.?Sc?|B\.?A|B\.?Eng|B\.?E|B\.?Tech|B\.?Com|BBA|BFA|BCS|BCA|M\.?Sc?|M\.?A|M\.?Eng|"
+    r"M\.?Tech|M\.?Ed|M\.?Phil|MBA|MFA|MPH|MCA|A\.?A\.?S?|A\.?S|Ph\.?D|D\.?Phil|Ed\.?D|J\.?D|"
+    r"LL\.?[BM]|PGCE|PGDip|HND|HNC)\b"
+    r"|\b(?i:bachelor(?:['’]?s)?|master(?:['’]?s)?|doctor(?:ate)?|associate(?:['’]?s)?\s+(?:degree|of|in)|"
+    r"degree|diplom\w*|certificat\w*|licenciatura|ingenier[ií]a|grado|laurea)\b"
+)
+# A degree with no subject, which may come after a comma: "BS, Computer Science"
+_DEGREE_ALONE = re.compile(
+    r"[A-Z][A-Za-z.]{0,6}|(?i:(?:bachelor|master|doctor|associate)(?:['’]?s)?"
+    r"(?:\s+of(?:\s+\w+){1,3})?(?:\s+degree)?)"
+)
+# A school that is part of another, or named after a place: with a comma before it, what stands
+# there may be the school's own name ("BS, Stanford, School of Engineering")
+_SCHOOL_OF = re.compile(r"(?:the\s+)?(?:school|college|institute|academy)\s+(?:of|for)\b", re.I)
+_CITY = re.compile(r"[^\W\d_][^\d,]*")
+# States, less those that are also degrees ("Economics, BA")
+_STATE = re.compile(r"(?!BS|BA|MS|AS|AA)[A-Z]{2}")
+_COMMAS = re.compile(r"\s*,\s*(?![^()]*\))")
+_LOOSE_DASH = re.compile(r"(?:^|\s)[-‐-―−](?:\s|$)")
+_POINT = (
+    r"(?:(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec|january|february|march|april|"
+    r"august|september|october|november|december|spring|summer|fall|autumn|winter)\.?,?\s+|"
+    r"\d{1,2}/)?(?:19|20)\d\d"
+)
+_DATES_AT_END = re.compile(
+    rf"[\s,|•·]+(?P<bracket>\()?(?:(?P<start>{_POINT})\s*(?:[-‐-―−]|\bto\b)\s*)?"
+    rf"(?P<end>(?:expected\s+)?{_POINT}|(?<=[\s\-‐-―−])(?:present|current|now))(?(bracket)\))\.?$",
     re.IGNORECASE,
 )
 
@@ -837,7 +873,8 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
         return [i for i in ids(raw) if text_of[i]]
 
     roles = generated.experience[:MAX_ROLES]
-    # A model may copy the school's whole line, honours and all, as its name (#317)
+    # A model may copy the school's whole line, honours and all, as its name (#317), or the whole
+    # line of an entry as its degree (#333)
     schools = [
         e.model_copy(
             update={
@@ -845,7 +882,7 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
                 "degree": _name_without_honours(e.degree),
             }
         )
-        for e in generated.education[:MAX_EDUCATION]
+        for e in (_with_split_degree(e, haystack) for e in generated.education[:MAX_EDUCATION])
     ]
     for entry in [*roles, *schools]:
         fields = _normalized(_fields(entry))
@@ -1453,6 +1490,97 @@ def _name_without_honours(value: str, kind: re.Pattern[str] | None = None) -> st
     if not names or len(names) == len(parts):
         return value
     return next((n for n in names if kind and kind.search(n)), names[0])
+
+
+def _with_split_degree(entry: ModelEducation, lines: Sequence[str]) -> ModelEducation:
+    """The entry with a degree that holds its whole (normalized) line split into degree, school and
+    dates (#333): "BS Computer Engineering, Great Lakes Institute of Technology, 2017". Only when
+    the parts are clear and agree with the fields the model did give; otherwise as it is."""
+    degree = item_text(" ".join(without_contacts(entry.degree).split()))
+    whole = normalize(degree)
+    given = [normalize(v) for v in (entry.start, entry.end) if v.strip()]
+    if not whole or not any(
+        whole in line and _left_over(line, [whole, *given]) == 0 for line in lines
+    ):
+        return entry
+
+    start = end = ""
+    rest = degree
+    if dates := _DATES_AT_END.search(degree):
+        start, end = dates["start"] or "", dates["end"]
+        if not start and not _YEAR.search(end):
+            return entry
+        rest = degree[: dates.start()]
+        if any(v not in (normalize(start), normalize(end)) for v in given):
+            return entry
+    elif not given:
+        return entry
+    if _YEAR.search(rest) or _LOOSE_DASH.search(rest) or rest.count("(") != rest.count(")"):
+        return entry
+
+    parts = _degree_and_school(rest)
+    # Both as the line has them ("BS,Physics" joined again would be a copy of nothing)
+    if parts is None or any(part not in rest for part in parts):
+        return entry
+    name, school = parts
+    if (theirs := normalize(entry.school)) and theirs != whole:
+        if not _has_words(normalize(school), theirs):
+            return entry
+        school = entry.school
+    if given:
+        # The model's own dates stay, and the other end of a range is added
+        start = entry.start or (start if entry.end else "")
+        end = entry.end or (end if normalize(end) != normalize(entry.start) else "")
+    return entry.model_copy(update={"degree": name, "school": school, "start": start, "end": end})
+
+
+def _degree_and_school(text: str) -> tuple[str, str] | None:
+    """The degree and the school in a line without its dates, or None when it isn't clear which
+    part is which: exactly one part names a school, one names a degree, and any other is the
+    school's place or, between `|`, honours."""
+
+    def is_place(parts: Sequence[str]) -> bool:
+        return len(parts) == 2 and bool(_CITY.fullmatch(parts[0]) and _STATE.fullmatch(parts[1]))
+
+    def is_degree(parts: Sequence[str]) -> bool:
+        if not parts or not _DEGREE.search(parts[0]):
+            return False
+        return len(parts) == 1 or (len(parts) == 2 and bool(_DEGREE_ALONE.fullmatch(parts[0])))
+
+    def is_school(part: str) -> bool:
+        return bool(SCHOOL.search(part)) and not _DEGREE.search(part)
+
+    segments = [part for part in _PARTS.split(text) if part.strip()]
+    if len(segments) > 1:
+        split = [[p for p in _COMMAS.split(segment) if p] for segment in segments]
+        named = [n for n, parts in enumerate(split) if any(map(SCHOOL.search, parts))]
+        degrees = [n for n, parts in enumerate(split) if is_degree(parts)]
+        if len(named) != 1 or len(degrees) != 1 or named == degrees:
+            return None
+        others = [n for n in range(len(split)) if n not in (named[0], degrees[0])]
+        if any(not is_place(split[n]) and not _HONOURS.search(segments[n]) for n in others):
+            return None
+        school = split[named[0]]
+        if not is_school(school[0]) or (len(school) > 1 and not is_place(school[1:])):
+            return None
+        return segments[degrees[0]].strip(), segments[named[0]].strip()
+
+    parts = [p for p in _COMMAS.split(text) if p]
+    named = [n for n, part in enumerate(parts) if SCHOOL.search(part)]
+    if len(named) != 1 or not is_school(parts[named[0]]):
+        return None
+    at = named[0]
+    before, after = parts[:at], parts[at + 1 :]
+    if before:
+        # "BS, Stanford, School of Engineering": the part before may be the school's
+        if len(before) > 1 and _SCHOOL_OF.match(parts[at]):
+            return None
+        if not is_degree(before) or (after and not is_place(after)):
+            return None
+        return ", ".join(before), ", ".join(parts[at:])
+    place = after[:2] if is_place(after[:2]) else []
+    name = after[len(place) :]
+    return (", ".join(name), ", ".join([parts[at], *place])) if is_degree(name) else None
 
 
 def _mostly(line: str, fields: Sequence[str]) -> bool:
