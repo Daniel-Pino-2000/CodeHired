@@ -1211,18 +1211,17 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
     # The honours a school's line holds next to its name and place ("... | Magna Cum Laude, GPA 3.9
     # | Dean's List"), by line: they have no field, so each is a detail of the degree (#317)
     honours_of: dict[str, list[str]] = {}
+    # What such a line holds between the same `|` as its honours ("BS CS, State University, 2017"
+    # of a line with ", GPA 3.9"): the line is used only when an entry has all of it (#339)
+    beside_honours: dict[str, list[str]] = {}
 
-    def honours(school: ModelEducation) -> list[ResumeItem]:
-        fields = _normalized(_fields(school))
+    def honours(school: ModelEducation, entry: ResumeEducation) -> list[ResumeItem]:
         found: list[str] = []
         for i in [*headers[id(school)], *near[id(school)]]:
             if i in taken or i in honours_of:
                 continue
-            honours_of[i] = [
-                part
-                for part in _honours(without_contacts(item_text(by_id[i].text)))
-                if not any(normalize(part) in field or field in normalize(part) for field in fields)
-            ]
+            line = without_contacts(item_text(by_id[i].text))
+            honours_of[i], beside_honours[i] = _split_honours(line, entry)
             found += honours_of[i]
         return [ResumeItem(id=f"b{next(counter)}", text=text) for text in dict.fromkeys(found)]
 
@@ -1235,8 +1234,12 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
             degree=copied(school.degree, f"{where}: degree", own),
             start=copied(school.start, f"{where}: start", own),
             end=copied(school.end, f"{where}: end", own),
-            details=[*honours(school), *items(school.details, "work", ("education", number - 1))],
+            details=[],
         )
+        entry.details = [
+            *honours(school, entry),
+            *items(school.details, "work", ("education", number - 1)),
+        ]
         if kept(where, _school_fields(entry), "degree", bool(entry.details)):
             education.append(entry)
     education = _without_repeats(education, _school_fields, lambda e: bool(e.details))
@@ -1306,10 +1309,20 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
             return True
         if _only_skills(skills_text[source.id] or line, kept_skills, cited=source.id in placed):
             return True
+        if source.id not in header_lines:
+            return False
+        beside = beside_honours.get(source.id, [])
         if source.id in honours_of:
             line = _without_honours(line)
-        return source.id in header_lines and any(
-            _left_over(line, fields) == 0 if bullet else _mostly(line, fields)
+            if not line and not beside:
+                # Nothing but honours, each a detail of its degree
+                return True
+        return any(
+            all(_is_covered(text, fields) for text in beside)
+            and (
+                (not line and bool(beside))
+                or (_left_over(line, fields) == 0 if bullet else _mostly(line, fields))
+            )
             for fields in entry_fields
         )
 
@@ -1473,9 +1486,42 @@ def _left_over(line: str, fields: Sequence[str]) -> int:
     return sum(word not in _DATE_WORDS for word in _WORD.findall(left))
 
 
-def _honours(line: str) -> list[str]:
-    """The parts of a line that say how a degree went: "Magna Cum Laude, GPA 3.9", "Dean's List"."""
-    return [part.strip() for part in _PARTS.split(line) if _HONOURS.search(part)]
+def _split_honours(line: str, entry: ResumeEducation) -> tuple[list[str], list[str]]:
+    """The honours in a degree's header line ("Magna Cum Laude, GPA 3.9", "Dean's List"), and what
+    stands between the same `|` as them, normalized. A part that holds one of the entry's fields
+    too is split at its commas, and gives its honours only when the rest of it is all in the
+    entry: "Coursework: Algorithms, Databases" is never cut to its first subject (#339)."""
+    fields = _normalized(list(_school_fields(entry).values()))
+    names = _normalized([entry.school, entry.degree])
+
+    def is_in(text: str, values: Sequence[str]) -> bool:
+        text = normalize(text)
+        return any(_has_words(value, text) or _has_words(text, value) for value in values)
+
+    found: list[str] = []
+    beside: list[str] = []
+    for part in _PARTS.split(line):
+        part = part.strip()
+        if not _HONOURS.search(part):
+            continue
+        if not is_in(part, fields):
+            found.append(part)
+            continue
+        pieces = [piece for piece in _COMMAS.split(part) if piece]
+        own = [p for p in pieces if _HONOURS.search(p) and not is_in(p, names)]
+        rest = normalize(", ".join(p for p in pieces if p not in own) if own else part)
+        if not rest or _is_covered(rest, fields):
+            found += own
+        else:
+            rest = normalize(part)
+        if rest:
+            beside.append(rest)
+    return found, beside
+
+
+def _is_covered(text: str, fields: Sequence[str]) -> bool:
+    """Whether every word of a normalized text is in one entry's (normalized) fields."""
+    return any(_has_words(field, text) for field in fields) or _left_over(text, fields) == 0
 
 
 def _without_honours(line: str) -> str:
