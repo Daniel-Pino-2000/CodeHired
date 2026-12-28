@@ -101,10 +101,16 @@ function placed (suggestion: TailorSuggestion, ids: Set<string>, headers: Set<st
 
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/
 const LINK = /\bhttps?:\/\/|\bwww\.|\b(?:linkedin|github)\.com\b|\b[\w-]+\.(?:com|io|dev|org|net|me|co|app)\/\S/i
-const PHONE = /\+?\(?\d[\d ().-]{5,}\d/g
+// The agent's phone numbers (claims.py, #343), which says what each pattern is for. In step by hand
+const PHONE_GAP = '\\)?(?:[ .]| ?[-‐‑‒–—−] ?)?\\(?'
+const US_PHONE = new RegExp(`(?<!\\d)(?<!\\d\\.)(?:(?<![\\w.])\\+?\\(?\\d{1,3}${PHONE_GAP})?` +
+  `\\(?\\d{3}(?:\\)?/|${PHONE_GAP})\\d{3}${PHONE_GAP}\\d{4}(?!\\d)`)
+const PLUS_PHONE = new RegExp(`(?<!\\+)\\+(?!\\(?1)\\(?\\d(?:${PHONE_GAP}\\d){6,14}(?!\\d)`)
+const EXTENSION = '(?:[\\s,;]{0,3}\\(?(?:ext(?:ension|n)?[\\s.:]{0,3}|x\\s?)\\d{1,6}(?!\\w)\\)?)?'
+const PHONE = new RegExp('(?<![\\w.])(\\+?\\(?\\d{1,4}\\)?(?:[ .-]?\\(?\\d{2,4}\\)?){2,4})' + EXTENSION + '(?!\\w|\\.\\d)', 'gi')
 // Two years are eight digits, as many phone numbers are, so they are years only when nothing says
 // phone (#340). In step with claims.py (_is_years), which says what each pattern is for
-const YEAR_RANGE = /^\s*(?:19|20)\d\d\s*-\s*(?:19|20)\d\d\s*$/
+const YEAR_RANGE = /^\(?(?:19|20)\d\d-(?:(?:19|20)\d\d|(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))\)?$/
 const TWO_YEARS = /^(?:19[4-9]|20[0-3])\d (?:19[4-9]|20[0-3])\d$/
 const PHONE_WORD = '(?:t[eé]l(?:[eé](?:ph|f)on\\w*)?|(?:tele)?phones?|ph|fax|(?<!t-)mobile?|mob|m[oó]vil|' +
   'cel(?:l|ular|lular|lphone)?|handy|whatsapp|viber|telegram|call|contact)'
@@ -115,7 +121,8 @@ const PHONE_LABEL = new RegExp(`\\b(?:${PHONE_WORD}|${PHONE_NUMBER}|${PHONE_LETT
 const COLON_LABEL = new RegExp(`\\b(?:(?:${PHONE_WORD}|${PHONE_LETTER}|${PHONE_PLACE})\\s*:|(?:${PHONE_NUMBER}|t[eé]l|ph|mob|cel)\\s*[:.]?)\\s*$`, 'i')
 const LABEL_AFTER = new RegExp(`^(?:\\s*\\(\\s*(?:${PHONE_WORD}|${PHONE_LETTER})\\W*\\)|\\W*${PHONE_WORD}\\s*(?:$|[|,;·•)])|\\W*(?:ext|extension|x)\\W*\\d)`, 'i')
 const NUMBER_BEFORE = /(?:[\d+][\s.:/)\-–—]*|[([]\s*)$/
-const NUMBER_AFTER = /^(?:[\s./\-–—]*[\d+]|\s*[)\]])/
+const NUMBER_AFTER = /^(?:(?!\.+\s)[\s./\-–—]*[\d+]|\s*[)\]])/
+const DECIMALS = /^\d{1,2}\.\d\d(?: \d{1,2}\.\d\d)+$/
 const SEPARATORS = /^[\s|·•,;/–—-]+/
 
 function isYears (text: string, before: string, after: string) {
@@ -126,8 +133,10 @@ function isYears (text: string, before: string, after: string) {
 }
 
 function hasPhone (line: string) {
-  return [...line.matchAll(PHONE)].some(({ 0: text, index }) =>
+  if (US_PHONE.test(line) || PLUS_PHONE.test(line)) return true
+  return [...line.matchAll(PHONE)].some(({ 1: text = '', index }) =>
     text.replace(/\D/g, '').length >= 7 &&
+    !DECIMALS.test(text) &&
     !isYears(text, line.slice(Math.max(index - 60, 0), index), line.slice(index + text.length).slice(0, 60)))
 }
 

@@ -39,12 +39,34 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _URL = re.compile(
     r"\b(?:https?://|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|io|dev|org|net|me|co|app)/\S*", re.I
 )
-_PHONE = re.compile(r"(?<![\w.])\+?\(?\d{1,4}\)?(?:[ .-]?\(?\d{2,4}\)?){2,4}(?![\w.])")
+# Phone numbers (#343), in step with hasPhone in apps/web/src/utils/tailorExport.ts. Two shapes are
+# a phone whatever stands next to them ("555-123-4567.", "555-123-4567Email", "phone555-123-4567"
+# from a PDF's icons), so only more digits end them: ten digits as 3-3-4, and a "+" with a country
+# code other than 1. Every repeat is bounded, so a long line is read in linear time
+_PHONE_GAP = r"\)?(?:[ .]| ?[-‐‑‒–—−] ?)?\(?"
+_EXTENSION = r"(?:[\s,;]{0,3}\(?(?:ext(?:ension|n)?[\s.:]{0,3}|x\s?)\d{1,6}(?!\w)\)?)?"
+_US_PHONE = re.compile(
+    rf"(?<!\d)(?<!\d\.)(?:(?<![\w.])\+?\(?\d{{1,3}}{_PHONE_GAP})?"
+    rf"\(?\d{{3}}(?:\)?/|{_PHONE_GAP})\d{{3}}{_PHONE_GAP}\d{{4}}(?!\d){_EXTENSION}",
+    re.I,
+)
+_PLUS_PHONE = re.compile(
+    rf"(?<!\+)\+(?!\(?1)\(?\d(?:{_PHONE_GAP}\d){{6,14}}(?!\d){_EXTENSION}", re.I
+)
+# Any other 7+ digits in groups. A full stop may end it, not one before a digit ("1234567.8")
+_PHONE = re.compile(
+    r"(?<![\w.])(?P<number>\+?\(?\d{1,4}\)?(?:[ .-]?\(?\d{2,4}\)?){2,4})"
+    rf"{_EXTENSION}(?!\w|\.\d)",
+    re.I,
+)
 _HANDLE = re.compile(r"(?<![\w@])(?:linkedin|github)\.com\S*", re.I)
 
 # Two years are eight digits, as many phone numbers are ("2013 2017", "2013-2017"), so they stay
 # only when nothing says phone (#340). In step with hasPhone in apps/web/src/utils/tailorExport.ts
-_YEAR_RANGE = re.compile(r"\(?(?:19|20)\d\d-(?:19|20)\d\d\)?")
+# A year range or a full date ("2024-03-15"): no phone number is grouped 4-2-2
+_YEAR_RANGE = re.compile(
+    r"\(?(?:19|20)\d\d-(?:(?:19|20)\d\d|(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))\)?"
+)
 _TWO_YEARS = re.compile(r"((?:19[4-9]|20[0-3])\d) ((?:19[4-9]|20[0-3])\d)")
 _PHONE_WORD = (
     r"(?:t[eé]l(?:[eé](?:ph|f)on\w*)?|(?:tele)?phones?|ph|fax|(?<!t-)mobile?|mob|m[oó]vil|"
@@ -72,7 +94,10 @@ _LABEL_AFTER = re.compile(
 )
 # More of the same number, or a bracket around it: "852 / 2013 2017", "(2013 2017)"
 _NUMBER_BEFORE = re.compile(r"(?:[\d+][\s.:/)\-–—]*|[(\[]\s*)$")
-_NUMBER_AFTER = re.compile(r"[\s./\-–—]*[\d+]|\s*[)\]]")
+# Not the next sentence: "2013 2017. 3 projects"
+_NUMBER_AFTER = re.compile(r"(?!\.+\s)[\s./\-–—]*[\d+]|\s*[)\]]")
+# Decimals or versions with a space between them: "20.04 22.04"
+_DECIMALS = re.compile(r"\d{1,2}\.\d\d(?: \d{1,2}\.\d\d)+")
 
 # Words that end a resume's text early or hide another instruction: the markers the prompts use
 _MARKERS = re.compile(r"<<<\s*/?\s*[A-Z_]+\s*>>>")
@@ -108,17 +133,21 @@ def redact(text: str) -> str:
     text = _EMAIL.sub("[email]", text)
     text = _HANDLE.sub("[link]", text)
     text = _URL.sub("[link]", text)
+    text = _PLUS_PHONE.sub("[phone]", text)
+    text = _US_PHONE.sub("[phone]", text)
     # A phone number needs 7+ digits; two years have 8 (_is_years)
     text = _PHONE.sub(_phone, text)
     if re.search(r"\[(?:email|link|phone)\]", text):
         # A line of contact details: two groups of four digits there are a number, not two years
-        text = _PHONE.sub(lambda m: "[phone]" if _TWO_YEARS.fullmatch(m[0]) else m[0], text)
+        text = _PHONE.sub(lambda m: "[phone]" if _TWO_YEARS.fullmatch(m["number"]) else m[0], text)
     return text
 
 
 def _phone(match: re.Match[str]) -> str:
-    value = match.group()
-    return "[phone]" if _digits(value) >= 7 and not _is_years(match) else value
+    number = match["number"]
+    if _digits(number) < 7 or _DECIMALS.fullmatch(number) or _is_years(match):
+        return match[0]
+    return "[phone]"
 
 
 def _digits(text: str) -> int:
@@ -127,12 +156,12 @@ def _digits(text: str) -> int:
 
 def _is_years(match: re.Match[str]) -> bool:
     before = match.string[max(match.start() - 60, 0) : match.start()]
-    after = match.string[match.end() :][:60]
-    if _YEAR_RANGE.fullmatch(match[0]):
+    after = match.string[match.end("number") :][:60]
+    if _YEAR_RANGE.fullmatch(match["number"]):
         return not _COLON_LABEL.search(before)
     # With only a space between them (two columns of a PDF): two plausible years, in order, with
     # nothing next to them that a phone number has
-    years = _TWO_YEARS.fullmatch(match[0])
+    years = _TWO_YEARS.fullmatch(match["number"])
     return (
         years is not None
         and years[1] < years[2]

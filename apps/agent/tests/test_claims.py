@@ -1,8 +1,13 @@
 """The code checks of the no-invention rule (claims.py)."""
 
+import time
+
 import pytest
 
 from codehired_agent.claims import (
+    _PHONE,  # pyright: ignore[reportPrivateUsage]
+    _PLUS_PHONE,  # pyright: ignore[reportPrivateUsage]
+    _US_PHONE,  # pyright: ignore[reportPrivateUsage]
     Problem,
     Source,
     answer_sources,
@@ -150,6 +155,115 @@ def test_a_phone_number_that_looks_like_years_is_masked(number: str) -> None:
 def test_two_groups_of_four_on_a_line_of_contact_details_are_a_phone_number(contact: str) -> None:
     for line in (f"{contact} | 2013 2017", f"2013 2017 · {contact}"):
         assert "2013" not in redact(line)
+
+
+# What may stand after a phone number: the end of a sentence, a bracket, a quote, the next word
+_ENDS = [
+    *("", ".", "...", "…", "?", "!", ";", ":", ",", ")", "]", '"', "”", "/", "-", "|"),
+    *(".Next", ". 3 years", ".\n"),
+]
+_EXTENSIONS = [" ext. 12", " ext. 12.", " x12", "x12", ", extension 12.", " (ext. 12)"]
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "555-123-4567",
+        "555 123 4567",
+        "555.123.4567",
+        "(555) 123-4567",
+        "+1 (555) 123-4567",
+        "5551234567",
+        "555/123-4567",
+        "555–123–4567",
+        "555 - 123 - 4567",
+        "555-1234",
+        "0170 1234567",
+        "+44 20 7946 0958",
+        "+33 6 12 34 56 78",
+        "+49 30 12 34 56 78",
+        "+49 (0) 170 1234567",
+        "+852 2013 2017",
+    ],
+)
+def test_a_phone_number_is_masked_whole_whatever_ends_it(number: str) -> None:
+    for end in _ENDS:
+        masked = redact(f"Call {number}{end}")
+        assert masked.startswith("Call [phone]"), end
+        assert masked.replace("3 years", "").removeprefix("Call [phone]").strip(end) == "", end
+    for extension in _EXTENSIONS:
+        assert redact(f"Call {number}{extension}").strip(".") == "Call [phone]", extension
+
+
+@pytest.mark.parametrize(
+    ("line", "masked"),
+    [
+        # A PDF's columns and icons, read as text, stand right next to the number
+        ("555-123-4567Email", "[phone]Email"),
+        ("+44 20 7946 0958Email", "[phone]Email"),
+        ("phone555-123-4567", "phone[phone]"),
+        ("Tel.555-123-4567", "Tel.[phone]"),
+        ("_555-123-4567_", "_[phone]_"),
+        ("555-123-4567.2019", "[phone].2019"),
+        # Two numbers, and a year after one
+        ("555-123-4567 555-987-6543", "[phone] [phone]"),
+        ("+1 (555) 123-4567 2019-2023", "[phone] 2019-2023"),
+        ("Cambridge, MA 02139-4307 617-555-0100", "Cambridge, MA [phone] [phone]"),
+    ],
+)
+def test_no_part_of_a_phone_number_is_left(line: str, masked: str) -> None:
+    assert redact(line) == masked
+
+
+@pytest.mark.parametrize(
+    "contact", ["ana@example.com", "https://ana.example.com/x", "linkedin.com/in/ana", "ana.dev/cv"]
+)
+def test_an_email_or_a_link_is_masked_whatever_ends_it(contact: str) -> None:
+    for end in _ENDS:
+        masked = redact(f"See {contact}{end}")
+        assert masked.startswith(("See [email]", "See [link]")), end
+        assert "ana" not in masked, end
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Engineer, Acme, 2013-2017.",
+        "Engineer, Acme, 2013 2017.",
+        "Engineer, Acme, 2013–2017.",
+        "Engineer, Acme, 2013-2017.Built APIs",
+        "Engineer, Acme, 2013-2017. 3 projects",
+        "Engineer, Acme, 2013 2017. 3 projects",
+        "Engineer, Acme (2013-2017).",
+        "Published on 2024-03-15.",
+        "Wrote C++17 2019–2023.",
+        "Moved to Python 3.11.12.",
+        "Moved from Node 18.20.4 to 20.11.1.",
+        "Shipped v10.0.19045.",
+        "Shipped v2.100.200.3000",
+        "Tested on Ubuntu 20.04 22.04.",
+        "Reached 99.99.",
+        "Processed 1234567.8 rows",
+        "Served 1,500,000.",
+        "Cut latency from 1200-1500ms.",
+        "Moved 192.168.100.2.",
+    ],
+)
+def test_versions_decimals_and_years_at_the_end_of_a_sentence_stay(line: str) -> None:
+    assert redact(line) == line
+
+
+@pytest.mark.parametrize(
+    "piece",
+    ["1", "+2", "555 ", "555-123-", "5 - ", "+234567", ") (5", "5551234567x", "+5 (", " 5-"],
+)
+def test_phone_numbers_are_read_in_linear_time(piece: str) -> None:
+    # 200,000 characters take well under a second in linear time, and minutes in quadratic time
+    line = (piece * 200_000)[:200_000] + "!"
+    start = time.perf_counter()
+    for pattern in (_PLUS_PHONE, _US_PHONE, _PHONE):
+        pattern.sub("", line)
+    assert time.perf_counter() - start < 5
 
 
 def test_flags_numbers_skills_names_months_and_links_no_source_states() -> None:
