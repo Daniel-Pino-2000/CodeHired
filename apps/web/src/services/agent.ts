@@ -135,6 +135,9 @@ export interface TailorSource {
 export interface TailorParagraph {
   text: string
   sources: string[]
+  // The posting's own lines behind what the paragraph says about the job (#349). Absent in letters
+  // written before
+  posting?: string[]
 }
 
 // A change to the resume that passed both checks. `replace`: a new wording of the line `replaces`

@@ -125,8 +125,20 @@ async def test_tailors_from_the_resume_and_answers(
 
     assert response.status_code == 200
     body = response.json()
+    # The model wrote one sentence: code gives the letter its opening, the job's need and its close
     assert body["cover_letter"] == [
-        {"text": "At Initech I built Python APIs on AWS.", "sources": ["L2", "L3"]}
+        {
+            "text": "I am applying for the Senior Python Engineer role at Acme. The role calls for "
+            "Python and AWS. At Initech I built Python APIs on AWS.",
+            "sources": ["L2", "L3"],
+            "posting": ["Python, AWS and Kafka."],
+        },
+        {
+            "text": "I would welcome the chance to discuss the Senior Python Engineer role and my "
+            "work at Initech. Thank you for considering my application.",
+            "sources": [],
+            "posting": [],
+        },
     ]
     assert body["answers_used"] == 1
     assert body["removed"] == []

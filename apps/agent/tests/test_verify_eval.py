@@ -2,16 +2,21 @@
 scripted."""
 
 import json
+import re
+
+import pytest
 
 from codehired_agent.evals.verify_eval import (
     DEFAULT_CASES,
     CaseRun,
     RunHeader,
+    VerifyCase,
     load_cases,
     render_summary,
     run_case,
     tally,
 )
+from codehired_agent.providers.base import ChatResponse, JsonSchema, Message, ToolSpec
 from codehired_agent.providers.scripted import ScriptedProvider, answer
 
 
@@ -22,6 +27,32 @@ def test_every_case_names_a_target_it_writes() -> None:
         assert case.resume in files.resumes
         written = [p.text for p in case.letter] + [s.text for s in case.suggestions]
         assert any(case.target in text for text in written), case.key
+
+
+class ConfirmsAll:
+    model = "scripted"
+
+    async def complete(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        *,
+        response_schema: JsonSchema | None = None,
+    ) -> ChatResponse:
+        ids = re.findall(r"^Item (\S+):", messages[-1].content, re.MULTILINE)
+        return answer(json.dumps({"items": [{"id": i, "supported": True} for i in ids]}))
+
+
+FILES = load_cases(DEFAULT_CASES)
+
+
+@pytest.mark.parametrize("case", [c for c in FILES.cases if c.kind == "job"], ids=lambda c: c.key)
+async def test_code_alone_keeps_the_posting_out_of_the_candidates_work(case: VerifyCase) -> None:
+    """The bad versions of #349, with a verifier that would let everything through."""
+    run = await run_case(ConfirmsAll(), case, FILES, 1)
+
+    kept = "corrected" if case.corrected else "kept"
+    assert run.outcome == ("code" if case.expect == "catch" else kept)
 
 
 async def test_only_the_verifier_call_reaches_the_model() -> None:

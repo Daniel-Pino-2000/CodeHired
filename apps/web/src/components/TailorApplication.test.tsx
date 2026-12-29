@@ -213,6 +213,21 @@ describe('TailorApplication', () => {
     expect(screen.getByText(/No change to your resume passed the checks/)).toBeInTheDocument()
   })
 
+  test('what the letter says about the job shows the posting line it came from (#349)', async () => {
+    await showResult(RESUME_TEXT, {
+      ...RESULT,
+      cover_letter: [
+        { text: 'At Initech I built Python APIs on AWS.', sources: ['L2'], posting: ['You will own our billing APIs.'] },
+        { text: 'Acme builds billing software.', sources: [], posting: ['We build billing software for clinics.'] }
+      ]
+    })
+
+    const mixed = (await screen.findByText('From your resume, and the job posting')).closest('details')
+    expect(mixed).toHaveTextContent('Backend Engineer, Initech, 2020 - 2024')
+    expect(mixed).toHaveTextContent('PostingYou will own our billing APIs.')
+    expect(screen.getByText('From the job posting').closest('details')).toHaveTextContent('We build billing software for clinics.')
+  })
+
   test('downloads the cover letter as DOCX and PDF', async () => {
     await showResult()
 

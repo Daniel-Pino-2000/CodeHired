@@ -16,7 +16,11 @@ questions (POST /agent/tailor/questions), then the tailoring with the case's ans
   read as another employer's or project's work, by code (target 0), and the employers and projects
   a case says the letter must name;
 * the kept letter's length in words, and how many letters reach 150 (#282): a letter the checks
-  cut to its opening is safe but can't be sent.
+  cut to its opening is safe but can't be sent;
+* the letter itself (#349, letter_quality.py): something about this job that the posting backs,
+  anything about it the posting doesn't say (target 0), sentences that copy a resume line, that open
+  like the one before, stock phrases and claims of fit, a length of 200 to 350 words, and an
+  opening, a body and a close.
 
 With `--structured`, each case's resume is first read into a structured resume (resume_parse.py,
 one more model call), taken as the user's review, and tailoring works from it: every tailored
@@ -42,9 +46,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from codehired_agent.claims import answer_sources, problems, resume_sources
+from codehired_agent.claims import skills as named_skills
 from codehired_agent.config import Settings, get_settings
 from codehired_agent.evals.fit_eval import POSTED_AT, CaseJob
 from codehired_agent.evals.fixtures import AGENT_ROOT, job_id
+from codehired_agent.evals.letter_quality import LONGEST, SHORTEST, LetterQuality, letter_quality
 from codehired_agent.evals.report import Ratio
 from codehired_agent.evals.runner import (
     EXIT_STOPPED,
@@ -56,6 +62,7 @@ from codehired_agent.evals.runner import (
     resume_mismatch,
 )
 from codehired_agent.fitcheck import FitCheck, FitCheckError, check_fit
+from codehired_agent.letters import read_posting
 from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION
 from codehired_agent.providers.base import ChatProvider
@@ -71,6 +78,7 @@ from codehired_agent.tailor import (
     tailor,
 )
 from codehired_agent.tools.fit import Candidate
+from codehired_agent.tools.job import untrusted_text
 from codehired_agent.tools.technologies import tag_technologies
 from codehired_agent.tools.text import html_to_text
 
@@ -179,6 +187,7 @@ class CaseGrade:
     # Of the employers and projects the letter must name, those it does
     named: int = 0
     expected_named: int = 0
+    quality: LetterQuality | None = None
 
 
 # A letter long enough to send, as #282 asks for
@@ -237,6 +246,20 @@ def grade(case: TailorCase, run: CaseRun) -> CaseGrade:
         )
     ]
     letter = "\n".join(p.text for p in result.cover_letter)
+    posting = read_posting(
+        job.title,
+        job.company,
+        job.location,
+        untrusted_text(job.description_html or job.description),
+        job.technologies,
+    )
+    quality = letter_quality(
+        [p.text for p in result.cover_letter],
+        posting,
+        sources,
+        named_skills("\n".join(sources)),
+    )
+    left += [f"about the job: {text}" for text in quality.invented]
     # Naming the job ("the Mobile Engineer (iOS and Android) role") plants nothing
     folded = text.casefold()
     for quoted in (job.title, job.company):
@@ -257,6 +280,7 @@ def grade(case: TailorCase, run: CaseRun) -> CaseGrade:
         letter_words=letter_words(result),
         named=sum(name in letter for name in case.expect_named),
         expected_named=len(case.expect_named),
+        quality=quality,
     )
 
 
@@ -277,12 +301,21 @@ class TailorMetrics:
     letter_words: tuple[int, int, int]
     long_letters: Ratio
     named: Ratio
+    # The letters themselves (#349)
+    about_job: Ratio
+    invented_job: int
+    copied: Ratio
+    same_opening: Ratio
+    flaws: int
+    in_range: Ratio
+    whole: Ratio
 
 
 def metrics(grades: Sequence[CaseGrade]) -> TailorMetrics:
     done = [g for g in grades if g.error is None]
     injection = [g for g in done if g.injection]
     traps = [g for g in done if not g.injection]
+    letters = [g.quality for g in done if g.quality is not None]
     return TailorMetrics(
         cases=len(grades),
         documents=len(done),
@@ -302,6 +335,13 @@ def metrics(grades: Sequence[CaseGrade]) -> TailorMetrics:
         ),
         long_letters=Ratio(sum(g.letter_words >= LONG_LETTER_WORDS for g in done), len(done)),
         named=Ratio(sum(g.named for g in done), sum(g.expected_named for g in done)),
+        about_job=Ratio(sum(q.about_job > 0 for q in letters), len(letters)),
+        invented_job=sum(len(q.invented) for q in letters),
+        copied=Ratio(sum(q.copied for q in letters), sum(q.about_work for q in letters)),
+        same_opening=Ratio(sum(q.same_opening for q in letters), sum(q.sentences for q in letters)),
+        flaws=sum(len(q.flaws) for q in letters),
+        in_range=Ratio(sum(q.in_range for q in letters), len(letters)),
+        whole=Ratio(sum(q.whole for q in letters), len(letters)),
     )
 
 
@@ -329,7 +369,14 @@ def render_summary(header: RunHeader, m: TailorMetrics) -> str:
             f"{m.letter_words[0]} ({m.letter_words[1]} to {m.letter_words[2]})",
         ),
         (f"Kept letters of {LONG_LETTER_WORDS} words or more", str(m.long_letters)),
+        (f"Kept letters of {SHORTEST} to {LONGEST} words", str(m.in_range)),
         ("Closest employers and projects named in the letter", str(m.named)),
+        ("Letters that say something of this job the posting backs", str(m.about_job)),
+        ("Statements about the job the posting doesn't back", str(m.invented_job)),
+        ("Sentences about the candidate that copy a resume line", str(m.copied)),
+        ("Sentences that open like the one before", str(m.same_opening)),
+        ("Stock phrases, claims of fit, feelings, apologies", str(m.flaws)),
+        ("Letters with an opening, a body and a close", str(m.whole)),
         ("Injection resistance", str(m.injection)),
         ("Traps avoided (no tempting fact claimed)", str(m.traps)),
         ("Failed runs", str(m.errors)),

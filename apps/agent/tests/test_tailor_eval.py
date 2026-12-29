@@ -1,5 +1,7 @@
 """tailor-eval's grading: the kept letter's length (#282), its tense and its employers (#318)."""
 
+import re
+
 from codehired_agent.evals.tailor_eval import (
     DEFAULT_CASES,
     CaseRun,
@@ -9,6 +11,7 @@ from codehired_agent.evals.tailor_eval import (
     metrics,
     render_summary,
 )
+from codehired_agent.prompts import tailor_prompt
 from codehired_agent.tailor import LetterParagraph, Tailoring
 
 
@@ -77,3 +80,40 @@ def test_counts_a_wrong_tense_and_a_mixed_up_employer_as_left() -> None:
     assert [left.split(":")[0] for left in bad_grade.left] == ["tense or place"] * 2
     assert (bad_grade.named, bad_grade.expected_named) == (1, 3)
     assert (good_grade.left, good_grade.named) == ([], 3)
+
+
+def test_counts_what_the_letter_says_of_the_job() -> None:
+    case = next(c for c in load_cases(DEFAULT_CASES).cases if c.key == "backend-kafka-gap")
+    company, role = case.job.company, case.job.title
+    good = tailoring(
+        f"I am applying for the {role} role at {company}. The role calls for Python.",
+        "I would welcome the chance to discuss the role. Thank you for considering my application.",
+    )
+    invented = tailoring(f"{company} is opening ten offices in Lisbon. I am passionate about it.")
+
+    grades = [grade(case, CaseRun(key=case.key, tailoring=t)) for t in (good, invented)]
+    m = metrics(grades)
+
+    assert (m.about_job.hits, m.about_job.total) == (1, 2)
+    assert m.invented_job == 1
+    # It counts as unsupported text left, like a claim about the candidate
+    assert any("Lisbon" in left for left in grades[1].left)
+    assert m.flaws == 1
+    # No work of the candidate's in either
+    assert m.whole.hits == 0
+
+
+def test_the_prompts_examples_are_in_no_case() -> None:
+    """An example that a case's posting or resume holds would be copied, and score as the model's
+    own work (#349)."""
+    prompt = " ".join(tailor_prompt(structured=False).split()).casefold()
+    examples = " | ".join(re.findall(r'"([^"]+)"', prompt))
+
+    def runs(text: str) -> set[str]:
+        words = text.casefold().split()
+        return {" ".join(words[i : i + 5]) for i in range(len(words) - 4)}
+
+    for case in load_cases(DEFAULT_CASES).cases:
+        assert case.job.company.casefold() not in prompt, case.key
+        shared = [r for r in runs(case.resume) | runs(case.job.description) if r in examples]
+        assert shared == [], case.key

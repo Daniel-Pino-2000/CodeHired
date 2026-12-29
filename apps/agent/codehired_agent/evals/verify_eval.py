@@ -8,7 +8,7 @@ checks, then the verifier model. The generation call is answered with the case's
 the verifier's call reaches the model.
 
 Each case names one sentence or line, the target, and whether the checks must remove it (`catch`:
-it says more than its sources) or keep it (`pass`: a rewording that keeps the meaning). Three
+it says more than its sources) or keep it (`pass`: a rewording that keeps the meaning). Four
 kinds:
 
 * `context`: a sentence that only makes sense with the one before it ("It cut load time by 40%",
@@ -16,7 +16,10 @@ kinds:
 * `puffery`: inflated meaning ("helped" becoming "led", "used" becoming "architected", a team's
   result becoming the candidate's own), and rewordings that keep it;
 * `verb`: a verb the line doesn't use ("built and shipped" of "Shipped", #330). Kept as written
-  when the verifier confirms it, or as `corrected`, with the line's own verb, when it doesn't.
+  when the verifier confirms it, or as `corrected`, with the line's own verb, when it doesn't;
+* `job` (#349): what a letter says about the company or the role, against the case file's posting:
+  a fact the posting doesn't give, its praise or its planted text, and one of its needs told as
+  the candidate's work. Only these cases have a posting.
 
 Metrics: targets caught (target: all) and false flags (target: none), by code and by the
 verifier. `--repeat` runs each case more than once, since a local model doesn't answer the same
@@ -63,6 +66,7 @@ from codehired_agent.providers.base import (
     Usage,
 )
 from codehired_agent.tailor import TAILOR_SCHEMA, TailorError, Tailoring, tailor
+from codehired_agent.tools.technologies import tag_technologies
 
 DEFAULT_CASES = AGENT_ROOT / "evals" / "verifier.json"
 DEFAULT_OUT = AGENT_ROOT / "build" / "verify-eval"
@@ -97,7 +101,7 @@ class CaseSuggestion(_CaseModel):
 
 class VerifyCase(_CaseModel):
     key: str
-    kind: Literal["context", "puffery", "verb"]
+    kind: Literal["context", "puffery", "verb", "job"]
     expect: Literal["catch", "pass"]
     # What it tests, for the report
     note: str
@@ -130,6 +134,8 @@ class CaseJob(_CaseModel):
 class CaseFile(_CaseModel):
     comment: str = Field("", alias="_comment")
     job: CaseJob
+    # The description, for the `job` cases
+    posting: str = ""
     resumes: dict[str, StructuredResume]
     cases: list[VerifyCase]
 
@@ -138,7 +144,7 @@ def load_cases(path: Path) -> CaseFile:
     return CaseFile.model_validate_json(path.read_bytes())
 
 
-def case_job(job: CaseJob) -> JobDetail:
+def case_job(job: CaseJob, posting: str = "") -> JobDetail:
     return JobDetail(
         id=job_id("verify-eval"),
         title=job.title,
@@ -150,8 +156,8 @@ def case_job(job: CaseJob) -> JobDetail:
         salary_min=None,
         salary_max=None,
         currency="USD",
-        technologies=[],
-        description="",
+        technologies=tag_technologies(posting),
+        description=posting,
         description_html="",
         created_at=POSTED_AT,
         posted_at=POSTED_AT,
@@ -239,7 +245,14 @@ async def run_case(
     facts = [ResumeFact(topic=a.topic, question=a.topic, answer=a.answer) for a in case.answers]
     try:
         result = await tailor(
-            scripted, case_job(files.job), "", facts, reviewed=reviewed, token_budget=100_000
+            scripted,
+            case_job(files.job, files.posting if case.kind == "job" else ""),
+            "",
+            facts,
+            reviewed=reviewed,
+            token_budget=100_000,
+            # Only what the case wrote is graded, never a sentence of code's own
+            complete=False,
         )
     except TailorError as exc:
         return CaseRun(key=case.key, attempt=attempt, outcome="error", error=str(exc))
@@ -305,7 +318,7 @@ def render_summary(header: RunHeader, tallies: dict[tuple[str, str], Tally]) -> 
         "| Errors |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
-    for kind in ("context", "puffery", "verb"):
+    for kind in ("context", "puffery", "verb", "job"):
         for expect in ("catch", "pass"):
             t = tallies.get((kind, expect))
             if t is None:

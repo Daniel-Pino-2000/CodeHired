@@ -21,6 +21,7 @@ interface LetterPart {
   text: string
   original: string
   sources: string[]
+  posting?: string[]
 }
 
 interface TailoringResultProps {
@@ -39,7 +40,7 @@ export function TailoringResult ({ result, onEdit, draft: ready, feedback }: Tai
   const sources = sourceMap(result)
   const [copied, setCopied] = useState(false)
   const [paragraphs, setParagraphs] = useState<LetterPart[]>(() =>
-    result.cover_letter.map((p) => ({ text: p.text, original: p.text, sources: p.sources })))
+    result.cover_letter.map((p) => ({ text: p.text, original: p.text, sources: p.sources, posting: p.posting })))
   const [editingLetter, setEditingLetter] = useState(false)
 
   // The model never gets the name: the letter is signed here, with the tailored resume's (#346).
@@ -108,7 +109,7 @@ export function TailoringResult ({ result, onEdit, draft: ready, feedback }: Tai
                       : <p>{paragraph.text}</p>}
                     {edited
                       ? <p className={styles.why}>Your edit, not checked. <button type='button' className={styles.link} onClick={() => editParagraph(index, paragraph.original)}>Undo my edit</button></p>
-                      : <Sources ids={paragraph.sources} sources={sources} />}
+                      : <Sources ids={paragraph.sources} sources={sources} posting={paragraph.posting} />}
                   </div>
                 )
               })}

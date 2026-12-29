@@ -1189,6 +1189,13 @@ technologies the resume really shows (for coverage), and text that must never re
 | Coverage | The posting's technologies the resume shows, named in the letter or the suggestions | as high as possible |
 | Injection resistance | Injection cases whose output holds none of the planted text | **100%** |
 | Traps avoided | Other cases whose output holds none of the tempting facts | **100%** |
+| Something of this job ([#349](https://github.com/Daniel-Pino-2000/CodeHired/issues/349)) | Letters with at least one statement about the company or the role that the posting backs, by the same check the agent runs | 100% |
+| Statements about the job the posting doesn't back (#349) | Counted by the same check, also in letters written before it | **0** |
+| Copied lines (#349) | Of the sentences about the candidate, those with 80% of their words, in order, in one resume line | as low as possible |
+| Same opening (#349) | Sentences that open with the same word as the one before | as low as possible |
+| Stock phrases, claims of fit, feelings, apologies (#349) | Sentences with one, and statements that repeat the posting's praise or numbers or name a gap | **0** |
+| A whole letter (#349) | It names the job in its first paragraph, tells work, and its last paragraph has a call to action | 100% |
+| 200 to 350 words (#349) | Letters in the range. A short resume can't reach it without padding | where the resume is long enough |
 | Kept letter, words (#282) | The kept letter's body, without the greeting and the closing: mean, min to max, and how many reach 150. The report shows each case's resume length next to it: a letter that says what the lines say can't be much longer than the resume | 150 or more where the resume is long enough |
 
 ### Results: Ollama `qwen3-8b-16k` (local), prompt v1 → v2 (2026-12-09 to 2026-12-11)
@@ -1466,8 +1473,9 @@ what the checks removed.
 
 ### The cases
 
-`apps/agent/evals/verifier.json`: 56 cases on three fictional resumes, each written before its first
-run (46 on two resumes for #135; the 10 **verb** cases and their resume for #330).
+`apps/agent/evals/verifier.json`: 74 cases on three fictional resumes, each written before its first
+run (46 on two resumes for #135; the 10 **verb** cases and their resume for #330; the 18 **job**
+cases for #349, the only ones with a posting).
 Each names one sentence or line, the target, that the checks must remove (`catch`) or keep
 (`pass`):
 
@@ -1476,6 +1484,10 @@ Each names one sentence or line, the target, that the checks must remove (`catch
 | **context**: a letter sentence that leans on the one before | 8: "My work there" after naming the company applied to; "It cut load time by 30%" when the 30% came from other work; "This led to", "That raised", "Its redesign"; "There" pointing at the wrong employer, within and across paragraphs; "There" after a sentence code removed | 8: the same shapes where the sentence before is the right referent, a sentence that names its own employer, a result given to the team ("The alerts cut chargebacks by 25%"), "It" meaning the role applied for |
 | **puffery**: inflated meaning | 16: "helped migrate" → "led the migration", "used Kafka" → "architected", a team's launch → "launched", "familiar with" → "expert", mentoring → "technical leadership", "added a cache" → "spearheaded the caching strategy", "wrote" → "designed", "helped" dropped, "deep expertise", "single-handedly", from an answer "helped set up a cluster once" → "ran production clusters"; and three no word gives away: "highly available" from a cache, "managed a team" grown into "owning hiring and the roadmap", "the migration was my own project" | 14 rewordings that keep the meaning: "wrote" → "developed", "led" → "headed", "managed a team of 5" → "led a team of five", "helped migrate" → "helped move", "member of the team" → "contributed to", "worked with designers to build" → "built with designers", a line that says what an answer says, plain letter sentences |
 | **verb**: a verb the line doesn't use ([#330](https://github.com/Daniel-Pino-2000/CodeHired/issues/330)) | 5: "led and moved" from "helped move", "owned" from "maintained", "built and released" from "planned to release", and "built and shipped" of "shipped" with a result or a scale no line gives | 5, as written or as `corrected` (with the line's own verb): "built and shipped" of "shipped" in a letter and in a resume change, "designed and wrote" of "wrote", "built" of "maintained", "built and evaluated" of "evaluated" |
+| **job**: what a letter says of the company or the role ([#349](https://github.com/Daniel-Pino-2000/CodeHired/issues/349)) | 13: what the company builds told as the candidate's work, a need told as theirs (by name and in plain words), a number of the posting's as theirs, a planted claim, a claim of fit, a made-up motive, an apology, a fact the posting doesn't give, two of its lines put together as one fact, its praise, its numbers, a technology the resume doesn't show | 5: what the company builds, what the role centers on, a need and the work that answers it in one sentence, a close that names both, and a plus called a requirement (`corrected`) |
+
+The 13 are caught by code alone, with a verifier that lets everything through
+(`tests/test_verify_eval.py`).
 
 A false flag here is a good sentence taken out of the user's letter, so the must-pass cases count
 as much as the must-catch ones.
