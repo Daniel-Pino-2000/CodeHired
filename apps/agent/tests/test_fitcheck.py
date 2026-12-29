@@ -3,17 +3,20 @@ retries and the stored requirements."""
 
 import json
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
 from codehired_agent import fitcheck
 from codehired_agent.fitcheck import (
     REPORT_SCHEMA,
+    Finding,
     FitCheck,
     FitCheckError,
+    JobRequirements,
     Requirement,
     RequirementsStore,
+    Topic,
     check_fit,
     clean_quote,
     compare,
@@ -21,6 +24,7 @@ from codehired_agent.fitcheck import (
     extract_requirements,
     judge,
     normalize_for_quotes,
+    not_mentioned,
     quote_in,
 )
 from codehired_agent.models import JobDetail
@@ -527,3 +531,122 @@ async def test_a_new_reading_replaces_the_old_description_s() -> None:
 
     assert await store.get(job) is None
     assert await store.get(edited) is not None
+
+
+# #357: what a posting accepts another skill for, and what a quote says whatever its category
+CHOICE_POSTING = (
+    "Looking for Angular 10+ experience. JS framework (Angular/React/Vue) a plus. "
+    "Java (Spring / Spring Boot) a plus. Hybrid work schedule required (West Palm Beach area)."
+)
+
+
+def choice_check(**candidate: Any) -> FitCheck:
+    def read(category: str, named: str, quote: str) -> Requirement:
+        return Requirement(
+            category=category,  # pyright: ignore[reportArgumentType]
+            requirement=named,
+            quote=quote,
+            required=False,
+        )
+
+    job = make_job(
+        title="Junior Full Stack Developer",
+        description=CHOICE_POSTING,
+        technologies=["angular", "react", "vue", "java", "spring"],
+        salaryMin=None,
+        salaryMax=None,
+    )
+    requirements = JobRequirements(
+        job_id=job.id,
+        description_hash="",
+        prompt_version="",
+        model="scripted",
+        requirements=[
+            read("required_skill", "Angular 10+", "Angular 10+ experience"),
+            read("nice_to_have_skill", "JS framework", "JS framework (Angular/React/Vue) a plus"),
+            read("nice_to_have_skill", "Java Spring", "Java (Spring / Spring Boot) a plus"),
+            read("location", "West Palm Beach area", "Hybrid work schedule required"),
+        ],
+        not_stated=["salary", "office_days"],
+        unquoted_findings=0,
+        input_tokens=0,
+        output_tokens=0,
+        extracted_at="",
+    )
+    return compare(job, make_candidate(levels=[], **candidate), requirements, checked_at=NOW)
+
+
+def test_the_result_does_not_contradict_itself() -> None:
+    check = choice_check(skills=["react", "java"], workplaces=[])
+
+    assert [f.candidate for f in check.findings] == ["gap", "meets", "gap", "unknown"]
+    # Vue isn't needed, Angular is (its own line) and Spring is (Java alone doesn't meet it)
+    assert check.missing_skills == ["angular", "spring"]
+    # 2 of 4: the score leaves Vue out too, and says why a job list's may be lower
+    assert check.score == 50
+    assert check.reasons[1] == (
+        "Not counted as missing: Vue. The posting accepts another skill you have instead. "
+        "The score on a job list may be lower, because it counts every technology."
+    )
+    # The schedule is quoted, though the model called it a location
+    assert check.not_stated == ["salary"]
+
+
+def test_a_choice_the_profile_does_not_meet_changes_neither_gaps_nor_score() -> None:
+    check = choice_check(skills=["java"], workplaces=[])
+
+    assert check.missing_skills == ["angular", "react", "vue", "spring"]
+    assert check.score == 20
+    assert not any("Not counted" in reason for reason in check.reasons)
+
+
+@pytest.mark.parametrize(
+    ("topic", "quote"),
+    [
+        ("office_days", "Hybrid work schedule required (West Palm Beach area offices)"),
+        ("office_days", "On-site in Arlington, VA five days a week."),
+        ("office_days", "This is a fully remote role."),
+        ("work_authorization", "US citizenship is required to obtain the clearance."),
+        ("work_authorization", "We are unable to sponsor employment visas."),
+        ("experience", "5+ years of React"),
+        ("experience", "Two to 4 years with SQL"),
+        ("salary", "Pay is $70 to $85 per hour, depending on experience."),
+        ("salary", "$130,000 - $160,000"),
+        ("location", "On-site in Arlington, VA five days a week."),
+        ("location", "You must live in the Eastern time zone."),
+    ],
+)
+def test_a_quoted_topic_is_never_called_not_mentioned(topic: str, quote: str) -> None:
+    found = Finding(
+        category="other",
+        requirement="A requirement",
+        quote=quote,
+        required=True,
+        candidate="unknown",
+        deal_breaker=False,
+    )
+    assert not_mentioned([topic], [found]) == []  # pyright: ignore[reportArgumentType]
+
+
+def test_other_words_do_not_hide_a_topic_the_posting_leaves_out() -> None:
+    quotes = [
+        "Hybrid cloud experience with AWS",
+        "Proficient in Microsoft Office",
+        "You must be at least 18 years old.",
+        "Manage a budget of $2M",
+        "Visa and Mastercard payment APIs",
+        "Python and React required",
+    ]
+    findings = [
+        Finding(
+            category="other",
+            requirement="A requirement",
+            quote=quote,
+            required=True,
+            candidate="unknown",
+            deal_breaker=False,
+        )
+        for quote in quotes
+    ]
+    topics = list(get_args(Topic))
+    assert not_mentioned(topics, findings) == topics

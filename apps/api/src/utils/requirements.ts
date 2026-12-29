@@ -8,7 +8,7 @@
 // rule in both places and add a case there, or CI fails.
 import { z } from 'zod'
 import { US_STATES } from '../ingest/filters.js'
-import { tagTechnologies, technologyMentions, technologySpans } from '../ingest/technologies.js'
+import { builtOn, frameworkNames, tagTechnologies, technologyMentions } from '../ingest/technologies.js'
 import type { FitVerdict, Level } from '../types.js'
 import type { FitCandidate } from './fit.js'
 
@@ -43,23 +43,6 @@ const HYBRID_SCHEDULE = new RegExp(String.raw`\bhybrid\b|\b${FEW}(?:\s*(?:-|–|
 // "Python or Go", "React/Vue": having one of the skills a finding names is enough
 const OR_WORD = /\bor\b/i
 
-// Whether the text offers a choice: "or", or a slash between two named technologies ("React/Vue").
-// A slash inside a term is no choice: CI/CD, TCP/IP, PL/SQL, A/B, I/O (#242)
-function hasAlternatives (text: string): boolean {
-  if (OR_WORD.test(text)) return true
-  const spans = technologySpans(text)
-  const ends = new Set(spans.map(([, end]) => end))
-  const starts = new Set(spans.map(([start]) => start))
-  for (const slash of text.matchAll(/\//g)) {
-    let before = slash.index
-    while (before > 0 && text[before - 1] === ' ') before--
-    let after = slash.index + 1
-    while (after < text.length && text[after] === ' ') after++
-    if (ends.has(before) && starts.has(after)) return true
-  }
-  return false
-}
-
 // What stands between two technologies of one choice: "or" ("Python or Go", "Python (or Go)",
 // "Python and/or Go", "Python or a language like Go") or a slash. "and" or a new clause ends it
 const CHOICE = /^(?:\s+[\w+-]+){0,2}\s*[(,]?\s*or\b(?:\s+[^\s,;:.()]+){0,5}\s*$|^\s*\/\s*$/i
@@ -68,29 +51,65 @@ const AND = /\band\b/i
 // A comma, or examples ("SQL databases such as PostgreSQL or MySQL"), carries a choice on
 const CARRIES_ON = /^\s*,\s*$|^(?:\s+[\w-]+){0,2}\s*[(,]?\s*(?:such as|like|e\.g\.),?\s*$/i
 
-// The groups of technologies a text offers a choice from: "Python, Go or Rust, and AWS" has one, of
-// the first three (#301)
-function choices (text: string): Array<Set<string>> {
-  const groups: Array<Set<string>> = []
-  let group = new Set<string>()
-  let isChoice = false
+// Technologies a text lists together, and which of them it offers a choice of
+class Group {
+  // In parts with a slash between: "React, Java/Kotlin" is React, and Java or Kotlin
+  parts: string[][]
+  // "Python, Go or Rust": any one of them all
+  anyOne = false
+  // Pairs with the word "or" between them: "a b"
+  either = new Set<string>()
+
+  constructor (slug: string) {
+    this.parts = [[slug]]
+  }
+
+  get slugs (): string[] {
+    return this.parts.flat()
+  }
+
+  get isChoice (): boolean {
+    return this.anyOne || this.parts.some((part) => part.length > 1)
+  }
+
+  // Whether one of `skills` will do in place of `wanted`. What a framework is built on won't
+  // ("Java/Spring Boot", "Python, Django or Flask": #357), unless the text says so in words
+  // ("C# or .NET")
+  accepts (wanted: string, skills: ReadonlySet<string>): boolean {
+    const named = this.slugs.includes(wanted)
+    const offered = this.parts.filter((part) => this.anyOne || (part.length > 1 && (part.includes(wanted) || !named))).flat()
+    return offered.some((slug) =>
+      skills.has(slug) && (!builtOn(wanted).has(slug) || this.either.has(`${slug} ${wanted}`) || this.either.has(`${wanted} ${slug}`)))
+  }
+}
+
+// The technologies a text mentions, as it groups them: "Python, Go or Rust, and AWS" has a choice of
+// the first three, then AWS (#301). `also`: see `technologyMentions`
+function groups (text: string, also: Iterable<string> = []): Group[] {
+  const found: Group[] = []
   let lastEnd = 0
-  for (const { start, end, slug } of technologyMentions(text)) {
+  for (const { start, end, slug } of technologyMentions(text, also)) {
     const between = text.slice(lastEnd, start).replace(AND_OR, 'or')
     const chooses = CHOICE.test(between) && !AND.test(between)
-    if (group.size === 0 || !(chooses || CARRIES_ON.test(between))) {
-      if (isChoice) groups.push(group)
-      group = new Set()
-      isChoice = false
-    } else if (chooses) {
-      isChoice = true
+    const group = found.at(-1)
+    if (!group || !(chooses || CARRIES_ON.test(between))) {
+      found.push(new Group(slug))
+    } else if (chooses && !OR_WORD.test(between)) {
+      group.parts.at(-1)!.push(slug)
+    } else {
+      if (chooses) {
+        group.anyOne = true
+        group.either.add(`${group.parts.at(-1)!.at(-1)} ${slug}`)
+      }
+      group.parts.push([slug])
     }
-    group.add(slug)
     lastEnd = end
   }
-  if (isChoice) groups.push(group)
-  return groups
+  return found
 }
+
+// "JavaScript framework": asks for more than the language it names
+const FRAMEWORK_WORD = /\b(?:framework|librar(?:y|ie))s?\b/i
 
 // A US state in free text (#171): a full name in any case ("Texas", "new york"), or a code in
 // capitals after a comma ("Grapevine, TX"), never alone, since "IN", "OR" and "ME" are words. A
@@ -169,26 +188,95 @@ export function judge (requirement: Requirement, candidate: FitCandidate): Candi
 
 // By the technologies the requirement itself names, and by its quote's only when it names none: a
 // model may list "AWS" and "Terraform" one by one, each with the whole line as its quote, and the
-// user who has AWS meets the first (#301). The quote still says when there is a choice
+// user who has AWS meets the first (#301). The quote still says when there is a choice. A framework
+// is never met by what it is built on (#357)
 function judgeSkill ({ requirement, quote }: Requirement, candidate: FitCandidate): CandidateFit {
   const text = `${requirement} ${quote}`
   const otherSkills = candidate.otherSkills ?? []
-  const has = (slug: string) => candidate.skills.includes(slug)
-  const named = tagTechnologies(requirement)
-  const quoted = tagTechnologies(quote)
-  if (named.length === 0) {
+  const skills = new Set(candidate.skills)
+  const also = hiddenFrameworks(requirement, quote)
+  const named = technologiesIn(requirement, also)
+  const quoted = technologiesIn(quote, also)
+  if (named.size === 0) {
     // "Figma", "Salesforce": met when the user lists it among their other skills (#187).
     // "Strong communication", "distributed systems": the profile can't tell
     if (namesOtherSkill(requirement, otherSkills)) return 'meets'
-    if (quoted.length === 0) return namesOtherSkill(text, otherSkills) ? 'meets' : 'unknown'
-    return quoted.every(has) || (quoted.some(has) && hasAlternatives(text)) ? 'meets' : 'gap'
+    if (quoted.size === 0) return namesOtherSkill(text, otherSkills) ? 'meets' : 'unknown'
+    return hasAll(quoted, skills, text, also) ? 'meets' : 'gap'
   }
-  if (named.every(has) || (named.some(has) && hasAlternatives(requirement))) return 'meets'
+  if (FRAMEWORK_WORD.test(requirement)) {
+    // "JavaScript framework", quoting "JS framework (Angular/React/Vue)": one of those
+    const frameworks = [...quoted].filter((slug) => [...builtOn(slug)].some((base) => named.has(base)))
+    if (frameworks.length > 0 && !frameworks.some((slug) => skills.has(slug))) return 'gap'
+  }
+  if (hasAll(named, skills, requirement, also)) return 'meets'
   // "Python", quoting "Python or Go", is met by Go. A skill the quote doesn't name ("SQL", quoting
   // "PostgreSQL or MySQL") stands for the choice the quote gives
-  const offered = choices(quote).filter((group) => [...group].some(has))
-  const lacking = named.filter((slug) => !has(slug))
-  return lacking.every((slug) => offered.some((group) => group.has(slug) || !quoted.includes(slug))) ? 'meets' : 'gap'
+  const offered = groups(quote, also)
+  return [...named].filter((slug) => !skills.has(slug)).every((slug) =>
+    offered.some((group) => (group.slugs.includes(slug) || !quoted.has(slug)) && group.accepts(slug, skills)))
+    ? 'meets'
+    : 'gap'
+}
+
+// Whether the skills cover every technology asked for, or one of them when the text says "or" or
+// puts a slash between two ("React/Vue", not "CI/CD", "PL/SQL" or "A/B": #242)
+function hasAll (asked: ReadonlySet<string>, skills: ReadonlySet<string>, text: string, also: ReadonlySet<string>): boolean {
+  const have = [...asked].filter((slug) => skills.has(slug))
+  const lacking = [...asked].filter((slug) => !skills.has(slug))
+  if (lacking.length === 0) return true
+  const choices = groups(text, also).filter((group) => group.isChoice)
+  if (have.length === 0 || !(OR_WORD.test(text) || choices.length > 0)) return false
+  return lacking.filter((slug) => builtOn(slug).size > 0).every((framework) => {
+    const offered = choices.filter((group) => group.slugs.includes(framework))
+    // "React, Vue or similar": another framework will do, not a language
+    return offered.length > 0
+      ? offered.some((group) => group.accepts(framework, skills))
+      : have.some((slug) => builtOn(slug).size > 0)
+  })
+}
+
+const technologiesIn = (text: string, also: ReadonlySet<string>): Set<string> =>
+  new Set([...tagTechnologies(text), ...frameworkNames(text).filter((slug) => also.has(slug))])
+
+// The frameworks a skill requirement names in words the dictionary leaves alone, since they mean
+// other things elsewhere ("Java Spring", "C# and .Net": #357). Read only next to a technology: in
+// the requirement's own few words any one, in the quote what it is built on
+function hiddenFrameworks (requirement: string, quote: string): Set<string> {
+  const near = new Set([...tagTechnologies(requirement), ...tagTechnologies(quote)])
+  if (near.size === 0) return new Set()
+  const inQuote = frameworkNames(quote).filter((slug) => [...builtOn(slug)].some((base) => near.has(base)))
+  return new Set([...frameworkNames(requirement), ...inQuote])
+}
+
+// The job's technologies the candidate lacks and doesn't need: Vue for a candidate with React, when
+// the posting only names it in "Angular/React/Vue" (#357). A finding the candidate meets must quote
+// that choice, no finding they don't meet may name it, and every other mention in the title and
+// description must be part of a choice too: Angular stays a gap when another line asks for
+// "Angular 10+"
+export function acceptedInstead (job: { title: string, description: string, technologies: readonly string[] }, findings: readonly Finding[], candidate: FitCandidate): string[] {
+  const have = new Set(candidate.skills.filter((slug) => job.technologies.includes(slug)))
+  const quoted = new Set<string>()
+  const missing = new Set<string>()
+  for (const { category, requirement, quote, candidate: fit } of findings) {
+    if (category !== 'required_skill' && category !== 'nice_to_have_skill') continue
+    const also = hiddenFrameworks(requirement, quote)
+    if (fit === 'meets') {
+      for (const group of groups(quote, also)) {
+        for (const slug of group.slugs) if (group.accepts(slug, have)) quoted.add(slug)
+      }
+    } else {
+      // Some sources run lines together (".NETAngular 10+"), so the text alone can miss it
+      for (const slug of technologiesIn(requirement, also)) missing.add(slug)
+    }
+  }
+  const wanted = job.technologies.filter((slug) => quoted.has(slug) && !missing.has(slug) && !have.has(slug))
+  if (wanted.length === 0) return []
+  const mentions = groups(`${job.title}\n.\n${job.description}`, wanted.filter((slug) => builtOn(slug).size > 0))
+  return wanted.filter((slug) => {
+    const named = mentions.filter((group) => group.slugs.includes(slug))
+    return named.length > 0 && named.every((group) => group.accepts(slug, have))
+  })
 }
 
 // Onsite takes any schedule; hybrid meets a part-week one, not full time in the office, and can't

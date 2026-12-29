@@ -6,6 +6,7 @@ a technology on a job are the same slugs and can be compared directly.
 
 import json
 import re
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -51,15 +52,53 @@ def technology_spans(text: str) -> list[tuple[int, int]]:
     return [m.span() for _, pattern in _patterns() for m in pattern.finditer(text)]
 
 
-def technology_mentions(text: str) -> list[tuple[int, int, str]]:
+def technology_mentions(text: str, also: Iterable[str] = frozenset()) -> list[tuple[int, int, str]]:
     """Every mention of a technology, in order: where it starts and ends, and its slug. Of two that
-    overlap the longer one counts ("React Native", not React in it)."""
+    overlap the longer one counts ("React Native", not React in it). `also`: frameworks to find by
+    any name (`framework_names`)."""
     found = [(*m.span(), slug) for slug, pattern in _patterns() for m in pattern.finditer(text)]
+    names = _framework_names()
+    found += [(*m.span(), slug) for slug in also for m in names[slug].finditer(text)]
     kept: list[tuple[int, int, str]] = []
     for start, end, slug in sorted(found, key=lambda m: (m[0], -m[1])):
         if not kept or start >= kept[-1][1]:
             kept.append((start, end, slug))
     return kept
+
+
+@lru_cache(maxsize=1)
+def built_on() -> dict[str, frozenset[str]]:
+    """What each framework or library is built on ("spring": Java and Kotlin): knowing that is not
+    knowing the framework (#357)."""
+    dictionary: dict[str, dict[str, Any]] = json.loads(DICTIONARY_PATH.read_text(encoding="utf-8"))
+    return {
+        slug: frozenset(entry["builtOn"])
+        for slug, entry in dictionary.items()
+        if entry.get("builtOn")
+    }
+
+
+@lru_cache(maxsize=1)
+def _framework_names() -> dict[str, re.Pattern[str]]:
+    dictionary: dict[str, dict[str, Any]] = json.loads(DICTIONARY_PATH.read_text(encoding="utf-8"))
+    patterns: dict[str, re.Pattern[str]] = {}
+    for slug in built_on():
+        names: list[str] = [*dictionary[slug]["match"]]
+        label = str(dictionary[slug]["label"])
+        if slug not in tag_technologies(label):
+            # "Spring" and "Express", which the dictionary leaves alone
+            names.append(re.escape(label))
+        # "Spring 2027" is a season
+        source = rf"{TERM_START}(?:{'|'.join(names)}){TERM_END}(?!\s+20\d\d)"
+        patterns[slug] = re.compile(source, re.ASCII | re.IGNORECASE)
+    return patterns
+
+
+def framework_names(text: str) -> set[str]:
+    """The frameworks `text` names in any case or by their label alone: "Java Spring", "C#/.Net",
+    "Ruby on rails". Only for a line known to be about skills: elsewhere "spring" is a season and
+    "express" a verb, so jobs are not tagged by these."""
+    return {slug for slug, pattern in _framework_names().items() if pattern.search(text)}
 
 
 def technology_as_written(slug: str, text: str) -> str:

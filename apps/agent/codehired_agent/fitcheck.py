@@ -16,7 +16,8 @@ Two steps (#151), so a posting costs one model call in its life, not one per use
    * skills: the technologies a finding names (tagged with the dictionary that tags jobs) against
      the candidate's skills. A finding that names none is met when it names one of the profile's
      other skills ("Figma", #187), and `unknown` otherwise: never a gap, so the verdict and score
-     stay dictionary-only;
+     stay dictionary-only. A framework is never met by its language alone, and a skill the posting
+     accepts another of the candidate's for is neither a gap nor part of the score (#357);
    * experience: the fewest years the posting asks for against the profile's years of experience
      or, when it has none, the most the candidate's wanted levels usually mean (`LEVEL_MAX_YEARS`);
    * office days: a gap for a candidate who only wants remote work. For one who wants hybrid but
@@ -41,7 +42,8 @@ Two steps (#151), so a posting costs one model call in its life, not one per use
 import hashlib
 import re
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal, cast, get_args
 
@@ -62,9 +64,11 @@ from codehired_agent.tools.fit import Candidate, Match, either, score
 from codehired_agent.tools.job import MAX_DESCRIPTION_CHARS, format_job, untrusted_text
 from codehired_agent.tools.search import US_STATES
 from codehired_agent.tools.technologies import (
+    built_on,
+    framework_names,
     tag_technologies,
+    technology_label,
     technology_mentions,
-    technology_spans,
 )
 
 Verdict = Literal["strong", "possible", "stretch", "not_a_fit"]
@@ -130,26 +134,6 @@ HYBRID_SCHEDULE = re.compile(
 OR_WORD = re.compile(r"\bor\b", re.IGNORECASE)
 
 
-def has_alternatives(text: str) -> bool:
-    """Whether the text offers a choice: "or", or a slash between two named technologies
-    ("React/Vue"). A slash inside a term is no choice: CI/CD, TCP/IP, PL/SQL, A/B, I/O (#242)."""
-    if OR_WORD.search(text):
-        return True
-    spans = technology_spans(text)
-    ends = {end for _, end in spans}
-    starts = {start for start, _ in spans}
-    for slash in re.finditer(r"/", text):
-        before = slash.start()
-        while before > 0 and text[before - 1] == " ":
-            before -= 1
-        after = slash.end()
-        while after < len(text) and text[after] == " ":
-            after += 1
-        if before in ends and after in starts:
-            return True
-    return False
-
-
 # What stands between two technologies of one choice: "or" ("Python or Go", "Python (or Go)",
 # "Python and/or Go", "Python or a language like Go") or a slash. "and" or a new clause ends it
 _CHOICE = re.compile(
@@ -163,26 +147,65 @@ _CARRIES_ON = re.compile(
 )
 
 
-def choices(text: str) -> list[set[str]]:
-    """The groups of technologies a text offers a choice from: "Python, Go or Rust, and AWS" has
-    one, of the first three (#301)."""
-    groups: list[set[str]] = []
-    group: set[str] = set()
-    is_choice, last_end = False, 0
-    for start, end, slug in technology_mentions(text):
+@dataclass
+class Group:
+    """Technologies a text lists together, and which of them it offers a choice of."""
+
+    # In parts with a slash between: "React, Java/Kotlin" is React, and Java or Kotlin
+    parts: list[list[str]] = field(default_factory=list[list[str]])
+    # "Python, Go or Rust": any one of them all
+    any_one: bool = False
+    # Pairs with the word "or" between them
+    either: set[frozenset[str]] = field(default_factory=set[frozenset[str]])
+
+    def accepts(self, wanted: str, skills: set[str]) -> bool:
+        """Whether one of `skills` will do in place of `wanted`. What a framework is built on won't
+        ("Java/Spring Boot", "Python, Django or Flask": #357), unless the text says so in words
+        ("C# or .NET")."""
+        return any(
+            slug in skills
+            and (slug not in _bases(wanted) or frozenset((slug, wanted)) in self.either)
+            for part in self.parts
+            if self.any_one or (len(part) > 1 and (wanted in part or wanted not in self.slugs))
+            for slug in part
+        )
+
+    @property
+    def slugs(self) -> list[str]:
+        return [slug for part in self.parts for slug in part]
+
+    @property
+    def is_choice(self) -> bool:
+        return self.any_one or any(len(part) > 1 for part in self.parts)
+
+
+def _bases(slug: str) -> frozenset[str]:
+    return built_on().get(slug, frozenset())
+
+
+def groups(text: str, also: Iterable[str] = frozenset()) -> list[Group]:
+    """The technologies a text mentions, as it groups them: "Python, Go or Rust, and AWS" has a
+    choice of the first three, then AWS (#301). `also`: see `technology_mentions`."""
+    found: list[Group] = []
+    last_end = 0
+    for start, end, slug in technology_mentions(text, also):
         between = _AND_OR.sub("or", text[last_end:start])
         chooses = bool(_CHOICE.match(between)) and not _AND.search(between)
-        if not group or not (chooses or _CARRIES_ON.match(between)):
-            if is_choice:
-                groups.append(group)
-            group, is_choice = set[str](), False
-        elif chooses:
-            is_choice = True
-        group.add(slug)
+        if not found or not (chooses or _CARRIES_ON.match(between)):
+            found.append(Group([[slug]]))
+        elif chooses and not OR_WORD.search(between):
+            found[-1].parts[-1].append(slug)
+        else:
+            if chooses:
+                found[-1].any_one = True
+                found[-1].either.add(frozenset((found[-1].parts[-1][-1], slug)))
+            found[-1].parts.append([slug])
         last_end = end
-    if is_choice:
-        groups.append(group)
-    return groups
+    return found
+
+
+# "JavaScript framework": asks for more than the language it names
+FRAMEWORK_WORD = re.compile(r"\b(?:framework|librar(?:y|ie))s?\b", re.IGNORECASE)
 
 
 # A US state in free text (#171): a full name in any case ("Texas", "new york"), or a code in
@@ -451,6 +474,57 @@ def _requirement(raw: ModelFinding, quote: str) -> Requirement:
     )
 
 
+# What a quoted requirement says of each topic, whatever category the model gave it (#357): "Hybrid
+# work schedule required" filed as a location still states the office days
+_WORKPLACE = (
+    r"\bhybrid\b(?!\s+(?:cloud|(?:mobile\s+)?apps?))|\bon-?\s?site\b"
+    r"|\bin[- ]person\b|\b(?<!microsoft )(?<!ms )(?<!back )(?<!front )offices?\b(?!\s+365)"
+    r"|\bdays?\s+(?:a|per|each)\s+week\b"
+)
+_STATED: dict[Topic, re.Pattern[str]] = {
+    "office_days": re.compile(
+        rf"{_WORKPLACE}|\b(?:fully|only|100\s?%)\s+remote\b"
+        r"|\bremote[- ](?:only|first|role|position|job|work)\b",
+        re.IGNORECASE,
+    ),
+    "work_authorization": re.compile(
+        r"\bcitizen(?:s|ship)?\b|\bgreen\s+card|\bpermanent\s+residen|\bvisas?\s+(?:sponsor|status|transfer)"
+        r"|\bsponsor(?:ship|ed)?\b(?:\s+[\w-]+){0,4}\s+visas?\b|\b(?:visa|immigration|employment)\s+sponsorship\b"
+        r"|\bh-?1b\b|\bwork\s+(?:authori[sz]ation|permit|visa)\b"
+        r"|\b(?:authori[sz]ed|eligible|right)\s+to\s+work\b",
+        re.IGNORECASE,
+    ),
+    "experience": re.compile(
+        r"\b(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s*\+?"
+        r"(?:\s*(?:-|–|to)\s*\d{1,2}\s*\+?)?(?:\s+or\s+more)?\s+years?\b(?!\s+(?:old|of\s+age))",
+        re.IGNORECASE,
+    ),
+    "salary": re.compile(
+        r"\bsalar(?:y|ies)\b|\bpay\s+(?:range|rate|is)\b|\b(?:base|hourly)\s+(?:pay|rate)\b"
+        r"|[$€£]\s?\d[\d,.]*\s?k?\s*(?:(?:-|–|to)\s*[$€£]?\s?\d|/\s?(?:hr|hour|yr|year)"
+        r"|(?:an?|per)\s+(?:hour|year)|annually)",
+        re.IGNORECASE,
+    ),
+    "location": re.compile(
+        r"\b(?:must|should|to)\s+(?:live|reside|be\s+(?:based|located))\b|\breside(?:s|nts?)?\s+(?:in|of)\b"
+        r"|\brelocat(?:e|ion)\b|\bcommut(?:e|ing|able)\b|\btime\s?zones?\b",
+        re.IGNORECASE,
+    ),
+}
+
+
+def not_mentioned(topics: Sequence[Topic], findings: Sequence[Finding]) -> list[Topic]:
+    """The topics the model found nothing on, without those a quoted requirement covers."""
+    covered: set[str] = {f.category for f in findings}
+    for f in findings:
+        text = f"{f.requirement} {f.quote}"
+        covered.update(topic for topic, pattern in _STATED.items() if pattern.search(text))
+        # "On-site in Arlington, VA" says where too
+        if ON_SITE.search(text) and us_state(text):
+            covered.add("location")
+    return [topic for topic in topics if topic not in covered]
+
+
 def compare(
     job: JobDetail,
     candidate: Candidate,
@@ -460,7 +534,6 @@ def compare(
     cached: bool = False,
 ) -> FitCheck:
     """The posting's stored requirements against one candidate, in code: no model call."""
-    fit = score(job, candidate)
     findings = [
         Finding(
             category=r.category,
@@ -473,8 +546,12 @@ def compare(
         for r in requirements.requirements
     ]
 
-    found: set[str] = {f.category for f in findings}
-    not_stated: list[Topic] = [t for t in requirements.not_stated if t not in found]
+    left_out = accepted_instead(
+        job.title, description_text(job), job.technologies, findings, candidate.skills
+    )
+    needed = [t for t in job.technologies if t not in left_out]
+    fit = score(job.model_copy(update={"technologies": needed}), candidate)
+    not_stated: list[Topic] = not_mentioned(requirements.not_stated, findings)
     if job.salary_min is not None or job.salary_max is not None:
         # The structured salary is on the page, whatever the text says
         not_stated = [t for t in not_stated if t != "salary"]
@@ -486,6 +563,14 @@ def compare(
     if fit.level_match == "mismatch":
         level_mismatch = f"the job is {job.level}, you want {either(candidate.levels)}."
     verdict, reasons = decide(fit.score, findings, mismatch, candidate, level_mismatch)
+    if left_out:
+        # Job lists score a posting without its requirements, so theirs still counts these (#357)
+        names = ", ".join(technology_label(t) or t for t in left_out)
+        reasons.insert(
+            1,
+            f"Not counted as missing: {names}. The posting accepts another skill you have instead."
+            " The score on a job list may be lower, because it counts every technology.",
+        )
     return FitCheck(
         job_id=job.id,
         verdict=verdict,
@@ -541,30 +626,108 @@ def judge(requirement: Requirement, candidate: Candidate) -> CandidateFit:
 def _judge_skill(requirement: Requirement, candidate: Candidate) -> CandidateFit:
     """By the technologies the requirement itself names, and by its quote's only when it names none:
     a model may list "AWS" and "Terraform" one by one, each with the whole line as its quote, and
-    the user who has AWS meets the first (#301). The quote still says when there is a choice."""
+    the user who has AWS meets the first (#301). The quote still says when there is a choice. A
+    framework is never met by what it is built on (#357)."""
     text = f"{requirement.requirement} {requirement.quote}"
     skills = set(candidate.skills)
-    named = set(tag_technologies(requirement.requirement))
+    also = _hidden_frameworks(requirement.requirement, requirement.quote)
+    named = _technologies(requirement.requirement, also)
+    quoted = _technologies(requirement.quote, also)
     if not named:
         # "Figma", "Salesforce": met when the user lists it among their other skills (#187).
         # "Strong communication", "distributed systems": the profile can't tell
         if names_other_skill(requirement.requirement, candidate.other_skills):
             return "meets"
-        named = set(tag_technologies(requirement.quote))
-        if not named:
+        if not quoted:
             return "meets" if names_other_skill(text, candidate.other_skills) else "unknown"
-        have = named & skills
-        return "meets" if have == named or (have and has_alternatives(text)) else "gap"
-    have = named & skills
-    if have == named or (have and has_alternatives(requirement.requirement)):
+        return "meets" if _has_all(quoted, skills, text, also) else "gap"
+    if FRAMEWORK_WORD.search(requirement.requirement):
+        # "JavaScript framework", quoting "JS framework (Angular/React/Vue)": one of those
+        frameworks = {t for t in quoted if _bases(t) & named}
+        if frameworks and not frameworks & skills:
+            return "gap"
+    if _has_all(named, skills, requirement.requirement, also):
         return "meets"
     # "Python", quoting "Python or Go", is met by Go. A skill the quote doesn't name ("SQL", quoting
     # "PostgreSQL or MySQL") stands for the choice the quote gives
-    quoted = set(tag_technologies(requirement.quote))
-    offered = [group for group in choices(requirement.quote) if group & skills]
-    if all(any(t in group or t not in quoted for group in offered) for t in named - have):
+    offered = groups(requirement.quote, also)
+    if all(
+        any(group.accepts(t, skills) for group in offered if t in group.slugs or t not in quoted)
+        for t in named - skills
+    ):
         return "meets"
     return "gap"
+
+
+def _has_all(asked: set[str], skills: set[str], text: str, also: set[str]) -> bool:
+    """Whether the skills cover every technology asked for, or one of them when the text says "or"
+    or puts a slash between two ("React/Vue", not "CI/CD", "PL/SQL" or "A/B": #242)."""
+    have, lacking = asked & skills, asked - skills
+    if not lacking:
+        return True
+    offered = groups(text, also)
+    if not have or not (OR_WORD.search(text) or any(g.is_choice for g in offered)):
+        return False
+    for framework in lacking & built_on().keys():
+        choices = [g for g in offered if g.is_choice and framework in g.slugs]
+        if choices:
+            if not any(group.accepts(framework, skills) for group in choices):
+                return False
+        elif not have & built_on().keys():
+            # "React, Vue or similar": another framework will do, not a language
+            return False
+    return True
+
+
+def _technologies(text: str, also: set[str]) -> set[str]:
+    return set(tag_technologies(text)) | (framework_names(text) & also)
+
+
+def _hidden_frameworks(requirement: str, quote: str) -> set[str]:
+    """The frameworks a skill requirement names in words the dictionary leaves alone, since they
+    mean other things elsewhere ("Java Spring", "C# and .Net": #357). Read only next to a
+    technology: in the requirement's own few words any one, in the quote what it is built on."""
+    near = {*tag_technologies(requirement), *tag_technologies(quote)}
+    if not near:
+        return set()
+    in_quote = {slug for slug in framework_names(quote) if _bases(slug) & near}
+    return framework_names(requirement) | in_quote
+
+
+def accepted_instead(
+    title: str,
+    description: str,
+    technologies: Sequence[str],
+    findings: Sequence[Finding],
+    skills: Iterable[str],
+) -> list[str]:
+    """The job's technologies the candidate lacks and doesn't need: Vue for a candidate with React,
+    when the posting only names it in "Angular/React/Vue" (#357). A finding the candidate meets must
+    quote that choice, no finding they don't meet may name it, and every other mention in the title
+    and description must be part of a choice too: Angular stays a gap when another line asks for
+    "Angular 10+"."""
+    have = set(skills) & set(technologies)
+    quoted: set[str] = set()
+    missing: set[str] = set()
+    for f in findings:
+        if f.category not in ("required_skill", "nice_to_have_skill"):
+            continue
+        also = _hidden_frameworks(f.requirement, f.quote)
+        if f.candidate == "meets":
+            quoted |= {t for g in groups(f.quote, also) for t in g.slugs if g.accepts(t, have)}
+        else:
+            # Some sources run lines together (".NETAngular 10+"), so the text alone can miss it
+            missing |= _technologies(f.requirement, also)
+    wanted = [t for t in technologies if t in quoted - missing - have]
+    if not wanted:
+        return []
+    mentions = groups(f"{title}\n.\n{description}", set(wanted) & built_on().keys())
+    left_out: list[str] = []
+    for t in wanted:
+        named = [group for group in mentions if t in group.slugs]
+        if named and all(group.accepts(t, have) for group in named):
+            left_out.append(t)
+    return left_out
 
 
 def _judge_office_days(requirement: Requirement, candidate: Candidate) -> CandidateFit:

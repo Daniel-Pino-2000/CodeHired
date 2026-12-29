@@ -325,11 +325,32 @@ How code compares a requirement with the profile (`judge`):
 
 | Requirement | Meets | Gap | Unknown |
 | --- | --- | --- | --- |
-| Skill (required or a plus) | the profile has every technology the requirement itself names (tagged with the job tagger's dictionary), or its quote names when the requirement names none (#301: "AWS" quoting "AWS, Terraform..." asks for AWS alone); or one of them when it says "or" or puts a "/" between two of them ("React/Vue", not "CI/CD"), also when only the quote gives the choice ("Python", quoting "Python or Go") | it lacks one | the finding names no technology ("clear writing") |
+| Skill (required or a plus) | the profile has every technology the requirement itself names (tagged with the job tagger's dictionary), or its quote names when the requirement names none (#301: "AWS" quoting "AWS, Terraform..." asks for AWS alone); or one of them when it says "or" or puts a "/" between two of them ("React/Vue", not "CI/CD"), also when only the quote gives the choice ("Python", quoting "Python or Go"). A framework is never met by what it is built on (#357, below) | it lacks one | the finding names no technology ("clear writing") |
 | Experience | the profile's years of experience are at least the years asked; with no years saved, the years asked are at most what the most senior wanted level usually means (intern and junior 2, mid 5, senior 8; staff and lead any) | fewer years, or more than the level's ceiling | a degree, or neither years nor a level saved |
 | Office days, relocation | the user would take on-site work, or hybrid work and the requirement is a part-week schedule ("hybrid", "three days a week") | they want remote only, or hybrid but not on-site and the requirement is full time in the office ("5 days a week", "fully on-site", "every day") (#241) | no workplace saved, or a hybrid-but-not-on-site user and a requirement with no schedule ("on-site in Boston", relocation) |
 | Location | | the requirement names one US state (a full name, or a code after a comma: "Grapevine, TX") and the profile's location names another, for a user open to hybrid or on-site work | the same state (cities are never compared), no state or several in either, a requirement about where remote workers live, or a user who wants remote only (office days cover that) |
 | Citizenship, clearance, salary, other | | | always: the profile can't know ("Requirements to check" in the UI) |
+
+**A framework is not its language (#357).** `builtOn` in `packages/shared/technologies.json` says what
+each framework is written in (Spring: Java and Kotlin; Django: Python; .NET: C#). "Java/Spring Boot",
+"Python (Django)" and "Python, Django or Flask" are gaps for someone with the language alone; only
+"or" right between the two makes them a choice ("C# or .NET"). In a skill requirement, a framework is
+also read in words the job tagger leaves alone because they mean other things elsewhere: "Java
+Spring", ".Net", "Ruby on rails". And "JavaScript framework" asks for one of the frameworks in its
+quote. Knowing one framework never meets another: Vue is met by React only where the posting offers
+the choice.
+
+**A choice already met is no gap (#357).** For "JS framework (Angular/React/Vue)" and a user with
+React, Vue leaves `missing_skills` and the score, unless anything else in the title, the description
+or an unmet requirement names it ("Angular 10+" keeps Angular). A reason then says what wasn't
+counted. Job lists, recommendations and `score_fit` score a posting without its requirements, from
+its technologies alone, so their score counts Vue as missing and can be lower than the fit check's.
+The daily digest uses the fit check's score once a posting has been read, and keeps the order the
+lists' score gave.
+
+**`not_stated`** is the model's list of what the posting leaves out, minus every topic a quoted
+requirement covers, whatever category the model gave it: "Hybrid work schedule required" filed as a
+location still states the office days (#357).
 
 Then the verdict, by code alone:
 

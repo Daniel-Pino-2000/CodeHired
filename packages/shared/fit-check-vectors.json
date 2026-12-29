@@ -1712,5 +1712,745 @@
         "Stretch: the job is lead, you want mid."
       ]
     }
+  },
+  {
+    "name": "a framework is never met by its language alone (#357)",
+    "candidate": {
+      "skills": [
+        "java",
+        "python",
+        "ruby",
+        "c#",
+        "javascript",
+        "php"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Java Spring",
+        "quote": "Java (Spring / Spring Boot) a plus",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Java Spring Boot",
+        "quote": "Java (Spring / Spring Boot) a plus",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Java (Spring)",
+        "quote": "Java (Spring) a plus",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Java/Spring Boot",
+        "quote": "Java/Spring Boot",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Java/Spring",
+        "quote": "Java/Spring is a plus",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Java Spring or similar",
+        "quote": "Java Spring or similar",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Python Django",
+        "quote": "Python (Django)",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Python/Django",
+        "quote": "Python/Django",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Django",
+        "quote": "Python, Django or Flask",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Python and flask",
+        "quote": "Python and flask",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Ruby on rails",
+        "quote": "Ruby on rails experience",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#/.NET",
+        "quote": "C#/.NET development",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C# and .Net Core",
+        "quote": "C# and .Net Core",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "JavaScript/React",
+        "quote": "JavaScript/React",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "PHP (Laravel)",
+        "quote": "PHP (Laravel)",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Backend development",
+        "quote": "Java (Spring) a plus",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Java",
+        "quote": "Java (Spring / Spring Boot) a plus",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Java and Python",
+        "quote": "Java and Python",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C# or .NET",
+        "quote": "Experience with C# or .NET",
+        "required": false,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "meets",
+        "meets",
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "the framework itself meets it, and so does another of the same choice (#357)",
+    "candidate": {
+      "skills": [
+        "java",
+        "spring",
+        "django",
+        "python",
+        ".net"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Java Spring",
+        "quote": "Java (Spring / Spring Boot) a plus",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Python/Django",
+        "quote": "Python/Django",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Flask",
+        "quote": "Python, Django or Flask",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Django/flask",
+        "quote": "Django/flask",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#/.NET",
+        "quote": "C#/.NET development",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Spring",
+        "quote": "Spring and AWS",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "React Native",
+        "quote": "Kotlin, React Native, or Spring Boot",
+        "required": false,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "meets",
+        "meets",
+        "meets",
+        "meets",
+        "meets",
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "a framework the requirement only calls a framework is read in the quote (#357)",
+    "candidate": {
+      "skills": [
+        "javascript",
+        "python"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "JavaScript framework",
+        "quote": "JavaScript framework (Angular/React/Vue) a plus",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Python web frameworks",
+        "quote": "Python web frameworks (Django, Flask)",
+        "required": false,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap",
+        "gap"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "one of the frameworks in the quote is enough (#357)",
+    "candidate": {
+      "skills": [
+        "javascript",
+        "react",
+        "python",
+        "django"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "JavaScript framework",
+        "quote": "JavaScript framework (Angular/React/Vue) a plus",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Python web frameworks",
+        "quote": "Python web frameworks (Django, Flask)",
+        "required": false,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "a slash in a list is a choice of the two around it only (#357)",
+    "candidate": {
+      "skills": [
+        "node",
+        "docker"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "React",
+        "quote": "React, Node.js, Java/Spring",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "AWS",
+        "quote": "AWS, Docker/Kubernetes",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Kubernetes",
+        "quote": "AWS, Docker/Kubernetes",
+        "required": false,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap",
+        "gap",
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "Spring as a season is no technology (#357)",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Java internship, Spring 2027",
+        "quote": "Java internship, Spring 2027",
+        "required": false,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "a skill whose only mention is a choice the profile meets is left out of the gaps and the score (#357)",
+    "candidate": {
+      "skills": [
+        "react",
+        "java"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "JS framework",
+        "quote": "JS framework (Angular/React/Vue) a plus",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Java Spring",
+        "quote": "Java (Spring / Spring Boot) a plus",
+        "required": false,
+        "years": null
+      }
+    ],
+    "job": {
+      "title": "Junior Full Stack Developer",
+      "technologies": [
+        "angular",
+        "typescript",
+        "react",
+        "vue",
+        "java",
+        "spring",
+        "sql"
+      ],
+      "description": "Looking for: Angular 10+ and at least the TypeScript version of Angular. JS framework (Angular/React/Vue) a plus. Java (Spring / Spring Boot) a plus. Database: SQL."
+    },
+    "expected": {
+      "candidate": [
+        "meets",
+        "gap"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ],
+      "leftOut": [
+        "vue"
+      ]
+    }
+  },
+  {
+    "name": "a choice the profile doesn't meet stays a gap (#357)",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "JS framework",
+        "quote": "JS framework (Angular/React/Vue) a plus",
+        "required": false,
+        "years": null
+      }
+    ],
+    "job": {
+      "title": "Junior Full Stack Developer",
+      "technologies": [
+        "angular",
+        "typescript",
+        "react",
+        "vue",
+        "java",
+        "spring",
+        "sql"
+      ],
+      "description": "Looking for: Angular 10+ and at least the TypeScript version of Angular. JS framework (Angular/React/Vue) a plus. Java (Spring / Spring Boot) a plus. Database: SQL."
+    },
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ],
+      "leftOut": []
+    }
+  },
+  {
+    "name": "a choice no requirement quotes changes nothing (#357)",
+    "candidate": {
+      "skills": [
+        "react"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [],
+    "job": {
+      "title": "Junior Full Stack Developer",
+      "technologies": [
+        "angular",
+        "typescript",
+        "react",
+        "vue",
+        "java",
+        "spring",
+        "sql"
+      ],
+      "description": "Looking for: Angular 10+ and at least the TypeScript version of Angular. JS framework (Angular/React/Vue) a plus. Java (Spring / Spring Boot) a plus. Database: SQL."
+    },
+    "expected": {
+      "candidate": [],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ],
+      "leftOut": []
+    }
+  },
+  {
+    "name": "a skill another finding misses stays a gap, though the text runs into it (#357)",
+    "candidate": {
+      "skills": [
+        "react"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Angular 10+",
+        "quote": "Angular 10+",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "JS framework",
+        "quote": "JS framework (Angular/React/Vue) a plus",
+        "required": false,
+        "years": null
+      }
+    ],
+    "job": {
+      "title": "Junior Full Stack Developer",
+      "technologies": [
+        "angular",
+        "react",
+        "vue"
+      ],
+      "description": "Looking for:.NETAngular 10+2-3 years. JS framework (Angular/React/Vue) a plus"
+    },
+    "expected": {
+      "candidate": [
+        "gap",
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ],
+      "leftOut": [
+        "vue"
+      ]
+    }
+  },
+  {
+    "name": "a skill named in the title too stays a gap (#357)",
+    "candidate": {
+      "skills": [
+        "react"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "JS framework",
+        "quote": "JS framework (Angular/React/Vue) a plus",
+        "required": false,
+        "years": null
+      }
+    ],
+    "job": {
+      "title": "Vue Developer",
+      "technologies": [
+        "angular",
+        "typescript",
+        "react",
+        "vue",
+        "java",
+        "spring",
+        "sql"
+      ],
+      "description": "Looking for: Angular 10+ and at least the TypeScript version of Angular. JS framework (Angular/React/Vue) a plus. Java (Spring / Spring Boot) a plus. Database: SQL."
+    },
+    "expected": {
+      "candidate": [
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ],
+      "leftOut": []
+    }
+  },
+  {
+    "name": "a list with a slash in it leaves out only what the slash offers (#357)",
+    "candidate": {
+      "skills": [
+        "docker"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Docker",
+        "quote": "AWS, Docker/Kubernetes and Terraform",
+        "required": false,
+        "years": null
+      }
+    ],
+    "job": {
+      "title": "Platform Developer",
+      "technologies": [
+        "aws",
+        "docker",
+        "kubernetes",
+        "terraform"
+      ],
+      "description": "You know AWS, Docker/Kubernetes and Terraform."
+    },
+    "expected": {
+      "candidate": [
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ],
+      "leftOut": [
+        "kubernetes"
+      ]
+    }
+  },
+  {
+    "name": "a framework is not left out for its language (#357)",
+    "candidate": {
+      "skills": [
+        "java"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Java",
+        "quote": "Java/Spring Boot services",
+        "required": false,
+        "years": null
+      }
+    ],
+    "job": {
+      "title": "Developer",
+      "technologies": [
+        "java",
+        "spring"
+      ],
+      "description": "Java/Spring Boot services."
+    },
+    "expected": {
+      "candidate": [
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ],
+      "leftOut": []
+    }
   }
 ]
