@@ -414,9 +414,17 @@ _JOB_TAIL = re.compile(
 # ", fulfilling the requirement for Terraform", not ", which covers the needs of 40 clinics"
 _A_NEED = re.compile(
     r"^,\s+(?:and\s+)?(?:fulfill?|meet|satisfy|address|align|match)\w*\b.*"
-    r"\b(?:requirements?|qualifications?|needs?)\b",
+    r"\b(?:requirements?|qualifications?|needs?)\b"
+    # ", which gave me practice with the required technologies"
+    r"|\bthe (?:required|requested|desired|needed) \w+",
     re.I,
 )
+_AT_PROJECT = re.compile(r"^At my (?=(?:[\w.'’-]+ ){1,4}project\b)")
+
+
+def in_project(sentence: str) -> str:
+    """ "At my RecipeBox project I built" as "In my RecipeBox project I built"."""
+    return _AT_PROJECT.sub("In my ", sentence)
 
 
 def _without_job_tail(sentence: str, posting: Posting) -> str:

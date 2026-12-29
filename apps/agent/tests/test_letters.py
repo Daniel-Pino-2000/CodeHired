@@ -14,6 +14,7 @@ from codehired_agent.letters import (
     borrowed,
     check_job,
     flaw,
+    in_project,
     job_words,
     letter_units,
     miscounted,
@@ -764,3 +765,25 @@ async def test_a_line_code_adds_doesnt_repeat_a_result() -> None:
     text = " ".join(p.text for p in result.cover_letter)
 
     assert text.count("50 minutes") == 1
+
+
+async def test_a_sentence_that_only_names_the_job_again_goes() -> None:
+    result, _ = await write(
+        SHORT[0], ("Quillon Labs is hiring a backend engineer.", ["L2"]), *SHORT[1:-2], SHORT[-1]
+    )
+
+    assert [r.reason for r in result.removed] == ["It says nothing of the job but its name."]
+    assert "hiring" not in " ".join(p.text for p in result.cover_letter)
+
+
+def test_work_is_done_in_a_project() -> None:
+    assert in_project("At my RecipeBox project I built it.") == (
+        "In my RecipeBox project I built it."
+    )
+    assert in_project("At Hooli, I ran the project.") == "At Hooli, I ran the project."
+
+
+def test_an_end_about_the_required_technologies_is_cut() -> None:
+    said = "I finished a bootcamp in 2025, which gave me practice with the required technologies."
+
+    assert letter_units(said, POSTING) == [Unit("I finished a bootcamp in 2025.", "own")]

@@ -104,6 +104,7 @@ from codehired_agent.letters import (
     closes,
     closing,
     flaw,
+    in_project,
     job_words,
     letter_units,
     mentions_job,
@@ -246,6 +247,8 @@ _SENTENCE_WORDS = re.compile(
 )
 _MAX_SKILL_WORDS = 5
 
+# "Acme is hiring a backend developer", after the opening named the job (#349)
+ONLY_THE_JOB = "It says nothing of the job but its name."
 # The same work told twice in a short letter (#349)
 SAID_BEFORE = "The letter already says it."
 # What the job needs, with no work of the candidate's left to answer it (#349)
@@ -1406,9 +1409,9 @@ async def check_and_verify(
             follows = previous if unit.join else None
             if unit.kind == "job" and posting is not None:
                 told = check_job(sentence, posting, shown)
-                if told.reason:
+                if reason := told.reason or ("" if told.specific else ONLY_THE_JOB):
                     removed.append(
-                        Removed(part="cover_letter", text=sentence, reason=told.reason, by="code")
+                        Removed(part="cover_letter", text=sentence, reason=reason, by="code")
                     )
                     previous = None
                     continue
@@ -1436,7 +1439,7 @@ async def check_and_verify(
             spoke_of = speaking_of
             if not names_job:
                 if posting is not None:
-                    sentence = without_empty_words(sentence, [s.text for s in every])
+                    sentence = without_empty_words(in_project(sentence), [s.text for s in every])
                 wrong = _not_for_a_letter(sentence, cited, posting, every)
             if not names_job and not wrong:
                 sentence, speaking_of, wrong, apart = _in_its_place(
