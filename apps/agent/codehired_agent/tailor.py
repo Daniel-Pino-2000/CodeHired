@@ -100,7 +100,7 @@ from codehired_agent.periods import has_ended, in_past, present_as_past
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION, tailor_prompt, tailor_verify_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
 from codehired_agent.providers.room import estimated_tokens
-from codehired_agent.resume_parse import Line, wrapped_groups
+from codehired_agent.resume_parse import Line, is_heading, wrapped_groups
 from codehired_agent.schools import says_job_at, titled_line, without_job_at
 from codehired_agent.structured import ask_json
 from codehired_agent.tools.job import format_job, untrusted_text
@@ -183,6 +183,12 @@ SKILLS_NEED_REVIEW = (
     "It changes your skills list, which CodeHired knows only once you review how it reads your "
     "resume."
 )
+# A final full stop that is part of a word says nothing of how the line ends (#348): "etc.",
+# "Initech Inc.", "the U.S.", "a Ph.D."
+_ABBREVIATION = re.compile(
+    r"\b(?:etc|et al|inc|ltd|co|corp|bros|jr|sr|ph\.d|[bm]\.(?:sc|eng)|[a-z](?:\.[a-z])+)\.$", re.I
+)
+_CLOSING_QUOTES = "\"'\u201d\u2019"
 # "Skills: Python, AWS" or "Technical skills: ..."
 _SKILLS_LINE = re.compile(r"^\s*(?:technical\s+|key\s+)?skills?\s*:\s*", re.I)
 _SKILL_SPLIT = re.compile(r"\s*[,;|•·]\s*")
@@ -818,6 +824,63 @@ def _place(
     return view.last_line(roles[0]) if len(roles) == 1 else ""
 
 
+def _has_full_stop(text: str) -> bool | None:
+    """Whether a resume line ends with a full stop. None when it can't say: it ends in "etc.", in
+    another mark ("!", "?", a heading's ":"), or was cut at the longest line the checks read."""
+    end = text.rstrip().rstrip(_CLOSING_QUOTES)
+    # One less: a cut that falls after a space loses it
+    if not end or len(text) >= MAX_LINE_CHARS - 1 or _ABBREVIATION.search(end):
+        return None
+    if end.endswith((*"!?:;,\u2026", "...")):
+        return None
+    return end.endswith(".")
+
+
+def _wants_full_stop(source_id: str, view: ResumeView, *, new: bool) -> bool | None:
+    """Whether the new wording of a line, or a new line after it, ends with a full stop (#348). A
+    new wording ends as its line does. A new line, or the wording of a line that can't say, ends as
+    most bullets under the same role or project do, and on a tie as the line it goes after. None
+    when nothing says."""
+    texts = {s.id: s.text for s in view.sources}
+    own = _has_full_stop(texts[source_id])
+    if not new and (own is not None or _labelled_list(texts[source_id])):
+        return own
+    parent = source_id if source_id in view.parents.values() else view.parents.get(source_id)
+    if parent is None:
+        # In the summary, or in a part of the file with no role or project
+        beside = [source_id] if source_id in view.replaceable else []
+    else:
+        beside = [i for i in view.replaceable if view.parents.get(i) == parent]
+    ends = {
+        i: _has_full_stop(texts[i])
+        for i in beside
+        if _labelled_list(texts[i]) is None and not is_heading(texts[i], cited=True)
+    }
+    with_stop = sum(end is True for end in ends.values())
+    without = sum(end is False for end in ends.values())
+    if with_stop != without:
+        return with_stop > without
+    # A header: the new line goes last under it
+    return ends.get(source_id if source_id in beside else beside[-1]) if beside else None
+
+
+def _ended_like(text: str, full_stop: bool | None) -> str:
+    """The line with or without a final full stop, as the resume has it (`_wants_full_stop`)."""
+    if full_stop is None or _ABBREVIATION.search(text):
+        return text
+    if not full_stop:
+        return text if text.endswith("..") else text.removesuffix(".")
+    # One cut at its longest has no room, and its end is not the sentence's
+    if len(text) >= MAX_ITEM_CHARS or text.rstrip(_CLOSING_QUOTES).endswith((*".!?:;,\u2026",)):
+        return text
+    return f"{text}."
+
+
+def _same_line(text: str) -> str:
+    """A line as it is compared with another: its case and its final full stop are no change."""
+    return text.casefold().rstrip(".")
+
+
 def is_skills_line(text: str) -> bool:
     """A line that lists skills ("Skills: Python, AWS", "Technical skills: ...")."""
     return bool(_SKILLS_LINE.match(_BULLET.sub("", text)))
@@ -1198,8 +1261,8 @@ async def check_and_verify(
         """A new wording of `lines[0]`, or a new line that goes after `after`."""
         line = "" if kind == "add" else by_id[lines[0].casefold()].text
         # The same words as a line it cites (or, for a new line, as any line) change nothing
-        same = {without_bullet(s.text).casefold() for s in (every if kind == "add" else cited)}
-        if text.casefold() in same:
+        same = {_same_line(without_bullet(s.text)) for s in (every if kind == "add" else cited)}
+        if _same_line(text) in same:
             return _CodeCheck(text, [], unchanged=True)
         if _EDIT_NOTE.search(text):
             return _CodeCheck(text, [], EDIT_NOTE)
@@ -1220,7 +1283,10 @@ async def check_and_verify(
             return _CodeCheck(text, [], NOT_AN_EMPLOYER.format(name=school.name))
         text = without_tail(right_measure(text, every), every)
         text = without_added_tools(text, _lines_of([home] if home else [], entries), answers)
-        if text.casefold() in same:
+        # A list of skills added as a line of its own is no sentence
+        if line or _labelled_list(text) is None:
+            text = _ended_like(text, _wants_full_stop(after or lines[0], view, new=not line))
+        if _same_line(text) in same:
             return _CodeCheck(text, [], unchanged=True)
         linked, problems = relink(text, cited, every)
         linked = _with_headers(linked, by_id, view.parents)
