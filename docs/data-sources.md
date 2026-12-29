@@ -16,6 +16,8 @@ Reviewed on 2026-10-30. Terms change: check them again before relying on this pa
 
 These APIs exist so companies can show their own openings on their own sites, and the postings are public by design: Lever's docs note that published jobs "may be scraped by third parties". CodeHired uses them only to point candidates at the original posting.
 
+The list holds 394 companies on 2026-12-29: 214 on Greenhouse, 123 on Ashby, 24 on Lever, 20 on Workable and 13 on SmartRecruiters. Candidates come from public knowledge and the companies' own career pages, never from the listings of Adzuna, Jooble or JSearch, and each board is checked to belong to the company it is named after.
+
 ### Rules we follow for every ATS board
 
 - **Link back, never re-host the application.** Every job keeps `source_url`, and the UI must send candidates there to apply. CodeHired never submits applications through these APIs.
