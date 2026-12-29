@@ -251,6 +251,8 @@ export interface QuotedRequirement {
 
 // A new job in the daily digest (#134)
 export interface DigestJob extends Job {
+  // Once the agent has read the posting, without the skills it accepts another of the user's for, as
+  // in the fit check (#357): it can be higher than the job lists' score, which counts them all
   fit: JobFit
   // Null while the agent hasn't read the posting yet
   verdict: FitVerdict | null

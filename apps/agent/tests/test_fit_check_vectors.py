@@ -11,7 +11,15 @@ from typing import Any
 
 import pytest
 
-from codehired_agent.fitcheck import DEAL_BREAKERS, Finding, Requirement, decide, judge, label_for
+from codehired_agent.fitcheck import (
+    DEAL_BREAKERS,
+    Finding,
+    Requirement,
+    accepted_instead,
+    decide,
+    judge,
+    label_for,
+)
 from codehired_agent.tools.fit import Candidate
 
 VECTORS_PATH = (
@@ -46,6 +54,15 @@ def test_fit_check_vector(case: dict[str, Any]) -> None:
         case["score"], findings, case["workplaceMismatch"], candidate, case.get("levelMismatch")
     )
     label = label_for(verdict, case["score"], findings)
-    assert {"candidate": judged, "verdict": verdict, "label": label, "reasons": reasons} == case[
-        "expected"
-    ]
+    result: dict[str, Any] = {
+        "candidate": judged,
+        "verdict": verdict,
+        "label": label,
+        "reasons": reasons,
+    }
+    if job := case.get("job"):
+        # The job's technologies that are no gap, since the posting accepts another one (#357)
+        result["leftOut"] = accepted_instead(
+            job["title"], job["description"], job["technologies"], findings, candidate.skills
+        )
+    assert result == case["expected"]

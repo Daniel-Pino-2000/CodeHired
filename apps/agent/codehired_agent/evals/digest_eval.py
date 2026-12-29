@@ -240,10 +240,9 @@ def assemble(
 ) -> Sections:
     sections = Sections()
     for job, fit in ranked:
-        band = score_verdict(fit.score)
         reading = readings.get(job.key)
         if reading is None:
-            if band in GOOD:
+            if score_verdict(fit.score) in GOOD:
                 sections.not_checked.append(Placed(key=job.key, score=fit.score, verdict=None))
             continue
         check = compare(job.detail, candidate, reading, checked_at=datetime.now(UTC))
@@ -262,10 +261,10 @@ def assemble(
             if f.candidate == "gap" and f.required
         ]
         capped = _capped_by(check.score, check.verdict, gaps, check.workplace_match == "mismatch")
-        placed = Placed(key=job.key, score=fit.score, verdict=check.verdict, ruled_out_by=capped)
+        placed = Placed(key=job.key, score=check.score, verdict=check.verdict, ruled_out_by=capped)
         if check.verdict in GOOD:
             sections.worth_applying.append(placed)
-        elif band in GOOD and capped is not None:
+        elif score_verdict(check.score) in GOOD and capped is not None:
             sections.ruled_out.append(placed)
     sections.worth_applying = sections.worth_applying[:MAX_WORTH_APPLYING]
     sections.ruled_out = sections.ruled_out[:MAX_RULED_OUT]

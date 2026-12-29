@@ -8,6 +8,8 @@ interface DictionaryEntry {
   match: string[]
   // For names that are also common words: "Go", "Rust", "Swift", "Spark"
   caseSensitive?: boolean
+  // Frameworks and libraries: what they are written in. Knowing that is not knowing them (#357)
+  builtOn?: string[]
 }
 
 const ENTRIES = Object.entries(dictionary as Record<string, DictionaryEntry>)
@@ -27,6 +29,24 @@ const PATTERNS = ENTRIES.map(([slug, { match, caseSensitive = false }]) => ({
   slug,
   regex: new RegExp(`${TERM_START}(?:${match.join('|')})${TERM_END}`, caseSensitive ? 'g' : 'gi')
 }))
+
+const NONE: ReadonlySet<string> = new Set()
+const BUILT_ON = new Map(ENTRIES.flatMap(([slug, { builtOn }]) => builtOn ? [[slug, new Set(builtOn) as ReadonlySet<string>]] : []))
+// What a framework or library is built on ("spring": Java and Kotlin); empty for anything else
+export const builtOn = (slug: string): ReadonlySet<string> => BUILT_ON.get(slug) ?? NONE
+
+const FRAMEWORK_NAMES = new Map(ENTRIES.filter(([, entry]) => entry.builtOn).map(([slug, { label, match }]) => {
+  // "Spring" and "Express", which the dictionary leaves alone
+  const byLabel = tagTechnologies(label).includes(slug) ? [] : [label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')]
+  // "Spring 2027" is a season
+  return [slug, new RegExp(`${TERM_START}(?:${[...match, ...byLabel].join('|')})${TERM_END}(?!\\s+20\\d\\d)`, 'gi')]
+}))
+
+// The frameworks the text names in any case or by their label alone: "Java Spring", "C#/.Net",
+// "Ruby on rails". Only for a line known to be about skills: elsewhere "spring" is a season and
+// "express" a verb, so jobs are not tagged by these (#357)
+export const frameworkNames = (text: string): string[] =>
+  [...FRAMEWORK_NAMES].filter(([, regex]) => text.search(regex) !== -1).map(([slug]) => slug)
 
 // A whole typed name against each entry's patterns, any case: "React.js" and "ReactJS" are React.
 // Case rules only matter in running text, where "go" and "rust" are words; a typed skill is a name.
@@ -53,9 +73,11 @@ export function tagTechnologies (text: string): string[] {
 }
 
 // Every mention of a technology, in order: where it starts and ends, and its slug. Of two that
-// overlap the longer one counts ("React Native", not React in it)
-export function technologyMentions (text: string): Array<{ start: number, end: number, slug: string }> {
-  const found = PATTERNS.flatMap(({ slug, regex }) => {
+// overlap the longer one counts ("React Native", not React in it). `also`: frameworks to find by any
+// name (`frameworkNames`)
+export function technologyMentions (text: string, also: Iterable<string> = []): Array<{ start: number, end: number, slug: string }> {
+  const named = [...also].map((slug) => ({ slug, regex: FRAMEWORK_NAMES.get(slug)! }))
+  const found = [...PATTERNS, ...named].flatMap(({ slug, regex }) => {
     regex.lastIndex = 0
     return [...text.matchAll(regex)].map((match) => ({ start: match.index, end: match.index + match[0].length, slug }))
   }).sort((a, b) => a.start - b.start || b.end - a.end)
@@ -64,14 +86,4 @@ export function technologyMentions (text: string): Array<{ start: number, end: n
     if (kept.length === 0 || mention.start >= kept[kept.length - 1].end) kept.push(mention)
   }
   return kept
-}
-
-// Where every mention of a technology starts and ends (every mention, not only the first)
-export function technologySpans (text: string): Array<[number, number]> {
-  const spans: Array<[number, number]> = []
-  for (const { regex } of PATTERNS) {
-    regex.lastIndex = 0
-    for (const match of text.matchAll(regex)) spans.push([match.index, match.index + match[0].length])
-  }
-  return spans
 }

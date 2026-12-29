@@ -11,7 +11,7 @@ import { prepareDigests, sendDigests } from '../src/digest/job.js'
 import { createCallBudget } from '../src/ingest/budget.js'
 import type { DigestJob, DigestResponse, Level, Workplace } from '../src/types.js'
 import type { FitCandidate } from '../src/utils/fit.js'
-import { decide, findingsFor, judge, labelFor, type Requirement } from '../src/utils/requirements.js'
+import { acceptedInstead, decide, findingsFor, judge, labelFor, type Requirement } from '../src/utils/requirements.js'
 
 interface FitCheckVector {
   name: string
@@ -20,7 +20,9 @@ interface FitCheckVector {
   workplaceMismatch: string | null
   levelMismatch?: string
   requirements: Requirement[]
-  expected: { candidate: string[], verdict: string, label: string, reasons: string[] }
+  job?: { title: string, technologies: string[], description: string }
+  // `leftOut`: the job's technologies that are no gap, since the posting accepts another one (#357)
+  expected: { candidate: string[], verdict: string, label: string, reasons: string[], leftOut?: string[] }
 }
 
 // The cases the agent's Python rules are tested with too (apps/agent/tests/test_fit_check_vectors.py)
@@ -48,11 +50,11 @@ describe('the requirements check', () => {
     assert.equal(judge(skill('Python or Go'), having('python')), 'meets')
   })
 
-  for (const { name, candidate, score, workplaceMismatch, levelMismatch, requirements, expected } of VECTORS) {
+  for (const { name, candidate, score, workplaceMismatch, levelMismatch, requirements, job, expected } of VECTORS) {
     test(`gives what the agent gives: ${name}`, () => {
       const findings = findingsFor(requirements, candidate)
       const { verdict, reasons } = decide(score, findings, workplaceMismatch, candidate, levelMismatch)
-      assert.deepEqual({ candidate: findings.map((finding) => finding.candidate), verdict, label: labelFor(verdict, score, findings), reasons }, expected)
+      assert.deepEqual({ candidate: findings.map((finding) => finding.candidate), verdict, label: labelFor(verdict, score, findings), reasons, ...(job && { leftOut: acceptedInstead(job, findings, candidate) }) }, expected)
     })
   }
 })
@@ -78,14 +80,14 @@ async function signUp (profile: ProfileInput = { skills: ['python', 'django'], d
   return { email, cookie, id: Number(res.body.user.id) }
 }
 
-async function addJob (id: string, { firstSeen, title = 'Senior Python Engineer', technologies = ['python', 'django'], workplace = 'remote', level = 'senior' }: { firstSeen: Date, title?: string, technologies?: string[], workplace?: string, level?: string }) {
+async function addJob (id: string, { firstSeen, title = 'Senior Python Engineer', technologies = ['python', 'django'], workplace = 'remote', level = 'senior', description = 'A job' }: { firstSeen: Date, title?: string, technologies?: string[], workplace?: string, level?: string, description?: string }) {
   await db.execute({
     sql: `
       INSERT INTO jobs (id, source_id, title, company, location, workplace, level, employment_type, technologies,
                         description_text, created_at, first_seen_at)
-      VALUES (?, ?, ?, 'Acme', 'Remote', ?, ?, 'full-time', ?, 'A job', ?, ?)
+      VALUES (?, ?, ?, 'Acme', 'Remote', ?, ?, 'full-time', ?, ?, ?, ?)
     `,
-    args: [id, id, title, workplace, level, JSON.stringify(technologies), iso(firstSeen), iso(firstSeen)]
+    args: [id, id, title, workplace, level, JSON.stringify(technologies), description, iso(firstSeen), iso(firstSeen)]
   })
 }
 
@@ -216,6 +218,24 @@ describe('GET /me/today', () => {
     const week = await request(app).get('/me/today?days=7').set('Cookie', cookie)
     assert.equal(week.body.total, 4)
     assert.equal((await request(app).get('/me/today?days=3').set('Cookie', cookie)).status, 400)
+  })
+
+  test('a read posting is scored without the skills it accepts another one for, as in the fit check (#357)', async () => {
+    const now = new Date()
+    const { cookie } = await signUp()
+    const line = 'Experience with Django, Flask or FastAPI.'
+    const posting = { firstSeen: new Date(now.getTime() - HOUR), title: 'Senior Engineer', technologies: ['python', 'django', 'flask', 'fastapi', 'aws'], description: `Python and AWS. ${line}` }
+    await addJob('read', posting)
+    await addJob('unread', posting)
+    await addReading('read', [requirement('required_skill', 'Django, Flask or FastAPI', line)], now)
+
+    const digest = (await request(app).get('/me/today').set('Cookie', cookie)).body as DigestResponse
+    assert.deepEqual(ids(digest.worthApplying), ['read'])
+    assert.deepEqual(digest.worthApplying[0].fit.missingSkills, ['aws'])
+    assert.equal(digest.worthApplying[0].why, 'Strong fit (77/100): uses Python, Django; also asks for AWS.')
+    // Not read yet: every technology counts, as on the job lists
+    assert.deepEqual(digest.notChecked[0].fit.missingSkills, ['flask', 'fastapi', 'aws'])
+    assert.equal(digest.notChecked[0].fit.score, 58)
   })
 
   test('narrows the new jobs to the ones that match a saved search, when there are any', async () => {

@@ -13,8 +13,8 @@ import { RecommendationModel, type RankFilters } from '../models/recommendation.
 import { SavedSearchModel } from '../models/saved-search.js'
 import { jobFiltersSchema } from '../schemas/job.js'
 import type { DigestJob, DigestResponse, FitVerdict, QuotedRequirement, RecommendedJob } from '../types.js'
-import { either, type FitCandidate } from '../utils/fit.js'
-import { decide, findingsFor, jobRequirementsSchema, labelFor, scoreVerdict, unanswered, type Finding, type JobRequirements } from '../utils/requirements.js'
+import { either, scoreFit, type FitCandidate } from '../utils/fit.js'
+import { acceptedInstead, decide, findingsFor, jobRequirementsSchema, labelFor, scoreVerdict, unanswered, type Finding, type JobRequirements } from '../utils/requirements.js'
 
 // Postings per user the digest looks at closely: the agent reads at most this many per digest
 export const SHORTLIST_SIZE = 10
@@ -95,15 +95,21 @@ export async function assemble (candidate: FitCandidate, ranked: readonly Recomm
   const ruledOut: DigestJob[] = []
   const notChecked: DigestJob[] = []
 
-  for (const job of ranked) {
-    const band = scoreVerdict(job.fit.score)
-    const reading = readings.get(job.id)
+  for (const listed of ranked) {
+    const reading = readings.get(listed.id)
     if (!reading) {
-      if (GOOD.has(band)) notChecked.push({ ...job, verdict: null, why: why(job, band), ruledOutBy: null, toCheck: [] })
+      const band = scoreVerdict(listed.fit.score)
+      if (GOOD.has(band)) notChecked.push({ ...listed, verdict: null, why: why(listed, band), ruledOutBy: null, toCheck: [] })
       continue
     }
 
     const findings = findingsFor(reading.requirements, candidate)
+    // The fit check's score: without the skills whose choice the user meets another way (#357). The
+    // shortlist was ranked by the posting's technologies alone, and keeps that order
+    const leftOut = acceptedInstead(listed, findings, candidate)
+    const technologies = listed.technologies.filter((slug) => !leftOut.includes(slug))
+    const job = leftOut.length === 0 ? listed : { ...listed, fit: scoreFit({ ...listed, technologies }, candidate) }
+    const band = scoreVerdict(job.fit.score)
     const mismatch = job.fit.workplaceMatch === 'mismatch'
       ? `the job is ${job.workplace}, you want ${either(candidate.workplaces)}.`
       : null

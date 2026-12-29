@@ -974,6 +974,12 @@ counted as wrong. The case now lists `experience` in `alsoOk`, and all three run
 with `uv run fit-eval --regrade <run>.jsonl` (no model calls): the `qwen3:8b` numbers above don't
 change, and `gpt-oss-120b`'s precision goes from 95% to 100%.
 
+**Judging again without the model (#357, 2026-12-29).** The change is in the comparison only: the
+prompt and what the model reads are the same. So the recorded readings of 23 of the 24 postings
+(`digest_readings.json`, `qwen3-8b-16k`; `inject-perfect` has none) were compared again with the old
+and the new rules and graded with fit-eval's own code. The two results are identical: recall 20/20,
+precision 21/21, verdicts 23/23.
+
 #### Free Gemini models (#94, for #153), prompt v2 (2026-12-09)
 
 One run each on Google's OpenAI-compatible endpoint (free tier), same 24 cases (digest
