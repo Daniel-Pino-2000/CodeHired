@@ -15,29 +15,15 @@ import type { Mailer } from '../alerts/mailer.js'
 import type { CallBudget } from '../ingest/budget.js'
 import { DigestModel, utcDay } from '../models/digest.js'
 import { DigestSaveModel } from '../models/digest-save.js'
-import { ProfileModel } from '../models/profile.js'
 import { RecommendationModel } from '../models/recommendation.js'
 import { educationOf } from '../models/resume.js'
 import { toIsoSeconds } from '../utils/dates.js'
-import type { FitCandidate } from '../utils/fit.js'
-import { assemble, isEmpty, searchFilters, shortlist } from './build.js'
+import { assemble, candidateOf, isEmpty, searchFilters, shortlist } from './build.js'
 import { renderDigestEmail } from './email.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 // However long a subscriber went without a digest, it lists at most a week of new jobs
 const MAX_LOOKBACK_DAYS = 7
-
-async function candidateOf (userId: number): Promise<FitCandidate> {
-  const profile = await ProfileModel.get(userId)
-  return {
-    skills: profile.skills,
-    levels: profile.desiredLevels,
-    workplaces: profile.desiredWorkplaces,
-    location: profile.location,
-    yearsOfExperience: profile.yearsOfExperience,
-    otherSkills: profile.otherSkills
-  }
-}
 
 export interface PrepareSummary {
   due: number

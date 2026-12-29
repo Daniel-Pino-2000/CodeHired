@@ -9,6 +9,7 @@
 //    good scores whose posting the agent hasn't read yet. No model writes any of it.
 import { db } from '../db/database.js'
 import { technologyLabel } from '../ingest/technologies.js'
+import { ProfileModel } from '../models/profile.js'
 import { RecommendationModel, type RankFilters } from '../models/recommendation.js'
 import { SavedSearchModel } from '../models/saved-search.js'
 import { jobFiltersSchema } from '../schemas/job.js'
@@ -26,6 +27,20 @@ export const MAX_NOT_CHECKED = 3
 const READING_TTL_SECONDS = 30 * 24 * 3600
 
 const GOOD: ReadonlySet<FitVerdict> = new Set(['strong', 'possible'])
+
+// What the digest compares jobs with, for the email and the Today view alike: built only here, so
+// the two can't disagree about a job (#375)
+export async function candidateOf (userId: number): Promise<FitCandidate> {
+  const profile = await ProfileModel.get(userId)
+  return {
+    skills: profile.skills,
+    levels: profile.desiredLevels,
+    workplaces: profile.desiredWorkplaces,
+    location: profile.location,
+    yearsOfExperience: profile.yearsOfExperience,
+    otherSkills: profile.otherSkills
+  }
+}
 
 // The user's saved searches (#22) as job filters. The profile's skills say what the user works
 // with; these say what else they want (a place, a salary, a company...), so a new job must match

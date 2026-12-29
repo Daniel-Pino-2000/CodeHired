@@ -1,9 +1,8 @@
 import type { Request, Response } from 'express'
 import { z } from 'zod'
-import { buildDigest, searchFilters } from '../digest/build.js'
+import { buildDigest, candidateOf, searchFilters } from '../digest/build.js'
 import { DigestSaveModel } from '../models/digest-save.js'
 import { DigestModel } from '../models/digest.js'
-import { ProfileModel } from '../models/profile.js'
 import { educationOf } from '../models/resume.js'
 import { DIGEST_FREQUENCIES } from '../types.js'
 import { toIsoSeconds } from '../utils/dates.js'
@@ -28,8 +27,7 @@ export class DigestController {
     }
     const now = new Date()
     const since = toIsoSeconds(new Date(now.getTime() - Number(query.data.days) * 24 * HOUR_MS))
-    const profile = await ProfileModel.get(req.user!.id)
-    const candidate = { skills: profile.skills, levels: profile.desiredLevels, workplaces: profile.desiredWorkplaces }
+    const candidate = await candidateOf(req.user!.id)
     const digest = await buildDigest(candidate, await searchFilters(req.user!.id), since, toIsoSeconds(now), now, await educationOf(req.user!.id))
     return res.json({ ...digest, toConfirm: await DigestSaveModel.pending(req.user!.id, now) })
   }
