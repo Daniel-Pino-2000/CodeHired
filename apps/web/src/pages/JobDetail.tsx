@@ -5,6 +5,7 @@ import { errorStatus } from '../services/api.ts'
 import { useJob } from '../hooks/useJobs.ts'
 import { useReturnAfterApply } from '../hooks/useReturnAfterApply.ts'
 import {
+  daysSince,
   employmentTypeLabel,
   formatDate,
   formatSalary,
@@ -47,6 +48,9 @@ function ExternalLink ({ href, className, onClick, children }: ExternalLinkProps
   )
 }
 
+// From this many days on, a job whose source never reports closings carries a warning (#364)
+const MAY_HAVE_CLOSED_AFTER_DAYS = 7
+
 export default function JobDetailPage () {
   // The route always has one
   const { id = '' } = useParams()
@@ -86,6 +90,7 @@ function JobDetail ({ job }: { job: JobDetailData }) {
   const publisher = source && sourceLabel(source)
   const applying = useReturnAfterApply()
   const aiPaused = useAiPaused()
+  const age = daysSince(job.createdAt)
 
   return (
     <>
@@ -118,6 +123,13 @@ function JobDetail ({ job }: { job: JobDetailData }) {
             : <p className={styles.sample}>Sample job: there is no posting to apply to</p>}
         </div>
       </header>
+
+      {/* Before the fit check and the tailoring, which would be wasted on a job that is gone */}
+      {source && !job.reportsClosing && age >= MAY_HAVE_CLOSED_AFTER_DAYS && (
+        <p className={styles.mayHaveClosed}>
+          Posted {age} days ago on {publisher}. It may have closed: <ExternalLink href={source.url}>check the posting</ExternalLink> before you tailor your resume.
+        </p>
+      )}
 
       <ApplicationPrompt job={job} asking={applying.asking} onDismiss={applying.dismiss} />
 

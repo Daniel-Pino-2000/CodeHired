@@ -200,6 +200,10 @@ export function normalizeJSearchJob (job: JSearchJob): NormalizedJobInput {
   }
 }
 
+// Of 11 jobs opened by hand on 2026-12-29, 1 of 4 was gone in the first week, 3 of 6 at 8 to 11
+// days and the only one older than that (24 days): no longer lived than Adzuna's (#364)
+export const JSEARCH_CLOSE_AFTER_DAYS = 14
+
 export interface JSearchOptions {
   // Retries would spend credits the budget never counted, so the default client makes none. A
   // search that fails is not sent again either: the next query costs the same counted credit (#278)
@@ -231,6 +235,7 @@ export function createJSearchSource ({
     priority: SOURCE_PRIORITY.jsearch,
     snippetOnly: true,
     seesOnlyRecentJobs: true,
+    closeAfterDays: JSEARCH_CLOSE_AFTER_DAYS,
     requiredEnv: JSEARCH_ENV,
     minHoursBetweenRuns: JSEARCH_MIN_HOURS_BETWEEN_RUNS,
     async * fetchJobs ({ logger, warnings }) {

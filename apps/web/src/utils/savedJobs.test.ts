@@ -17,6 +17,7 @@ const listedJob = (id: string): Job => ({
   technologies: [],
   description: 'Build things.',
   descriptionIsSnippet: false,
+  reportsClosing: true,
   createdAt: '2026-11-01T00:00:00Z',
   postedAt: null,
   closesAt: null,

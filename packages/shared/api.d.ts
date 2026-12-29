@@ -34,6 +34,9 @@ export interface Job {
   description: string
   // True when the source only gave a snippet: the full description is on the original posting
   descriptionIsSnippet: boolean
+  // False when the source never says that a job closed (Adzuna, Jooble, JSearch): an older one may
+  // be gone although it is still listed
+  reportsClosing: boolean
   // When the job was posted, or when CodeHired first saw it if the source has no date
   createdAt: string
   // The posting date the source gave, when it gave one

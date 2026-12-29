@@ -63,6 +63,9 @@ export function timeAgo (isoDate: string) {
   return relativeTime.format(Math.trunc(days / 30), 'month')
 }
 
+// Whole days since then, rounded down
+export const daysSince = (isoDate: string) => Math.floor((Date.now() - new Date(isoDate).getTime()) / DAY_MS)
+
 // A calendar date from the API (YYYY-MM-DD, no time zone) as "Dec 2, 2026". Read as a local date:
 // `new Date('2026-12-02')` would be midnight UTC, the day before in the Americas.
 export function formatCalendarDate (date: string) {

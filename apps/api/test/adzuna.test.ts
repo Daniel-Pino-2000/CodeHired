@@ -254,6 +254,7 @@ describe('Adzuna jobs in the API', () => {
       credit: { text: 'Jobs by Adzuna', url: 'https://www.adzuna.com' }
     })
     assert.equal(job.descriptionIsSnippet, true)
+    assert.equal(job.reportsClosing, false)
   })
 })
 
