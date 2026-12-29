@@ -13,10 +13,12 @@ from codehired_agent.evals.sample_demo import (
     CountingProvider,
     SampleInput,
     rejudge,
+    with_tailoring,
 )
 from codehired_agent.evals.tailor_eval import DEFAULT_CASES, load_cases
 from codehired_agent.providers.base import ChatResponse, ProviderRateLimited
 from codehired_agent.providers.scripted import ScriptedProvider, answer
+from codehired_agent.tailor import Tailoring
 
 
 def saved() -> dict[str, Any]:
@@ -146,3 +148,18 @@ def test_rejudging_changes_only_what_code_decides() -> None:
     assert [{k: f[k] for k in model_read} for f in out["fitCheck"]["findings"]] == [
         {k: f[k] for k in model_read} for f in stale["fitCheck"]["findings"]
     ]
+
+
+def test_tailoring_again_changes_only_the_tailoring_and_what_it_took() -> None:
+    sample = saved()
+    old = Tailoring.model_validate(sample["tailoring"])
+    new = old.model_copy(update={"input_tokens": old.input_tokens + 100, "removed": []})
+
+    out = with_tailoring(sample, new, 2, datetime(2026, 12, 29, tzinfo=UTC))
+
+    assert out["tokens"] == sample["tokens"] + 100
+    assert out["modelRequests"] == sample["modelRequests"]
+    assert out["generatedAt"] == "2026-12-29T00:00:00+00:00"
+    assert out["tailoring"]["removed"] == []
+    for key in ("resume", "fitCheck", "questions", "job", "profile"):
+        assert out[key] == sample[key]

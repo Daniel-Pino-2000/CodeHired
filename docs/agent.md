@@ -448,12 +448,9 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    replaces, `replaces` in the answer), a new line (`add`, placed `after` a line, or last under a
    role, education entry or section), and, from a reviewed resume only, the skills list as it
    should read (`skills`, at most one: reordered, trimmed, or with a skill a line or an answer
-   shows). The letter is asked for as one plain sentence per line or answer (prompt v6,
-   [#282](https://github.com/Daniel-Pino-2000/CodeHired/issues/282)): what that line says, with
-   the employer or project named, and then stop. A long resume's letter chooses the lines closest to
-   the posting (v7, #318). No "demonstrating..." tail, no adjective the
-   line doesn't use, no years added up. Its length comes from restating more lines, so the checks
-   below have almost nothing to remove, and a short resume's letter is about as long as it allows.
+   shows). The letter is asked for as a case for this candidate and this job (prompt v8,
+   [#349](https://github.com/Daniel-Pino-2000/CodeHired/issues/349)): see [the letter](#a-letter-that-makes-a-case-349).
+   Still no "demonstrating..." tail, no adjective the line doesn't use, no years added up (#282).
 4. **Code checks** (`codehired_agent/claims.py`), per letter sentence and per suggestion: every
    number (`40%`, `2019`, `two`), month, technology (the job tagger's dictionary), capitalised name
    in mid-sentence (employers, schools, certifications) and link must appear in a cited source. The
@@ -468,15 +465,71 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    ([below](#what-a-line-claims-beyond-its-sources-135)): a word that claims a bigger role, more
    skill or more credit than every cited source ("led" from "helped", "architected" from "used",
    "expert" from "familiar with"), and a team's result written as the candidate's own.
+   What a letter says of the job is checked apart, by code alone, against the posting
+   ([the letter](#a-letter-that-makes-a-case-349)).
 5. **Verify**: a second model call sees each remaining item with only its sources, and the role
-   and company it is for, never the posting's description (so the posting can't talk to it), and
-   answers supported or not for each. Anything it
-   doesn't confirm, or skips, is removed. For a skills list it reads only the names the list
+   and company it is for, never the posting's description or a sentence about it (so the posting
+   can't talk to it), and answers supported or not for each. Anything it doesn't confirm, or skips, is removed. For a skills list it reads only the names the list
    adds; if it doesn't confirm them, they go and the new order stays. A list that only reorders
    or drops names claims nothing new and isn't sent. A letter sentence that leans on the one
    before ("It cut load time by 30%", "My work there...") comes with that sentence and its
    sources ([below](#what-a-line-claims-beyond-its-sources-135)). If its answer can't be read
    after one retry, the request fails and nothing is shown: the check fails closed.
+
+#### A letter that makes a case (#349)
+
+The letters used to be true and not worth sending: the resume again, one "At X, I..." per line, and
+nothing about this job. What the prompt asks for now follows what career centers agree on (the
+guides of the University of Illinois, Miami University and Utah State University, read in December
+2026), in our own words:
+
+- **Open with the role, the company and the strongest work for it**, in the same paragraph.
+- **Say why this job**: one or two sentences on what the company builds or the role needs, from the
+  posting, each followed by the work that answers it.
+- **Tell two or three pieces of work, don't list the resume**: what was needed, what the candidate
+  did, what came of it, as far as the line says.
+- **Close** with what there is to discuss, a call to action and thanks.
+- 200 to 350 words in 3 to 5 short paragraphs when the resume has that much to say, sentences that
+  open in different ways, no stock phrases, flattery, motives or apology.
+
+**Two kinds of claim, two checks** (`letters.py`). Each sentence is split into what it says of the
+job and what it says of the candidate, also when both share a sentence ("The role centers on Django
+services, and at Hooli I built..."):
+
+- **About the job:** code looks its words up in the posting, and finds the line itself, so the model
+  cites nothing. Every word of a statement must come from one line of the posting (a list of what
+  the role asks for may use several). Removed: a fact the posting doesn't give, its numbers (a
+  reader could take them for the candidate's), its praise of itself, a technology the candidate
+  doesn't show, and anything from a line that says no, holds a link or speaks to an AI. "The role requires
+  Redis" of a plus becomes "The role also looks for Redis". The page shows the posting's line under
+  the paragraph, next to the resume's.
+- **About the candidate:** all the checks above and the verifier, with the resume and the answers as
+  the only sources. **The posting is never one**: this half is checked without it, and the verifier
+  reads neither the posting nor the other half. Two words side by side that only the posting has ("I
+  built freight planning software", for a company that builds it) remove the sentence (`borrowed`).
+- **Never in a letter** (`flaw`): how well the candidate fits, a feeling or motive, a stock phrase,
+  an apology for a gap, unless the candidate's own lines use the words. A last clause that ties the
+  work to the job (", the kind of services this role needs") and empty words ("scalable", "robust")
+  are cut and the sentence stays. Work the letter already told is not told again (`tells_again`).
+- **A number keeps what it counts** (`miscounted`). For a posting that wants "evaluation sets that
+  catch made-up answers", the model wrote "zero fabricated answers" of a line that says "0 made-up
+  quotes", and the verifier passed it. When the thing counted is the posting's word and no line
+  counts it, that clause is cut, or the sentence or resume change removed.
+- **A resume line keeps its verb.** A change that turns "Wrote Cypress tests" into "Cypress tests were
+  written" is removed: it hides who did the work.
+
+**It stays a letter when something is removed** (`_whole_letter`). Code gives back what is missing,
+in words that claim nothing new: the opening ("I am applying for the X role at Y."), up to three of
+the resume's own lines as sentences when fewer than two about the candidate's work are left, up to
+two of the next closest job or project when the letter tells of only one, "The role calls for X and
+Y." with technologies both the posting and the letter's work name, and the close. When the work a
+sentence about the job introduced is removed, what the company does moves before other work, and a
+need goes. A letter under 200 words, of a resume that has plenty left, gets up to three more lines
+that show a technology the posting asks for (`_with_more_work`); at least half of the resume's lines
+always stay out. A short resume gives a short letter.
+
+**A long posting** keeps the sentence that says what the company does ("Acme builds...") when it is
+cut to fit the minute's tokens (`tools/posting.py`), so the letter has something to say of it.
 
 **When and where the work was done (#318).** A live letter said "I have been a tutor since..." of a
 job that had ended, put one employer's work under another's name, and left out the projects closest
@@ -543,8 +596,8 @@ it is ("Before that, ...", "It ...").
 The page says "No change to your resume passed the checks" only when the checks removed one, and
 "The AI suggested no change to your resume this time" when there was none.
 
-The answer holds the letter (code adds "Dear Hiring Manager," and "Sincerely,"; at most 400 words
-of body, about one page), the changes, every removed part with the check and the reason, and
+The answer holds the letter (code adds "Dear Hiring Manager," and "Sincerely,"; at most 330 words
+and the close, about one page), the changes, every removed part with the check and the reason, and
 the cited source lines (and the line each new line follows), which the page shows under each
 paragraph and change. **Nothing is stored**: the user edits, copies and downloads what they want. The resume's text and the answers are never logged; the
 only log line is the request's token count.

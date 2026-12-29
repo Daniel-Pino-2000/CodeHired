@@ -13,7 +13,7 @@ at most those lines in, inside the same markers and warnings as before (tools/jo
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from codehired_agent.claims import split_sentences
@@ -96,6 +96,14 @@ _INITIALS = re.compile(r"\b(?:[A-Z]\.[A-Z]|St|e\.g|i\.e)\.$")
 MAX_HEADING_CHARS = 80
 # A paragraph longer than this is picked from sentence by sentence
 _LONG_LINE = 280
+# What a company does, after its name or "we"
+_DOES = re.compile(
+    r"(?:is (?:an?|the)|builds?|makes?|provides?|helps?|develops?|creates?|offers?|operates?|runs?"
+    r"|designs?|delivers?|building|making|helping|developing|creating)\b"
+)
+# The sentence that says so is kept when it is this short and there is room for the rest
+_COMPANY_TOKENS = 60
+_ROOM_FOR_COMPANY = 400
 
 
 @dataclass
@@ -111,9 +119,10 @@ class _Piece:
     names_technology: bool
 
 
-def work_and_requirements(description: str, max_tokens: int) -> str:
+def work_and_requirements(description: str, max_tokens: int, company: str = "") -> str:
     """`description` (plain text, from `untrusted_text`) when it is at most `max_tokens` long, as
-    `estimated_tokens` counts; else what it says of the work and asks for that fits."""
+    `estimated_tokens` counts; else what it says of the work and asks for that fits, and the
+    sentence that says what `company` does, for the letter (#349)."""
     if estimated_tokens(description) <= max_tokens:
         return description
     lines = [line.strip() for line in description.splitlines() if line.strip()]
@@ -125,6 +134,10 @@ def work_and_requirements(description: str, max_tokens: int) -> str:
         (p for p in pieces if p.part != "aside"),
         key=lambda p: (_RANK[p.part], not p.names_technology),
     )
+    if company and max_tokens >= _ROOM_FOR_COMPANY:
+        does = _what_it_does(pieces, company)
+        # Without its heading: "About us" says nothing
+        ranked = [replace(p, heading=None) for p in does] + [p for p in ranked if p not in does]
     for piece in ranked:
         cost = estimated_tokens(piece.text) + 1
         new_heading = piece.heading is not None and piece.heading not in headings
@@ -140,6 +153,24 @@ def work_and_requirements(description: str, max_tokens: int) -> str:
         # Nothing to pick between: one endless sentence, or only asides
         return _first_words(description, max_tokens)
     return _in_order(kept, headings, lines)
+
+
+def _what_it_does(pieces: Sequence[_Piece], company: str) -> list[_Piece]:
+    """The first short sentence like "<company> builds..." or "We help...", as a list."""
+    says = re.compile(
+        rf"^(?:(?:at|here at) {re.escape(company)}, we|{re.escape(company)}|we)(?:['’]re)? "
+        rf"(?:\w+ )?{_DOES.pattern}",
+        re.IGNORECASE,
+    )
+    for piece in pieces:
+        if (
+            says.match(piece.text)
+            and not _ASIDE_LINE.search(piece.text)
+            and not _ASKS.search(piece.text)
+            and estimated_tokens(piece.text) <= _COMPANY_TOKENS
+        ):
+            return [piece]
+    return []
 
 
 def _pieces(lines: Sequence[str]) -> list[_Piece]:

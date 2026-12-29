@@ -44,6 +44,14 @@ def test_every_requirement_is_kept_and_nothing_about_benefits_or_scams() -> None
         assert aside not in kept
 
 
+def test_what_the_company_does_is_kept_for_the_letter() -> None:
+    kept = work_and_requirements(POSTING, 750, "Northquay")
+
+    assert kept.startswith("Northquay is the shipping software company behind the Harborline")
+    assert [line for line in REQUIREMENTS if line not in kept] == []
+    assert "raised" not in kept
+
+
 def test_with_little_room_the_requirements_come_before_the_work() -> None:
     kept = work_and_requirements(POSTING, 250)
 

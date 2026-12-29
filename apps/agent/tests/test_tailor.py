@@ -5,6 +5,7 @@ import json
 import re
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
+from functools import partial
 from typing import Any
 
 import pytest
@@ -50,6 +51,8 @@ Backend Engineer, Initech, 2020 - 2024
 Education: BSc Computer Science, State University
 """
 TODAY = date(2026, 12, 26)
+# What the checks leave of the model's text, without the sentences code adds to a letter (#349)
+checked_only = partial(tailor, complete=False)
 JOB = JobDetail.model_validate(
     job_detail_json(
         title="Senior Python Engineer",
@@ -101,13 +104,12 @@ async def test_keeps_supported_text_and_shows_what_each_check_removed() -> None:
                 ("C1", True, ""),
                 ("C2", True, ""),
                 ("C3", True, ""),
-                ("C4", False, "a perfect fit"),
                 ("S1", False, "billing-ready"),
             ),
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, token_budget=50_000)
 
     assert [p.text for p in result.cover_letter] == [
         "I am applying for the Senior Python Engineer role at Acme. At Initech I built Python "
@@ -119,14 +121,14 @@ async def test_keeps_supported_text_and_shows_what_each_check_removed() -> None:
     removed = [(r.part, r.by, r.text) for r in result.removed]
     assert removed == [
         ("cover_letter", "code", "I also ran Kafka at Google."),
+        ("cover_letter", "code", "I am a perfect fit for this team."),
         ("suggestion", "code", "Designed payment systems"),
         ("suggestion", "code", "Tuned PostgreSQL and Kafka pipelines"),
         ("suggestion", "code", "Rephrased to mention Postgres indexes"),
-        ("cover_letter", "verifier", "I am a perfect fit for this team."),
         ("suggestion", "verifier", "Built Python billing-ready REST APIs on AWS"),
     ]
     assert "Kafka" in result.removed[0].reason and "Google" in result.removed[0].reason
-    assert result.removed[1].reason == NOT_A_LINE_CHANGE
+    assert result.removed[2].reason == NOT_A_LINE_CHANGE
     assert {s.id for s in result.sources} == {"L2", "L3", "L4"}
     assert result.greeting == "Dear Hiring Manager," and result.closing == "Sincerely,"
     assert result.input_tokens == 200
@@ -136,7 +138,7 @@ async def test_the_model_never_sees_contact_details_and_the_verifier_never_sees_
     None
 ):
     provider = ScriptedProvider([GENERATED, verdicts()])
-    await tailor(provider, JOB, RESUME, token_budget=50_000)
+    await checked_only(provider, JOB, RESUME, token_budget=50_000)
 
     generate, verify = (r.messages[-1].content for r in provider.requests)
     for text in (generate, verify):
@@ -151,7 +153,7 @@ async def test_the_model_never_sees_contact_details_and_the_verifier_never_sees_
 
 async def test_an_item_the_verifier_skips_is_removed() -> None:
     provider = ScriptedProvider([GENERATED, verdicts(("C1", True, ""))])
-    result = await tailor(provider, JOB, RESUME, token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, token_budget=50_000)
     assert [p.text for p in result.cover_letter] == [
         "I am applying for the Senior Python Engineer role at Acme."
     ]
@@ -173,7 +175,7 @@ async def test_answers_are_sources_and_no_answer_is_not() -> None:
             verdicts(("C1", True, "")),
         ]
     )
-    result = await tailor(provider, JOB, RESUME, facts, token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, facts, token_budget=50_000)
     assert result.cover_letter[0].sources == ["A1"]
     assert result.answers_used == 1
     assert [s.text for s in result.sources] == ["Kafka: Ran Kafka consumers at Initech"]
@@ -182,13 +184,13 @@ async def test_answers_are_sources_and_no_answer_is_not() -> None:
 async def test_fails_closed_when_the_verifier_answer_cannot_be_read() -> None:
     provider = ScriptedProvider([GENERATED, answer("not json"), answer("still not")])
     with pytest.raises(TailorError, match="nothing is shown"):
-        await tailor(provider, JOB, RESUME, token_budget=50_000)
+        await checked_only(provider, JOB, RESUME, token_budget=50_000)
 
 
 async def test_an_empty_resume_is_refused_before_any_model_call() -> None:
     provider = ScriptedProvider([])
     with pytest.raises(TailorError, match="no text"):
-        await tailor(provider, JOB, "  \n ", token_budget=50_000)
+        await checked_only(provider, JOB, "  \n ", token_budget=50_000)
     assert provider.requests == []
 
 
@@ -289,7 +291,7 @@ async def test_tailors_from_the_structured_resume_citing_bullets_and_their_roles
         ]
     )
 
-    result = await tailor(
+    result = await checked_only(
         provider,
         JOB,
         RESUME,
@@ -336,7 +338,7 @@ async def test_citing_a_role_checks_the_lines_under_it() -> None:
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
 
     assert result.cover_letter[0].sources == ["r1", "b2", "b3"]
     verify = provider.requests[1].messages[-1].content
@@ -467,7 +469,7 @@ async def test_adds_a_line_after_the_one_it_names_or_last_under_a_role() -> None
         ]
     )
 
-    result = await tailor(
+    result = await checked_only(
         provider, JOB, RESUME, [KAFKA, REDIS], reviewed=REVIEWED, token_budget=50_000
     )
 
@@ -506,7 +508,9 @@ async def test_the_skills_list_gains_only_what_a_line_or_an_answer_states() -> N
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, [KAFKA], reviewed=REVIEWED, token_budget=50_000)
+    result = await checked_only(
+        provider, JOB, RESUME, [KAFKA], reviewed=REVIEWED, token_budget=50_000
+    )
 
     [skills] = result.suggestions
     assert skills.kind == "skills" and skills.replaces == "k1"
@@ -580,7 +584,9 @@ async def test_a_skills_list_written_with_odd_hyphens_loses_no_skill() -> None:
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, [fact], reviewed=reviewed, token_budget=50_000)
+    result = await checked_only(
+        provider, JOB, RESUME, [fact], reviewed=reviewed, token_budget=50_000
+    )
 
     assert [s.skills for s in result.suggestions] == [
         ["Objective-C", "scikit-learn", "Swift", "Python"]
@@ -606,7 +612,9 @@ async def test_a_skills_list_the_verifier_rejects_keeps_its_order_without_the_ne
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, [KAFKA], reviewed=REVIEWED, token_budget=50_000)
+    result = await checked_only(
+        provider, JOB, RESUME, [KAFKA], reviewed=REVIEWED, token_budget=50_000
+    )
 
     assert [(s.skills, s.sources) for s in result.suggestions] == [
         (["AWS", "Python", "PostgreSQL"], ["k1"])
@@ -628,7 +636,7 @@ async def test_a_skills_change_that_describes_itself_is_removed_as_such() -> Non
             ),
         ]
     )
-    result = await tailor(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
     assert result.suggestions == []
     assert [r.reason for r in result.removed] == [EDIT_NOTE]
 
@@ -646,7 +654,7 @@ async def test_a_reordered_skills_list_needs_no_check() -> None:
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
 
     assert [s.skills for s in result.suggestions] == [["PostgreSQL", "Python", "AWS"]]
     # Nothing new to check, so no verifier call
@@ -672,7 +680,7 @@ async def test_from_the_file_lines_a_line_can_be_added_but_there_is_no_skills_li
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, [KAFKA], token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, [KAFKA], token_budget=50_000)
 
     assert [(s.kind, s.after) for s in result.suggestions] == [("add", "L3")]
     # The line it goes after is listed, so the page can check the file still has it
@@ -706,7 +714,7 @@ async def test_tailoring_keeps_a_new_line_from_one_line_but_not_a_technology_lab
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, [KAFKA], token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, [KAFKA], token_budget=50_000)
 
     assert [s.text for s in result.suggestions] == ["Built Python APIs at Initech"]
     assert [r.text for r in result.removed] == ["Kafka: ran consumers at Initech"]
@@ -740,7 +748,7 @@ async def test_a_sentence_that_leans_on_the_one_before_is_checked_with_it() -> N
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, token_budget=50_000)
 
     verify = provider.requests[1].messages[-1].content
     item = verify[verify.index("Item C2:") :]
@@ -781,7 +789,7 @@ async def test_a_sentence_goes_with_the_one_it_leans_on() -> None:
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, token_budget=50_000)
 
     verify = provider.requests[1].messages[-1].content
     # The sentence that only names the job is kept without the verifier (#205)
@@ -822,19 +830,20 @@ async def test_a_sentence_that_only_names_the_job_is_kept_without_the_verifier()
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, token_budget=50_000)
 
     verify = provider.requests[1].messages[-1].content
     assert "Item C1:" not in verify
     # The sentence leaning on it is still checked, with it as context
     assert (
         "Item C2: It would let me build on my Python REST APIs at Initech.\n"
-        "Sentence before it (context only, not a source): I am excited to apply for the Senior "
-        "Python Engineer role at Acme.\n"
+        "Sentence before it (context only, not a source): I am applying for the Senior Python "
+        "Engineer role at Acme.\n"
     ) in verify
     assert [p.text for p in result.cover_letter] == [
-        "I am excited to apply for the Senior Python Engineer role at Acme. It would let me build "
-        "on my Python REST APIs at Initech."
+        # Without the feeling the resume doesn't give (#349)
+        "I am applying for the Senior Python Engineer role at Acme. It would let me build on my "
+        "Python REST APIs at Initech."
     ]
     assert result.removed == []
 
@@ -853,7 +862,7 @@ async def test_a_sentence_that_names_the_job_and_adds_a_claim_goes_to_the_verifi
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, token_budget=50_000)
 
     assert "Item C1: I am applying" in provider.requests[1].messages[-1].content
     assert result.cover_letter == []
@@ -878,7 +887,7 @@ async def test_a_stronger_role_or_a_teams_result_is_removed_by_code() -> None:
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, token_budget=50_000)
 
     assert [s.text for s in result.suggestions] == [
         "Reduced Postgres query time by 35% with indexes"
@@ -889,18 +898,20 @@ async def test_a_stronger_role_or_a_teams_result_is_removed_by_code() -> None:
     ]
 
 
-# --- The letter as prompt v6 asks for it (#282) -------------------------------------------------
+# --- The letter the prompt asks for (#282, #349) -------------------------------------------------
 
 
 @pytest.mark.parametrize("structured", [True, False])
-def test_the_prompt_asks_for_one_plain_sentence_per_line(structured: bool) -> None:
-    text = tailor_prompt(structured=structured)
+def test_the_prompt_asks_for_a_case_and_nothing_past_the_lines(structured: bool) -> None:
+    text = " ".join(tailor_prompt(structured=structured).split())
 
     assert "$" not in text
-    assert "one plain sentence per line" in text
+    assert "the case for this candidate and this job" in text
+    assert "What the job needs is never something the candidate did" in text
     assert "Nothing after the line's facts" in text
-    assert "No time added up" in text
-    assert "never pad it" in text
+    assert "Never add up years of experience" in text
+    # Nothing the user has to fill in or finish
+    assert "ready to send" in text
 
 
 DATED_RESUME = """Ana Smith | ana.smith@example.com
@@ -940,7 +951,7 @@ async def test_a_letter_that_restates_each_line_passes_the_code_checks_whole() -
         [letter(*paragraphs), verdicts(*((f"C{n}", True, "") for n in range(2, 9)))]
     )
 
-    result = await tailor(provider, JOB, DATED_RESUME, token_budget=50_000)
+    result = await checked_only(provider, JOB, DATED_RESUME, token_budget=50_000)
 
     assert [p.text for p in result.cover_letter] == [text for text, _ in paragraphs]
     assert result.removed == []
@@ -969,7 +980,7 @@ async def test_one_paragraph_a_sentence_becomes_one_for_each_job() -> None:
         [letter(*paragraphs), verdicts(*((f"C{n}", True, "") for n in range(2, 8)))]
     )
 
-    result = await tailor(provider, JOB, DATED_RESUME, token_budget=50_000)
+    result = await checked_only(provider, JOB, DATED_RESUME, token_budget=50_000)
 
     # What was past the fifth joined it, so a long letter ended in one block (#318)
     apply, now_at, apis, queries, flask, degree, close = [text for text, _ in paragraphs]
@@ -1014,7 +1025,7 @@ async def test_a_change_that_repeats_its_line_is_skipped_with_or_without_the_bul
         ]
     )
 
-    result = await tailor(provider, JOB, resume, token_budget=50_000)
+    result = await checked_only(provider, JOB, resume, token_budget=50_000)
 
     # A kept change comes without the bullet; the minus of "-5%" is no bullet
     assert [(s.replaces, s.text) for s in result.suggestions] == [
@@ -1090,7 +1101,7 @@ async def written(
     facts: Sequence[ResumeFact] = (),
 ) -> Tailoring:
     provider = Approving(letter((" ".join(sentences), []), suggestions=suggestions))
-    return await tailor(
+    return await checked_only(
         provider, AI_JOB, resume, facts, reviewed=reviewed, token_budget=50_000, now=now
     )
 
@@ -1119,7 +1130,7 @@ async def test_a_letter_of_single_sentences_names_each_project_once_in_its_own_p
         ("I would welcome the chance to discuss this work with you.", []),
     ]
     provider = Approving(letter(*sentences))
-    result = await tailor(provider, AI_JOB, GRADUATE, token_budget=50_000, now=now)
+    result = await checked_only(provider, AI_JOB, GRADUATE, token_budget=50_000, now=now)
 
     assert [p.text for p in result.cover_letter] == [
         "I am applying for the AI Engineer role at Acme.",
@@ -1540,7 +1551,7 @@ async def test_what_the_model_wrote_has_plain_characters_everywhere() -> None:
         ]
     )
 
-    result = await tailor(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
+    result = await checked_only(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
 
     assert [p.text for p in result.cover_letter] == [
         "At Initech I built low-latency Python REST APIs on AWS."

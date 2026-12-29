@@ -541,6 +541,8 @@ def _same_name(first: Entry, second: Entry) -> bool:
 
 
 _OPENS_WITH_I = re.compile(r"^I\s+(?:also\s+)?(?=[a-z])")
+# "The nightly reports took 6 hours" and "When reports took 6 hours, I...": a place fits in front
+_OPENS_WITH_WORK = re.compile(r"^(?:The|A|An|My|When|To|After|Because|With|Each|Every)\s+(?=\S)")
 
 
 def said_plainly(text: str, projects: Sequence[Entry]) -> str:
@@ -567,11 +569,16 @@ def without_place(text: str, name: re.Pattern[str]) -> str:
 
 def placed(text: str, entry: Entry) -> str | None:
     """The sentence with where the work was done in front: "I rewrote..." becomes "At Remotask, I
-    rewrote...". None when it doesn't start with "I", or the entry has nothing to be called by."""
-    match = _OPENS_WITH_I.match(text)
-    if match is None or entry.kind == "education":
+    rewrote...", and "The nightly reports took 6 hours" "At Remotask, the nightly...". None when it
+    starts another way, or the entry has nothing to be called by."""
+    if entry.kind == "education":
         return None
-    rest = f"I {text[match.end() :]}"
+    if match := _OPENS_WITH_I.match(text):
+        rest = f"I {text[match.end() :]}"
+    elif _OPENS_WITH_WORK.match(text):
+        rest = f"{text[0].lower()}{text[1:]}"
+    else:
+        return None
     if entry.kind == "role":
         if entry.name:
             return f"At {entry.name}, {rest}"
@@ -586,5 +593,6 @@ def placed(text: str, entry: Entry) -> str | None:
 
 def is_placed(text: str, entry: Entry) -> bool:
     """Whether a sentence opens with the very words `placed` puts in front for the entry."""
-    opening = text.find(", I ")
-    return opening > 0 and placed(text[opening + 2 :], entry) == text
+    opening = text.find(", ")
+    rest = text[opening + 2 :]
+    return opening > 0 and placed(f"{rest[:1].upper()}{rest[1:]}", entry) == text

@@ -69,18 +69,28 @@ function sourceLabel ({ id, kind }: TailorSource) {
   return SOURCE_LABELS[id.charAt(0)] ?? 'Resume'
 }
 
-// Where a part of the letter or a suggestion came from: the user's own resume lines and answers
-export function Sources ({ ids, sources }: { ids: string[], sources: Map<string, TailorSource> }) {
+// Where a part of the letter or a suggestion came from: the user's own resume lines and answers,
+// and for what the letter says about the job, the posting's own lines (#349)
+export function Sources ({ ids, sources, posting = [] }: { ids: string[], sources: Map<string, TailorSource>, posting?: string[] }) {
   const lines = ids.map((id) => sources.get(id)).filter((source) => source !== undefined)
-  if (lines.length === 0) return null
+  if (lines.length === 0 && posting.length === 0) return null
+  const yours = lines.some((l) => l.kind === 'answer') ? 'resume and answers' : 'resume'
   return (
     <details className={styles.sources}>
-      <summary>From your {lines.some((l) => l.kind === 'answer') ? 'resume and answers' : 'resume'}</summary>
+      <summary>
+        {lines.length === 0 ? 'From the job posting' : `From your ${yours}${posting.length > 0 ? ', and the job posting' : ''}`}
+      </summary>
       <ul>
         {lines.map((line) => (
           <li key={line.id}>
             <span className={styles.sourceId}>{sourceLabel(line)}</span>
             {line.text}
+          </li>
+        ))}
+        {posting.map((line) => (
+          <li key={`posting ${line}`}>
+            <span className={styles.sourceId}>Posting</span>
+            {line}
           </li>
         ))}
       </ul>

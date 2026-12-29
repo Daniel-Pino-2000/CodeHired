@@ -95,7 +95,10 @@ async def run(
         "suggestions": list(suggestions),
     }
     verifier = Verifier(wrong or {}, generated)
-    result = await tailor(verifier, JOB, resume, facts, token_budget=50_000, now=now)
+    # Only what the checks leave of the model's text (#349)
+    result = await tailor(
+        verifier, JOB, resume, facts, token_budget=50_000, now=now, complete=False
+    )
     return result, verifier
 
 

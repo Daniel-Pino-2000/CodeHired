@@ -770,3 +770,32 @@ def test_a_lookalike_is_written_as_the_character_it_reads_as(
     written: str, plain: str | None
 ) -> None:
     assert plain_characters(written) == (written if plain is None else plain)
+
+
+def test_a_degree_may_be_written_either_way() -> None:
+    line = "Bachelor of Science in Computer Science May 2025"
+
+    assert problems("I earned a B.S. in Computer Science in May 2025.", [line]) == []
+    assert problems("In 2025 I earned a Bachelor of Science.", ["BS Computer Science, 2025"]) == []
+    assert problems("I earned my M.S. in Computer Science.", [line]) != []
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("I added Redis caching to improve response times.", "I added Redis caching."),
+        ("I ran 80 pipelines to manage complex data workflows.", "I ran 80 pipelines."),
+        # The line's own purpose or result stays
+        (
+            "I moved the reports to reduce runtime from 6 hours to 50 minutes.",
+            "I moved the reports to reduce runtime from 6 hours to 50 minutes.",
+        ),
+    ],
+)
+def test_a_purpose_no_line_gives_is_cut(said: str, kept: str) -> None:
+    lines = [
+        "Added Redis caching to the API",
+        "Cut the reports' runtime from 6 hours to 50 minutes",
+    ]
+
+    assert without_tail(said, [Source(f"L{n}", "resume", t) for n, t in enumerate(lines)]) == kept

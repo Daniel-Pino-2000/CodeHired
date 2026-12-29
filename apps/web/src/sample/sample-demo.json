@@ -2,9 +2,9 @@
   "_comment": "The sample demo (/demo, #230): results saved from one real run by `uv run sample-demo` (apps/agent/codehired_agent/evals/sample_demo.py). The resume is fictional (evals/tailoring.json, case backend-kafka-gap); the job is a real CodeHired posting, listing only. The page shows this file and calls no model.",
   "model": "openai/gpt-oss-120b",
   "endpoint": "https://api.groq.com/openai/v1/",
-  "generatedAt": "2026-12-24T22:58:01+00:00",
+  "generatedAt": "2026-12-29T06:34:46+00:00",
   "modelRequests": 4,
-  "tokens": 17452,
+  "tokens": 15958,
   "case": "backend-kafka-gap",
   "resume": {
     "text": "Maya Chen | maya.chen@example.com | (415) 555-0142 | linkedin.com/in/mayachen\nSUMMARY\nBackend engineer with Python and Django experience building billing and reporting services.\nEXPERIENCE\nSoftware Engineer, Brightline Logistics, Jan 2021 - Present\n- Built Django REST APIs for shipment tracking used by 40 enterprise customers\n- Moved nightly reports from cron jobs to Celery workers on AWS, cutting runtime from 6 hours to 50 minutes\n- Wrote PostgreSQL migrations and added indexes that halved p95 query latency\nJunior Developer, Pinecrest Health, Jun 2019 - Dec 2020\n- Maintained a Flask service for appointment reminders\n- Added pytest coverage to legacy modules, from 20% to 65%\nEDUCATION\nBS Computer Science, Lakeview State University, 2019\nSKILLS\nPython, Django, Flask, PostgreSQL, Celery, AWS, Docker, Git",
@@ -332,89 +332,92 @@
     "greeting": "Dear Hiring Manager,",
     "cover_letter": [
       {
-        "text": "I am applying for the Software Engineer II - Flows Experience role at Klaviyo. I have been a Software Engineer at Brightline Logistics since January 2021.",
+        "text": "I am applying for the Software Engineer II - Flows Experience role at Klaviyo. At Brightline Logistics I built Django REST APIs for shipment tracking that served 40 enterprise customers.",
         "sources": [
           "r1",
           "b2",
           "b3",
           "b4"
+        ],
+        "posting": []
+      },
+      {
+        "text": "The role spans the React canvas down to Python services. At Brightline Logistics I moved nightly reports from cron jobs to Celery workers on AWS, reducing runtime from 6 hours to 50 minutes, and I added React admin pages for the shipment tracking API used by our support team.",
+        "sources": [
+          "r1",
+          "b2",
+          "b3",
+          "b4",
+          "A1"
+        ],
+        "posting": [
+          "We want a Full Stack Engineer who likes owning features end to end, from the React canvas down to the Python services and APIs underneath."
         ]
       },
       {
-        "text": "At Brightline Logistics, I built Django REST APIs for shipment tracking used by 40 enterprise customers. I moved nightly reports from cron jobs to Celery workers on AWS, cutting runtime from 6 hours to 50 minutes. I wrote PostgreSQL migrations and added indexes that halved p95 query latency. I built the internal admin pages for the shipment tracking API in React, a small app used by our support team. I added Redis caching to the shipment tracking API.",
+        "text": "I also wrote PostgreSQL migrations and added indexes that halved p95 query latency, and I added Redis caching to the shipment tracking API.",
         "sources": [
-          "b2",
           "r1",
+          "b2",
+          "b3",
+          "b4",
+          "A2"
+        ],
+        "posting": []
+      },
+      {
+        "text": "At Pinecrest Health, I maintained a Flask service for appointment reminders. I added pytest coverage to legacy modules, from 20% to 65%.",
+        "sources": [
+          "b5",
+          "r2",
+          "b6"
+        ],
+        "posting": []
+      },
+      {
+        "text": "I would welcome the chance to discuss Klaviyo's Flows platform and the end-to-end features I built at Brightline Logistics. Thank you for considering my application.",
+        "sources": [
+          "r1",
+          "b2",
           "b3",
           "b4",
           "A1",
           "A2"
-        ]
-      },
-      {
-        "text": "At Pinecrest Health, I maintained a Flask service for appointment reminders. I added pytest coverage to legacy modules, from 20% to 65%. I earned a BS Computer Science from Lakeview State University in 2019.",
-        "sources": [
-          "b5",
-          "r2",
-          "b6",
-          "e1"
-        ]
-      },
-      {
-        "text": "Thank you for considering my application. I would welcome the chance to discuss this work with you.",
-        "sources": []
+        ],
+        "posting": []
       }
     ],
     "closing": "Sincerely,",
     "suggestions": [
       {
         "id": "S1",
-        "kind": "add",
+        "kind": "replace",
         "sources": [
-          "A1"
+          "b2",
+          "r1",
+          "b3",
+          "b4"
         ],
-        "replaces": "",
-        "after": "b2",
-        "text": "Built internal admin pages for the shipment tracking API in React, a small app used by our support team.",
+        "replaces": "b2",
+        "after": "",
+        "text": "Built Django REST APIs for shipment tracking that served 40 enterprise customers",
         "skills": [],
-        "why": "Adds React experience required by the posting."
+        "why": "Matches the posting's focus on building public APIs for the Flows product"
       },
       {
         "id": "S2",
-        "kind": "add",
+        "kind": "replace",
         "sources": [
-          "A2"
+          "b3",
+          "r1",
+          "b2",
+          "b4"
         ],
-        "replaces": "",
-        "after": "b3",
-        "text": "Added Redis caching to the shipment tracking API.",
-        "skills": [],
-        "why": "Shows Redis usage mentioned in the posting."
-      },
-      {
-        "id": "S3",
-        "kind": "skills",
-        "sources": [
-          "k1",
-          "A1",
-          "A2"
-        ],
-        "replaces": "k1",
+        "replaces": "b3",
         "after": "",
-        "text": "Skills: Python, Django, React, Celery, AWS, Redis, PostgreSQL, Flask, Docker, Git",
-        "skills": [
-          "Python",
-          "Django",
-          "React",
-          "Celery",
-          "AWS",
-          "Redis",
-          "PostgreSQL",
-          "Flask",
-          "Docker",
-          "Git"
-        ],
-        "why": "Prioritizes posting's required technologies and includes demonstrated skills."
+        "text": "Moved nightly reports from cron jobs to Celery workers on AWS, reducing runtime from 6 hours to 50 minutes",
+        "skills": [],
+        "why": "Highlights experience with Celery and AWS, key technologies in the posting"
       }
     ],
     "removed": [],
@@ -422,65 +425,64 @@
       {
         "id": "r1",
         "kind": "resume",
-        "text": "Software Engineer at Brightline Logistics, Jan 2021 - Present"
+        "text": "Software Engineer at Brightline Logistics, Jan 2021 - Present",
+        "lines": []
       },
       {
         "id": "b2",
         "kind": "resume",
-        "text": "Built Django REST APIs for shipment tracking used by 40 enterprise customers"
+        "text": "Built Django REST APIs for shipment tracking used by 40 enterprise customers",
+        "lines": []
       },
       {
         "id": "b3",
         "kind": "resume",
-        "text": "Moved nightly reports from cron jobs to Celery workers on AWS, cutting runtime from 6 hours to 50 minutes"
+        "text": "Moved nightly reports from cron jobs to Celery workers on AWS, cutting runtime from 6 hours to 50 minutes",
+        "lines": []
       },
       {
         "id": "b4",
         "kind": "resume",
-        "text": "Wrote PostgreSQL migrations and added indexes that halved p95 query latency"
+        "text": "Wrote PostgreSQL migrations and added indexes that halved p95 query latency",
+        "lines": []
       },
       {
         "id": "r2",
         "kind": "resume",
-        "text": "Junior Developer at Pinecrest Health, Jun 2019 - Dec 2020"
+        "text": "Junior Developer at Pinecrest Health, Jun 2019 - Dec 2020",
+        "lines": []
       },
       {
         "id": "b5",
         "kind": "resume",
-        "text": "Maintained a Flask service for appointment reminders"
+        "text": "Maintained a Flask service for appointment reminders",
+        "lines": []
       },
       {
         "id": "b6",
         "kind": "resume",
-        "text": "Added pytest coverage to legacy modules, from 20% to 65%"
-      },
-      {
-        "id": "e1",
-        "kind": "resume",
-        "text": "BS Computer Science, Lakeview State University, 2019"
-      },
-      {
-        "id": "k1",
-        "kind": "resume",
-        "text": "Skills: Python, Django, Flask, PostgreSQL, Celery, AWS, Docker, Git"
+        "text": "Added pytest coverage to legacy modules, from 20% to 65%",
+        "lines": []
       },
       {
         "id": "A1",
         "kind": "answer",
-        "text": "React: I built the internal admin pages for the shipment tracking API in React, a small app used by our support team."
+        "text": "React: I built the internal admin pages for the shipment tracking API in React, a small app used by our support team.",
+        "lines": []
       },
       {
         "id": "A2",
         "kind": "answer",
-        "text": "Redis: At Brightline Logistics our Celery workers used Redis as their broker, and I added Redis caching to the shipment tracking API."
+        "text": "Redis: At Brightline Logistics our Celery workers used Redis as their broker, and I added Redis caching to the shipment tracking API.",
+        "lines": []
       }
     ],
     "resume_reviewed_at": "2026-12-24T22:56:59+00:00",
     "answers_used": 2,
     "model": "openai/gpt-oss-120b",
-    "prompt_version": "6",
-    "input_tokens": 6781,
-    "output_tokens": 3471,
-    "generated_at": "2026-12-24T22:58:01+00:00"
+    "prompt_version": "8",
+    "input_tokens": 6732,
+    "output_tokens": 2026,
+    "generated_at": "2026-12-29T06:34:46+00:00"
   }
 }

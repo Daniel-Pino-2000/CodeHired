@@ -44,7 +44,7 @@ logs any of its text or the answers.
 
 import hashlib
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Literal
@@ -89,6 +89,33 @@ from codehired_agent.entries import (
     without_place,
 )
 from codehired_agent.fitcheck import FitCheck
+from codehired_agent.letters import (
+    BORROWED,
+    FLAW_REASONS,
+    MISCOUNTED,
+    NOT_IN_POSTING,
+    THANKS,
+    Posting,
+    Unit,
+    asks_for,
+    borrowed,
+    calls_to_action,
+    check_job,
+    closes,
+    closing,
+    flaw,
+    in_project,
+    job_words,
+    letter_units,
+    mentions_job,
+    opening,
+    read_posting,
+    tells_again,
+    unknown_words,
+    what_it_does,
+    without_empty_words,
+    without_miscount,
+)
 from codehired_agent.models import (
     JobDetail,
     ResumeFact,
@@ -119,8 +146,15 @@ MAX_PARAGRAPHS = 5
 # Changes to lines (replaced or added), and one to the skills list
 MAX_SUGGESTIONS = 10
 MAX_SKILLS = 60
-# About one page with the greeting and the closing
-MAX_LETTER_WORDS = 400
+# The close comes on top of it: a letter of one page, 350 words or so at most (#349)
+MAX_LETTER_WORDS = 330
+# The lines of the resume code tells itself when the checks leave a letter with less work than this
+LEAST_WORK = 2
+# A letter of a resume with plenty to tell has at least this many words, from up to three more of
+# its lines that show what the posting asks for
+LEAST_LETTER_WORDS = 200
+MOST_ADDED = 3
+MOST_ABOUT_JOB = 2
 MAX_ITEM_CHARS = 600
 # The structured resume's lines and headers the model reads; the file's lines stop at 120
 MAX_STRUCTURED_SOURCES = 160
@@ -153,6 +187,9 @@ NOT_A_LINE_CHANGE = (
     "It names none of your resume's lines to change and no place for a new line (it may change a "
     "role or a heading), so it can't be placed in your resume."
 )
+# A line that ends "... were written" or "... was built"
+_PASSIVE = re.compile(r"\b(?:is|are|was|were|been)\s+(?:\w+ly\s+)?\w+(?:ed|en|n|t)[.;]?$", re.I)
+PASSIVE = "It hides that you did the work: your line says it better."
 EDIT_NOTE = "It describes a change instead of giving the new line."
 # A line that opens with a technology as a label ("Python: built services that..."), where the
 # line it replaces has no such label (#281): no one writes a resume line that way
@@ -210,6 +247,12 @@ _SENTENCE_WORDS = re.compile(
 )
 _MAX_SKILL_WORDS = 5
 
+# "Acme is hiring a backend developer", after the opening named the job (#349)
+ONLY_THE_JOB = "It says nothing of the job but its name."
+# The same work told twice in a short letter (#349)
+SAID_BEFORE = "The letter already says it."
+# What the job needs, with no work of the candidate's left to answer it (#349)
+NOTHING_ANSWERS = "The sentence about your work that it introduced was removed."
 # A letter sentence that leans on the one before ("It cut...", "My work there..."), now removed
 LEANS_ON_REMOVED = (
     "It leans on the sentence before it, which was removed, so it would no longer say what it "
@@ -600,6 +643,8 @@ class LetterParagraph(BaseModel):
     text: str
     # The ids of the lines and answers its sentences come from
     sources: list[str]
+    # The posting's own lines behind what it says of the job (#349)
+    posting: list[str] = Field(default_factory=lambda: [])
 
 
 class Suggestion(BaseModel):
@@ -685,6 +730,24 @@ class _Sentence:
     # paragraph
     apart: bool = False
     own: _Own | None = None
+    # What it says of the job, checked by code against the posting and never sent to the verifier
+    # (#349), with the posting's lines
+    job: bool = False
+    posting: tuple[str, ...] = ()
+    # The half of a sentence: how it joins the half before, and that half's place in the list
+    unit: Unit | None = None
+    follows: int | None = None
+    # Its own place in that list, once the letter is put together
+    number: int = -1
+
+    def joins(self, before: "_Sentence") -> bool:
+        """It is the other half of the sentence before, which is still there."""
+        return self.follows is not None and self.follows == before.number
+
+    @property
+    def claims_nothing(self) -> bool:
+        """It says nothing of the candidate, so no verifier needs to read it."""
+        return self.names_job or self.job
 
 
 @dataclass
@@ -1071,10 +1134,12 @@ async def tailor(
     profile_skills: Sequence[str] = (),
     token_budget: int,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    complete: bool = True,
 ) -> Tailoring:
     """Tailors from the structured resume when the user reviewed one (`reviewed`), else from the
     file's lines. `profile_skills` (names, as the profile shows them) are background only: never
-    a source. Raises `TailorError`, or the provider's `ProviderError`."""
+    a source. `complete`: False leaves a letter as the checks left it, for the evaluation of the
+    checks. Raises `TailorError`, or the provider's `ProviderError`."""
     today = now().date()
     view = resume_view(resume_text, reviewed, today)
     answers = answer_sources((fact_label(f), f.answer) for f in facts)
@@ -1083,7 +1148,7 @@ async def tailor(
     whole = min(estimated_tokens(description), MAX_POSTING_TOKENS)
 
     def ask(posting_tokens: int) -> list[Message]:
-        posting = format_job(job, work_and_requirements(description, posting_tokens))
+        posting = format_job(job, work_and_requirements(description, posting_tokens, job.company))
         background = background_skills(profile_skills)
         return [
             Message(role="system", content=tailor_prompt(structured=reviewed is not None)),
@@ -1118,12 +1183,16 @@ async def tailor(
         generated.suggestions,
         generated.cover_letter,
         letter_extra=[job.company, job.title, job.location],
-        job=[job.title, job.company],
+        posting=read_posting(job.title, job.company, job.location, description, job.technologies),
         closest=closest_entries(job, view),
+        work_lines=work_lines(job, view),
+        complete=complete,
         today=today,
         verify_intro=[
             f'The candidate is applying for this role: "{role}". Naming the role or the company,'
-            " or saying the candidate wants it, is not a claim about the candidate.",
+            " or saying the candidate wants it, is not a claim about the candidate. What a sentence"
+            " says of the company or of what the role needs was checked apart: judge only what it"
+            " says the candidate did, and never take the job's needs for the candidate's work.",
         ],
         usage=usage,
         token_budget=token_budget,
@@ -1191,21 +1260,24 @@ async def check_and_verify(
     letter: Sequence[ModelParagraph] = (),
     *,
     letter_extra: Sequence[str] = (),
-    job: Sequence[str] = (),
+    posting: Posting | None = None,
     verify_intro: Sequence[str] = (),
     today: date,
     one_line_adds: bool = True,
     keep_facts: bool = False,
     keep_skills_lines: bool = False,
     closest: Sequence[str] = (),
+    work_lines: Sequence[str] = (),
+    complete: bool = False,
     usage: Usage,
     token_budget: int,
 ) -> Checked:
     """Steps 3 and 4 for what the model wrote: the code checks on every letter sentence and
     resume change, then one verifier call on what passed. Tailoring for a job and strengthening
     for target roles (strengthen.py) both run it. `letter_extra`: words a letter may name that are
-    no claim (the company); `job`: the job's title and company, so a sentence that only says the
-    candidate applies for it is kept without the verifier (#205); `verify_intro`: what the
+    no claim (the company); `posting`: the job, so a sentence that only says the candidate applies
+    for it is kept without the verifier (#205), and what a letter says of the job is checked against
+    the posting's lines, by code alone (#349); `verify_intro`: what the
     verifier is told first, after `today`'s date; `one_line_adds`: False removes a new line whose
     facts all come from one line of the resume (strengthening, #281: it only repeats that line);
     `keep_facts`: True removes a new wording that drops a number, a name or a technology of the
@@ -1213,7 +1285,9 @@ async def check_and_verify(
     the point);
     `keep_skills_lines`: True removes a new wording of a skills line ("Skills: Python, AWS") that
     is no longer that list (strengthening, #292); `closest`: the ids of the roles and projects
-    closest to the job, closest first, for a letter that lost the paragraph it led with (#330)."""
+    closest to the job, closest first, for a letter that lost the paragraph it led with (#330);
+    `complete`: a letter the checks left without an opening, a body or a close gets code's own, its
+    body from `work_lines`, the bullets closest to the job (#349)."""
     # The page shows each line as the user wrote it
     as_written = {s.id: s.text for s in [*view.sources, *answers]}
     view, answers = plain_view(view), plain_sources(answers)
@@ -1222,6 +1296,7 @@ async def check_and_verify(
     order = {source_id: n for n, source_id in enumerate(view.replaceable)}
     entries = Entries(view.entries, view.sources)
     schools = entries.schools_not_jobs(answers)
+    shown = named_skills("\n".join(s.text for s in every))
 
     def own_wording(
         text: str, linked: Sequence[Source], about: Sequence[Entry]
@@ -1239,11 +1314,16 @@ async def check_and_verify(
     ) -> _CodeCheck:
         sentence = without_tail(right_measure(sentence, every), every)
         sentence = without_added_tools(sentence, _lines_of(about, entries), answers)
-        linked, problems = relink(sentence, cited, every, letter_extra)
+        if posting:
+            sentence, wrong = without_miscount(sentence, [s.text for s in every], posting)
+            if wrong:
+                return _CodeCheck(sentence, [], MISCOUNTED.format(words=wrong))
+        extra = [*letter_extra, *(job_words(sentence, posting, shown) if posting else [])]
+        linked, problems = relink(sentence, cited, every, extra)
         linked = _with_headers(linked, by_id, view.parents)
         if problems:
             return _CodeCheck(sentence, linked, _reason(problems, sentence, every))
-        problems = overstatements(sentence, linked, letter_extra, speaks_for_candidate(sentence))
+        problems = overstatements(sentence, linked, extra, speaks_for_candidate(sentence))
         if problems:
             reason = _reason(problems, sentence, every)
             stronger = all(p.kind == "overstated" for p in problems)
@@ -1266,6 +1346,9 @@ async def check_and_verify(
             return _CodeCheck(text, [], unchanged=True)
         if _EDIT_NOTE.search(text):
             return _CodeCheck(text, [], EDIT_NOTE)
+        # "Cypress tests were written" of "Wrote Cypress tests" (#349)
+        if _DONE.match(without_bullet(line).strip()) and _PASSIVE.search(text):
+            return _CodeCheck(text, [], PASSIVE)
         if keep_skills_lines and line and (label := broken_skills_label(line, text)):
             return _CodeCheck(text, [], BREAKS_SKILLS_LINE.format(label=label))
         # "Python: built services..." (#281), unless the line it replaces opens with that label
@@ -1283,6 +1366,10 @@ async def check_and_verify(
             return _CodeCheck(text, [], NOT_AN_EMPLOYER.format(name=school.name))
         text = without_tail(right_measure(text, every), every)
         text = without_added_tools(text, _lines_of([home] if home else [], entries), answers)
+        if posting:
+            text, wrong = without_miscount(text, [s.text for s in every], posting)
+            if wrong:
+                return _CodeCheck(text, [], MISCOUNTED.format(words=wrong))
         # A list of skills added as a line of its own is no sentence
         if line or _labelled_list(text) is None:
             text = _ended_like(text, _wants_full_stop(after or lines[0], view, new=not line))
@@ -1315,18 +1402,46 @@ async def check_and_verify(
         _, cited = _cited(paragraph.sources, by_id, view.parents)
         # Source ids belong in `sources`, not in the letter's text
         text = SOURCE_IDS.sub("", paragraph.text[: MAX_ITEM_CHARS * 4])
-        for sentence in split_sentences(text):
+        for unit in _units(text, posting, entries):
+            sentence = unit.text
             written += 1
+            # The half of a sentence follows the other half, when that one is still there
+            follows = previous if unit.join else None
+            if unit.kind == "job" and posting is not None:
+                told = check_job(sentence, posting, shown)
+                if reason := told.reason or ("" if told.specific else ONLY_THE_JOB):
+                    removed.append(
+                        Removed(part="cover_letter", text=sentence, reason=reason, by="code")
+                    )
+                    previous = None
+                    continue
+                sentences.append(
+                    _Sentence(
+                        index,
+                        told.text,
+                        [],
+                        job=True,
+                        posting=told.lines,
+                        unit=unit,
+                        follows=follows,
+                    )
+                )
+                previous = len(sentences) - 1
+                continue
             leans = written > 1 and leans_on_previous(sentence)
             if leans and previous is None:
                 removed.append(
                     Removed(part="cover_letter", text=sentence, reason=LEANS_ON_REMOVED, by="code")
                 )
                 continue
-            names_job = bool(job) and names_only_the_job(sentence, job, letter_extra)
+            names_job = unit.kind == "apply"
             wrong, apart = "", False
             spoke_of = speaking_of
             if not names_job:
+                if posting is not None:
+                    sentence = without_empty_words(in_project(sentence), [s.text for s in every])
+                wrong = _not_for_a_letter(sentence, cited, posting, every)
+            if not names_job and not wrong:
                 sentence, speaking_of, wrong, apart = _in_its_place(
                     sentence, entries, view, speaking_of, answers, letter_extra, leans=leans
                 )
@@ -1367,6 +1482,8 @@ async def check_and_verify(
                     about=None if names_job else _subject(sentence, linked, entries),
                     apart=apart,
                     own=own,
+                    unit=unit,
+                    follows=follows,
                 )
             )
             previous = len(sentences) - 1
@@ -1447,7 +1564,7 @@ async def check_and_verify(
 
     # A sentence that only names the job claims nothing to check: an 8B verifier still removed
     # "I am applying for the X role at Y" now and then (#205), and the sentence leaning on it too
-    items = [_letter_item(n, sentences) for n, s in enumerate(sentences) if not s.names_job]
+    items = [_letter_item(n, sentences) for n, s in enumerate(sentences) if not s.claims_nothing]
     # A skills list that only drops or reorders names claims nothing new: no check to make
     items += [_Item(f"S{i}", c.claim, c.linked) for i, c in enumerate(changes, 1) if c.claim]
     # The corrected wordings, in the same call (#330): a call of their own would be one more of the
@@ -1523,12 +1640,18 @@ async def check_and_verify(
             sentence = replace(
                 sentence, text=sentence.own.correction.text, linked=sentence.own.linked
             )
-        elif not sentence.names_job and not confirmed(
+        elif not sentence.claims_nothing and not confirmed(
             f"C{number + 1}", "cover_letter", sentence.text
         ):
             continue
+        told = [s.text for s in letter_sentences if _is_work(s)]
+        if posting is not None and _is_work(sentence) and tells_again(sentence.text, told):
+            removed.append(
+                Removed(part="cover_letter", text=sentence.text, reason=SAID_BEFORE, by="code")
+            )
+            continue
         words += len(sentence.text.split())
-        if words > MAX_LETTER_WORDS:
+        if words > MAX_LETTER_WORDS and not closes(sentence.text):
             removed.append(
                 Removed(
                     part="cover_letter",
@@ -1539,8 +1662,22 @@ async def check_and_verify(
             )
             continue
         kept.add(number)
-        letter_sentences.append(sentence)
+        letter_sentences.append(replace(sentence, number=number))
 
+    company: _Sentence | None = None
+    if posting is not None:
+        letter_sentences, unanswered = _answered(letter_sentences)
+        if complete and not any(s.job for s in letter_sentences):
+            # What the company does can stand before other work; what the role needs can't
+            for sentence in unanswered:
+                if does := what_it_does(sentence.text, posting, shown):
+                    company = _Sentence(-1, does.text, [], job=True, posting=does.lines)
+                    unanswered = [s for s in unanswered if s is not sentence]
+                    break
+        removed += [
+            Removed(part="cover_letter", text=s.text, reason=NOTHING_ANSWERS, by="code")
+            for s in unanswered
+        ]
     kept_suggestions: list[Suggestion] = []
     for number, change in enumerate(changes, 1):
         if change.own and verb_only(f"S{number}", change.own):
@@ -1556,6 +1693,23 @@ async def check_and_verify(
 
     groups = _regrouped(letter_sentences, in_paragraphs=len(letter) <= MAX_PARAGRAPHS)
     groups = _closest_first(groups, entries, closest)
+    # Also when nothing the model wrote was left, but not when it wrote no letter
+    if complete and posting is not None and letter:
+
+        def own_line(source_id: str) -> _Sentence | None:
+            """A line of the resume as a sentence of the letter, in the line's own words. It
+            passes the same code checks as the model's."""
+            source, entry = by_id[source_id.casefold()], entries.of(source_id)
+            text = _line_as_sentence(source.text, entry) if entry else None
+            if entry is None or text is None or flaw(text):
+                return None
+            check = check_sentence(text, [source], [entry])
+            if check.reason:
+                return None
+            return _Sentence(-1, check.text, check.linked, about=entry)
+
+        lines = [*map(own_line, work_lines)]
+        groups = _whole_letter(groups, posting, entries, lines, company)
     kept_letter = [_letter_paragraph(paragraph, entries) for paragraph in groups]
     # With the line or header a new line goes after, so the page can check it is still there
     cited_ids = {i for p in kept_letter for i in p.sources} | {
@@ -1572,6 +1726,35 @@ async def check_and_verify(
         ],
         usage=usage,
     )
+
+
+def _units(text: str, posting: Posting | None, entries: Entries) -> list[Unit]:
+    """A paragraph's sentences, and the halves of those that speak of the job and of the candidate
+    (#349)."""
+    if posting is None:
+        return [Unit(sentence, "own") for sentence in split_sentences(text)]
+    return [
+        unit
+        for sentence in split_sentences(text)
+        for unit in letter_units(sentence, posting, names_work=bool(entries.named(sentence)))
+    ]
+
+
+def _not_for_a_letter(
+    sentence: str, cited: Sequence[Source], posting: Posting | None, every: Sequence[Source]
+) -> str:
+    """Why a sentence about the candidate has no place in a letter (#349), "" when it has: a claim
+    of fit, a feeling, a stock phrase, or something about the job the posting doesn't say."""
+    if posting is None:
+        return ""
+    if found := flaw(sentence, [s.text for s in cited]):
+        return FLAW_REASONS[found[0]].format(words=found[1])
+    if not mentions_job(sentence, posting):
+        taken = borrowed(sentence, posting, [s.text for s in every])
+        return BORROWED.format(words=taken) if taken else ""
+    unknown = unknown_words(sentence, posting, [s.text for s in every])
+    # One word neither has is a rewording ("showed" for "presented")
+    return NOT_IN_POSTING.format(words=" ".join(unknown[:6])) if len(unknown) > 1 else ""
 
 
 def _in_its_place(
@@ -1611,9 +1794,11 @@ def _in_its_place(
     if not named and not leans and (main := entries.main(sentence)) is not None:
         about = [main]
         same = any(e in entries.same_employer(main) for e in speaking_of)
-        if speaking_of and not same and main.kind != "education":
+        if not same and main.kind != "education":
+            # The first work of a letter too: after "the X role at Acme", "I moved..." reads as
+            # work done at Acme (#349)
             put = placed(sentence, main)
-            apart = put is None
+            apart = put is None and bool(speaking_of)
             sentence = put or sentence
     # With one role at the employer still held, "at Initech since 2019" may be true
     roles = [e for e in about or entries.titled(sentence) if e.kind == "role"]
@@ -1768,7 +1953,8 @@ def _regrouped(sentences: Sequence[_Sentence], *, in_paragraphs: bool) -> list[l
     groups: list[list[_Sentence]] = []
     if in_paragraphs:
         for sentence in sentences:
-            if groups and groups[-1][0].paragraph == sentence.paragraph and not sentence.apart:
+            here = groups and groups[-1][0].paragraph == sentence.paragraph
+            if here and (not sentence.apart or sentence.joins(groups[-1][-1])):
                 groups[-1].append(sentence)
             else:
                 groups.append([sentence])
@@ -1786,8 +1972,10 @@ def _regrouped(sentences: Sequence[_Sentence], *, in_paragraphs: bool) -> list[l
         return "after" if about is not None else last
 
     last = ""
-    for sentence in sentences:
-        now = part(sentence, last)
+    for n, sentence in enumerate(sentences):
+        # What the job needs belongs with the work that answers it
+        speaks = next((s for s in sentences[n:] if not s.job), sentence)
+        now = part(speaks, last)
         if groups and (now == last or sentence.before is not None):
             groups[-1].append(sentence)
         else:
@@ -1807,6 +1995,194 @@ _AFTER_ANOTHER = re.compile(
     r"|meanwhile|afterwards?|in addition|additionally|besides|another|finally|lastly)\b",
     re.I,
 )
+
+
+def _is_work(sentence: _Sentence) -> bool:
+    """It tells what the candidate did, at a job, in a project or in an answer."""
+    if sentence.claims_nothing or closes(sentence.text):
+        return False
+    return sentence.about.kind != "education" if sentence.about else bool(sentence.linked)
+
+
+_DEGREE = re.compile(r"\b(?:degree|bachelor|master|bsc?|msc?|graduat\w*|studi\w*|student)", re.I)
+
+
+def _answered(sentences: Sequence[_Sentence]) -> tuple[list[_Sentence], list[_Sentence]]:
+    """The sentences without those about the job that nothing about the candidate follows any more
+    (#349), and those. What the job needs says something only next to the work that shows it."""
+    kept: list[_Sentence] = []
+    gone: list[_Sentence] = []
+    for n, sentence in enumerate(sentences):
+        after = next((s for s in sentences[n + 1 :] if not s.job), None)
+        joined = n > 0 and sentence.joins(sentences[n - 1])
+        # ", which builds payment software", said of the company in the opening
+        answered = after is not None and not closes(after.text)
+        if after is not None and after.about is not None and after.about.kind == "education":
+            # A degree answers only a posting that asks for one
+            answered = _DEGREE.search(sentence.text) is not None
+        alone = sentence.job and not joined and not answered
+        half_gone = (
+            sentence.unit is not None
+            and sentence.unit.leads_in
+            and (after is None or after.follows != sentence.number)
+        )
+        (gone if alone or half_gone else kept).append(sentence)
+    return kept, gone
+
+
+# A resume line that opens with what was done, as a letter can say it after "I"
+_DONE = re.compile(
+    r"^(?:[A-Z][a-z]+ed|Built|Rebuilt|Wrote|Rewrote|Cut|Ran|Led|Made|Set|Taught|Won|Took|Grew|Kept"
+    r"|Found|Gave|Held|Drew|Brought|Split|Put)\b"
+)
+_MAX_OWN_LINE_WORDS = 40
+
+
+def _line_as_sentence(line: str, entry: Entry) -> str | None:
+    """ "Built Django APIs" under a job at Hooli as "At Hooli, I built Django APIs."; None for a
+    line that doesn't open with what was done."""
+    line = without_bullet(line).strip()
+    if not _DONE.match(line) or re.search(r"\[(?:link|email|phone)\]", line):
+        return None
+    first = split_sentences(line)[0].rstrip(".; ")
+    if len(first.split()) > _MAX_OWN_LINE_WORDS:
+        return None
+    return placed(f"I {first[0].lower()}{first[1:]}.", entry)
+
+
+def _whole_letter(
+    groups: list[list[_Sentence]],
+    posting: Posting,
+    entries: Entries,
+    lines: Sequence[_Sentence | None],
+    company: _Sentence | None = None,
+) -> list[list[_Sentence]]:
+    """The letter with what the checks took from it, or the model left out, in code's own words
+    (#349): the job applied for, the work closest to it, what the job asks for, a close with a
+    call to action. `company`: what the model said the company does, when the work it introduced was
+    removed. All of it is the job's name, the resume's own lines and the posting's own
+    technologies, so there is nothing to verify."""
+    ending = groups[-1] if groups else []
+    close = [s for s in ending if closes(s.text)]
+    body = [g for g in [*groups[:-1], [s for s in ending if not closes(s.text)]] if g]
+    apply = next((s for g in body for s in g if s.names_job), None)
+    if apply is None:
+        apply = _Sentence(-1, opening(posting), [], names_job=True)
+        body = [[apply], *body]
+
+    # A line the letter cites but tells little of can still be told
+    spare = _untold(body, lines)
+    missing = LEAST_WORK - sum(_is_work(s) for g in body for s in g)
+    told = {s.about.id for g in body for s in g if _is_work(s) and s.about}
+    if missing > 0:
+        more = spare[: missing + 1]
+    else:
+        # A letter about one job or project, of a resume that has more: the next closest
+        others = [s for s in spare if s.about and s.about.id not in told] if len(told) == 1 else []
+        more = [s for s in others if s.about == others[0].about][:2]
+    if more:
+        # Before the degree, when it comes last
+        at = len(body)
+        while at > 1 and not any(_is_work(s) or s.job for s in body[at - 1]):
+            at -= 1
+        body.insert(at, more)
+    # The strongest work comes straight after the opening, not in a paragraph of its own
+    if len(body) > 1 and body[0] == [apply] and any(_is_work(s) for s in body[1]):
+        body[:2] = [[apply, *body[1]]]
+
+    if not any(s.job for g in body for s in g):
+        body = _with_the_need(body, posting, company)
+    body = _with_more_work(body, posting, lines)
+    # What the job needs stands with the work that answers it, not in a paragraph of its own
+    for n in range(len(body) - 2, 0, -1):
+        if all(s.job for s in body[n]):
+            body[n : n + 2] = [[*body[n], *body[n + 1]]]
+
+    if not any(calls_to_action(s.text) for s in close):
+        about = next((s.about for g in body for s in g if _is_work(s) and s.about), None)
+        name = about.name if about else ""
+        where = f"on {name}" if about and about.is_project else f"at {name}"
+        close.insert(0, _Sentence(-1, closing(posting, where if name else ""), []))
+        if not any(s.text.lower().startswith("thank") for s in close):
+            close.append(_Sentence(-1, THANKS, []))
+    while len(body) >= MAX_PARAGRAPHS:
+        body[-2:] = [[*body[-2], *body[-1]]]
+    return [*body, close]
+
+
+def _is_new(text: str, said: Set[str]) -> bool:
+    words = content_words(text)
+    return len(words & said) < len(words) / 2
+
+
+def _untold(
+    body: Sequence[Sequence[_Sentence]], lines: Sequence[_Sentence | None]
+) -> list[_Sentence]:
+    """The resume's lines that would tell the letter's reader something new."""
+    told = [s.text for g in body for s in g if not s.claims_nothing]
+    said = content_words(" ".join(told))
+    return [
+        s
+        for s in lines
+        if s is not None and _is_new(s.text, said) and not tells_again(s.text, told)
+    ]
+
+
+def _with_more_work(
+    body: list[list[_Sentence]], posting: Posting, lines: Sequence[_Sentence | None]
+) -> list[list[_Sentence]]:
+    """A letter too short for the resume it is of, with the closest lines it hasn't told that show
+    a technology the posting asks for, each beside the work of the same job. At least half of the
+    resume's lines stay out: a letter isn't the resume again."""
+    known = [s for s in lines if s is not None]
+    body = [[*g] for g in body]
+    for _ in range(MOST_ADDED):
+        text = " ".join(s.text for g in body for s in g)
+        if len(text.split()) >= LEAST_LETTER_WORDS:
+            break
+        spare = _untold(body, known)
+        shown = set(named_skills(text))
+        # One that shows a technology the letter hasn't named says more than another of the same
+        close = [s for s in spare if asks_for(posting, s.text)]
+        close.sort(key=lambda s: not (set(named_skills(s.text)) & posting.technologies) - shown)
+        if not close or 2 * (len(spare) - 1) < len(known):
+            break
+        line = close[0]
+        beside = [n for n, g in enumerate(body) if any(s.about == line.about for s in g)]
+        need = asks_for(posting, line.text)
+        new = need is not None and not set(named_skills(need[0])) & shown
+        added = [line]
+        if need and new and sum(s.job for g in body for s in g) < MOST_ABOUT_JOB:
+            words = need[0].replace("The role calls for", "The role also calls for", 1)
+            added.insert(0, _Sentence(-1, words, [], job=True, posting=need[1]))
+        if beside:
+            body[beside[-1]] += added
+        else:
+            at = len(body)
+            while at > 1 and not any(_is_work(s) or s.job for s in body[at - 1]):
+                at -= 1
+            body.insert(at, added)
+    return body
+
+
+def _with_the_need(
+    body: list[list[_Sentence]], posting: Posting, company: _Sentence | None = None
+) -> list[list[_Sentence]]:
+    """The letter with what the company does and the role calls for, before the first work that
+    shows it."""
+    for n in [*range(1, len(body)), 0]:
+        group = body[n]
+        at = next((i for i, s in enumerate(group) if _is_work(s) and s.before is None), None)
+        if at is None or (at > 0 and not group[at - 1].names_job):
+            continue
+        need = asks_for(posting, " ".join(s.text for s in group if _is_work(s)))
+        if need is None and company is None:
+            continue
+        said = [company] if company else []
+        if need is not None:
+            said.append(_Sentence(group[at].paragraph, need[0], [], job=True, posting=need[1]))
+        return [*body[:n], [*group[:at], *said, *group[at:]], *body[n + 1 :]]
+    return body
 
 
 def _closest_first(
@@ -1836,13 +2212,12 @@ def _closest_first(
     if rank(groups[best]) >= rank(first):
         return groups
     for n in work:
-        opening = groups[n][0]
-        named = entries.named(opening.text)
-        if opening.before is not None or _AFTER_ANOTHER.match(opening.text):
+        # What the job needs may come first (#349): it moves with the work it introduces
+        told = next(s for s in groups[n] if not s.job)
+        named = entries.named(told.text)
+        if told.before is not None or _AFTER_ANOTHER.match(told.text):
             return groups
-        if opening.about is None or not any(
-            e in entries.same_employer(opening.about) for e in named
-        ):
+        if told.about is None or not any(e in entries.same_employer(told.about) for e in named):
             return groups
     if any(g[0].before is not None for g in groups):
         return groups
@@ -1858,16 +2233,24 @@ def _letter_paragraph(sentences: Sequence[_Sentence], entries: Entries) -> Lette
     another sentence about Hooli is "I..."."""
     texts: list[str] = []
     sources: list[str] = []
+    posting: list[str] = []
     before: Entry | None = None
+    last: _Sentence | None = None
     for sentence in sentences:
         about, text = sentence.about, sentence.text
         if about is not None and before is not None and about.id == before.id:
             name = entries.name_pattern(about)
             text = without_place(text, name) if name else text
-        texts.append(text)
-        sources += [s.id for s in sentence.linked if s.id not in sources]
-        before = about
-    return LetterParagraph(text=" ".join(texts), sources=sources)
+        if last is not None and sentence.unit is not None and sentence.joins(last):
+            texts[-1] = sentence.unit.joined_to(texts[-1], text)
+        else:
+            texts.append(text)
+        # "I am applying for..." shows nothing of the lines the model cited beside it
+        if not sentence.claims_nothing:
+            sources += [s.id for s in sentence.linked if s.id not in sources]
+        posting += [line for line in sentence.posting if line not in posting]
+        before, last = about, sentence
+    return LetterParagraph(text=" ".join(texts), sources=sources, posting=posting)
 
 
 def _cited(
@@ -2078,13 +2461,25 @@ def closest_entries(job: JobDetail, view: ResumeView) -> list[str]:
 def matching_lines(job: JobDetail, view: ResumeView) -> list[str]:
     """The ids of the bullets that show most of what the posting asks for, in the resume's order.
     Said to the model, which gave a matching resume no change at all (#318)."""
-    work = {i for e in view.entries if e.is_project or e.kind == "role" for i in e.ids}
     order = [s.id for s in view.sources]
+    return sorted(best_lines(job, view), key=order.index)
+
+
+def best_lines(job: JobDetail, view: ResumeView) -> list[str]:
+    """`matching_lines`, the closest to the posting first."""
+    return work_lines(job, view, least=3)[:MAX_MATCHING]
+
+
+def work_lines(job: JobDetail, view: ResumeView, *, least: int = 0) -> list[str]:
+    """The ids of the bullets under a job or a project, the closest to the posting first and then
+    in the resume's order. A letter that lost its body is given one from these (#349), also when
+    nothing in the resume is close to the job."""
+    work = {i for e in view.entries if e.is_project or e.kind == "role" for i in e.ids}
     lines = [(s.id, s.text) for s in view.sources if s.id in work and s.id in view.replaceable]
-    return sorted(_most_shared(job, lines)[:MAX_MATCHING], key=order.index)
+    return _most_shared(job, lines, least)
 
 
-def _most_shared(job: JobDetail, texts: Sequence[tuple[str, str]]) -> list[str]:
+def _most_shared(job: JobDetail, texts: Sequence[tuple[str, str]], least: int = 3) -> list[str]:
     """The ids of the texts that share something with the posting, those that share most first."""
     wanted = content_words(f"{job.title} {job.description}") - _POSTING_WORDS
     technologies = set(job.technologies)
@@ -2093,7 +2488,7 @@ def _most_shared(job: JobDetail, texts: Sequence[tuple[str, str]]) -> list[str]:
         for i, text in texts
     ]
     scored.sort(key=lambda pair: -pair[0])
-    return [source_id for score, source_id in scored if score >= 3]
+    return [source_id for score, source_id in scored if score >= least]
 
 
 def _verify_request(intro: Sequence[str], items: Sequence[_Item], view: ResumeView) -> str:
