@@ -1,7 +1,7 @@
 import { createShortWriter, type ShortWriter } from '../db/short-writes.js'
 import { EmbeddingModel } from '../models/embedding.js'
-import { copyJobVectors } from './compact.js'
 import type { Embedder } from './embedder.js'
+import { removeOldVectors, type OldVectorsRemoval } from './remove-old-vectors.js'
 
 export interface SyncSummary {
   model: string
@@ -14,8 +14,8 @@ export interface SyncSummary {
   durationMs: number
   // The longest write transaction of the run: how long another write may have waited
   longestWriteMs: number
-  // Vectors copied to and deleted from the compact table (migration 029)
-  compact: { copied: number, deleted: number }
+  // What this run did about the index and table of migration 027; null when it had nothing to do
+  oldVectors: OldVectorsRemoval | null
 }
 
 // Brings the job vectors up to date (#233): deletes the vectors of jobs that are no longer listed,
@@ -25,9 +25,9 @@ export interface SyncSummary {
 // goes on from there (the first run had all ~16,000 listed jobs to embed, about 35 minutes on
 // GitHub's 4-core runner).
 //
-// The vectors are written in short transactions (#354): with the vector index of migration 027 each
-// one rewrites about 1.5 MB, so 200 in one transaction locked the production database for 40 to 55
-// seconds. One vector per transaction at first, then as many as fit half a second.
+// The vectors are written in short transactions (#354): one vector in the first, then as many as fit
+// half a second. Once every listed job has its vector, the time left goes to removing the index and
+// table that `job_vectors` replaced (see remove-old-vectors.ts).
 export async function syncJobVectors (embedder: Embedder, {
   limit = Number.MAX_SAFE_INTEGER,
   // Texts per embed() call (the model still reads them one at a time), and jobs read, embedded and
@@ -65,16 +65,19 @@ export async function syncJobVectors (embedder: Embedder, {
     logger.info(`Embedded ${embedded} jobs (${((now() - started) / 1000).toFixed(0)}s)`)
   }
 
-  const compact = await copyJobVectors(writer)
+  const remaining = await EmbeddingModel.countJobsToEmbed(embedder.model)
+  const oldVectors = remaining === 0
+    ? await removeOldVectors({ writer, maxMs: maxMs - (now() - started), logger, now })
+    : null
 
   return {
     model: embedder.model,
     embedded,
     deleted,
-    remaining: await EmbeddingModel.countJobsToEmbed(embedder.model),
+    remaining,
     total: await EmbeddingModel.countJobVectors(embedder.model),
     durationMs: now() - started,
     longestWriteMs: writer.longestMs,
-    compact
+    oldVectors
   }
 }

@@ -11,9 +11,11 @@ import { seedJobs } from '../src/db/seed.js'
 import { createOnnxEmbedder, normalize, type Embedder } from '../src/embeddings/embedder.js'
 import { fetchModelFiles, hasModelFiles, modelFilesPresent, sha256 } from '../src/embeddings/files.js'
 import { EMBEDDING_MODEL, type EmbeddingModel as ModelSpec } from '../src/embeddings/models.js'
+import { createShortWriter } from '../src/db/short-writes.js'
+import { describeRemoval, OLD_INDEX, OLD_TABLE, removeOldVectors, type OldVectorsRemoval } from '../src/embeddings/remove-old-vectors.js'
 import { syncJobVectors } from '../src/embeddings/sync.js'
 import { jobText, jobTextHash, JOB_TEXT_VERSION } from '../src/embeddings/text.js'
-import { EmbeddingModel, JOB_VECTOR_INDEX } from '../src/models/embedding.js'
+import { EmbeddingModel } from '../src/models/embedding.js'
 import { fuse, reciprocalRankFusion, RRF_K } from '../src/models/matching.js'
 import { ResumeModel } from '../src/models/resume.js'
 import type { Job, MatchesResponse, Paginated, SemanticSearchResponse } from '../src/types.js'
@@ -90,9 +92,66 @@ describe('reciprocal rank fusion', () => {
 })
 
 describe('job vectors', () => {
-  test('the migration makes the vector index', async () => {
-    const { rows } = await db.execute({ sql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?", args: [JOB_VECTOR_INDEX] })
-    assert.equal(rows.length, 1)
+  // The index and table of migration 027, as production had them: every job with a vector in both
+  const restoreOldVectors = async () => {
+    await db.execute(`CREATE TABLE IF NOT EXISTS ${OLD_TABLE} (job_id TEXT PRIMARY KEY, model TEXT, text_hash TEXT, embedding F32_BLOB(384))`)
+    await db.execute(`CREATE INDEX IF NOT EXISTS ${OLD_INDEX} ON ${OLD_TABLE} (libsql_vector_idx(embedding, 'metric=cosine'))`)
+    const { rows } = await db.execute('SELECT job_id FROM job_vectors ORDER BY id')
+    for (const [index, row] of rows.entries()) {
+      const [vector] = await embedder.embed([`job ${index}`], 'document')
+      await db.execute({ sql: `INSERT INTO ${OLD_TABLE} VALUES (?, 'm', 'h', ?)`, args: [row.job_id, new Uint8Array(vector.buffer)] })
+    }
+    return rows.length
+  }
+  const oldNames = async () => (await db.execute({ sql: 'SELECT name FROM sqlite_master WHERE name LIKE ?', args: [`%${OLD_TABLE}%`] })).rows.length
+
+  test('pnpm embed removes the old index and table, but only once every job has its vector (#354)', async () => {
+    const quiet = { info: () => {} }
+    assert.ok(await oldNames() > 0)
+    assert.equal((await syncJobVectors(embedder, { limit: 1, logger: quiet })).oldVectors, null)
+    assert.ok(await oldNames() > 0)
+    assert.equal((await syncJobVectors(embedder, { logger: quiet })).oldVectors?.state, 'removed')
+    assert.equal(await oldNames(), 0)
+    assert.equal((await syncJobVectors(embedder, { logger: quiet })).oldVectors, null)
+    await db.execute('DELETE FROM job_vectors')
+  })
+
+  test('the removal can stop anywhere and go on, and searches never notice (#354)', async () => {
+    const quiet = { info: () => {} }
+    await syncJobVectors(embedder, { logger: quiet })
+    const count = await restoreOldVectors()
+    const [query] = await embedder.embed(['react frontend'], 'query')
+    const before = await EmbeddingModel.nearestJobs(embedder.model, query)
+    // Every look at the clock is a second later, so each run has time for one round of 7 rows
+    const run = () => {
+      let clock = 0
+      return removeOldVectors({ writer: createShortWriter({ startSize: 1, pauseMs: 0 }), maxMs: 1500, chunk: 7, logger: quiet, now: () => (clock += 1000) })
+    }
+    const first = await run()
+    assert.deepEqual(first, { state: 'started', removed: 7, remaining: count - 7 + count })
+    assert.match(describeRemoval(first!), /7 rows removed, .* left for the next run/)
+
+    let last: OldVectorsRemoval | null = first
+    for (let runs = 1; last?.state === 'started'; runs++) {
+      assert.ok(runs < count, 'it gets to the end')
+      assert.deepEqual(await EmbeddingModel.nearestJobs(embedder.model, query), before)
+      last = await run()
+    }
+    assert.equal(last?.state, 'removed')
+    assert.equal(await oldNames(), 0)
+    assert.equal(await run(), null)
+    assert.equal(await EmbeddingModel.countJobVectors(embedder.model), count)
+    assert.deepEqual(await EmbeddingModel.nearestJobs(embedder.model, query), before)
+  })
+
+  test('a database that refuses keeps the old index, and the run goes on (#354)', async () => {
+    await restoreOldVectors()
+    const refusing = createShortWriter({ pauseMs: 0, write: async () => { throw new Error('table may not be modified') } })
+    const result = await removeOldVectors({ writer: refusing, logger: { info: () => {} } })
+    assert.equal(result?.state, 'failed')
+    assert.match(describeRemoval(result!), /WARNING.*table may not be modified/)
+    assert.equal((await removeOldVectors({ logger: { info: () => {} } }))?.state, 'removed')
+    await db.execute('DELETE FROM job_vectors')
   })
 
   test('pnpm embed embeds every listed job once, then only new or changed ones', async () => {
@@ -116,39 +175,9 @@ describe('job vectors', () => {
     await db.execute({ sql: "UPDATE jobs SET closed_at = '2026-01-01T00:00:00Z' WHERE id = ?", args: [job.id] })
     const summary = await syncJobVectors(embedder, { logger: { info: () => {} } })
     assert.equal(summary.deleted, 1)
-    assert.equal(await EmbeddingModel.jobVector(embedder.model, String(job.id)), null)
+    assert.equal((await db.execute({ sql: 'SELECT 1 FROM job_vectors WHERE job_id = ?', args: [job.id] })).rows.length, 0)
     await db.execute({ sql: 'UPDATE jobs SET closed_at = NULL WHERE id = ?', args: [job.id] })
     assert.equal((await syncJobVectors(embedder, { logger: { info: () => {} } })).embedded, 1)
-  })
-
-  test('the compact table follows the vectors: copied, copied again when they change, deleted (#354)', async () => {
-    const quiet = { info: () => {} }
-    const same = async () => {
-      const { rows } = await db.execute(`
-        SELECT COUNT(*) AS n, MAX(vector_distance_cos(job_vectors.embedding, vector8(job_embeddings.embedding))) AS furthest,
-               SUM(job_vectors.text_hash IS NOT job_embeddings.text_hash OR job_vectors.model IS NOT job_embeddings.model) AS stale
-        FROM job_embeddings LEFT JOIN job_vectors ON job_vectors.job_id = job_embeddings.job_id
-      `)
-      assert.ok(Number(rows[0].furthest) < 0.0001)
-      assert.equal(Number(rows[0].stale), 0)
-      assert.equal(Number((await db.execute('SELECT COUNT(*) AS n FROM job_vectors')).rows[0].n), Number(rows[0].n))
-    }
-    await same()
-    assert.deepEqual((await syncJobVectors(embedder, { logger: quiet })).compact, { copied: 0, deleted: 0 })
-
-    // What an interrupted or first run leaves: half of the vectors missing
-    await db.execute('DELETE FROM job_vectors WHERE id % 2 = 0')
-    assert.ok((await syncJobVectors(embedder, { logger: quiet })).compact.copied > 0)
-    await same()
-
-    const { rows: [job] } = await db.execute('SELECT id FROM jobs ORDER BY id LIMIT 1')
-    await db.execute({ sql: "UPDATE jobs SET content_hash = 'changed again', title = 'Welder' WHERE id = ?", args: [job.id] })
-    assert.deepEqual((await syncJobVectors(embedder, { logger: quiet })).compact, { copied: 1, deleted: 0 })
-    await db.execute({ sql: "UPDATE jobs SET closed_at = '2026-01-01T00:00:00Z' WHERE id = ?", args: [job.id] })
-    assert.deepEqual((await syncJobVectors(embedder, { logger: quiet })).compact, { copied: 0, deleted: 1 })
-    await db.execute({ sql: 'UPDATE jobs SET closed_at = NULL WHERE id = ?', args: [job.id] })
-    await syncJobVectors(embedder, { logger: quiet })
-    await same()
   })
 
   test('a time budget stops between batches, keeps what was written and leaves the rest', async () => {
@@ -171,13 +200,14 @@ describe('job vectors', () => {
     assert.equal((await syncJobVectors(embedder, { logger: { info: () => {} } })).embedded, await listedCount())
   })
 
-  test('the nearest-jobs query reads the vector index (query plan)', async () => {
+  test('the nearest-jobs query reads each vector once and only the nearest jobs (query plan)', async () => {
     const [vector] = await embedder.embed(['react frontend'], 'query')
     const { sql, args } = EmbeddingModel.nearestJobsQuery(embedder.model, vector, { workplace: ['remote'] }, 10, new Date())
     const { rows } = await db.execute({ sql: `EXPLAIN QUERY PLAN ${sql}`, args })
     const plan = rows.map((row) => String(row.detail)).join('\n')
-    assert.match(plan, /SCAN nearest VIRTUAL TABLE/)
-    assert.doesNotMatch(plan, /SCAN job_embeddings\b/)
+    assert.match(plan, /SCAN job_vectors\b/)
+    assert.match(plan, /SEARCH jobs USING INDEX \S+ \(id=\?\)/)
+    assert.doesNotMatch(plan, /SCAN jobs\b/)
   })
 
   test('nearest jobs come most similar first, and pass the filters', async () => {

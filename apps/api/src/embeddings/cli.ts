@@ -12,6 +12,7 @@ import { runMigrations } from '../db/migrations.js'
 import { createOnnxEmbedder } from './embedder.js'
 import { modelFilesPresent, modelsRoot } from './files.js'
 import { EMBEDDING_MODEL } from './models.js'
+import { describeRemoval } from './remove-old-vectors.js'
 import { syncJobVectors } from './sync.js'
 
 function positiveArg (name: string): number | undefined {
@@ -40,11 +41,13 @@ console.log(`Loaded ${embedder.model} in ${embedder.load.importMs + embedder.loa
 
 const summary = await syncJobVectors(embedder, { limit, maxMs: maxMinutes === undefined ? undefined : maxMinutes * 60_000 })
 const line = `Embeddings: ${summary.embedded} jobs embedded, ${summary.deleted} vectors of unlisted jobs deleted, ` +
-  `${summary.compact.copied} copied to the compact table, ${summary.total} listed jobs have a vector, ${summary.remaining} still to do (${summary.model}, ${(summary.durationMs / 1000).toFixed(1)}s, longest write ${summary.longestWriteMs.toFixed(0)} ms)`
+  `${summary.total} listed jobs have a vector, ${summary.remaining} still to do (${summary.model}, ${(summary.durationMs / 1000).toFixed(1)}s, longest write ${summary.longestWriteMs.toFixed(0)} ms)`
 console.log(line)
+const removalLine = summary.oldVectors && describeRemoval(summary.oldVectors)
+if (removalLine) console.log(removalLine)
 
 if (process.env.GITHUB_STEP_SUMMARY) {
-  await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n## Embeddings\n\n${line}\n`)
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n## Embeddings\n\n${line}\n${removalLine ? `\n${removalLine}\n` : ''}`)
 }
 
 db.close()
