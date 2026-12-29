@@ -92,6 +92,7 @@ from codehired_agent.fitcheck import FitCheck
 from codehired_agent.letters import (
     BORROWED,
     FLAW_REASONS,
+    MISCOUNTED,
     NOT_IN_POSTING,
     THANKS,
     Posting,
@@ -108,9 +109,11 @@ from codehired_agent.letters import (
     mentions_job,
     opening,
     read_posting,
+    tells_again,
     unknown_words,
     what_it_does,
     without_empty_words,
+    without_miscount,
 )
 from codehired_agent.models import (
     JobDetail,
@@ -178,6 +181,9 @@ NOT_A_LINE_CHANGE = (
     "It names none of your resume's lines to change and no place for a new line (it may change a "
     "role or a heading), so it can't be placed in your resume."
 )
+# A line that ends "... were written" or "... was built"
+_PASSIVE = re.compile(r"\b(?:is|are|was|were|been)\s+(?:\w+ly\s+)?\w+(?:ed|en|n|t)[.;]?$", re.I)
+PASSIVE = "It hides that you did the work: your line says it better."
 EDIT_NOTE = "It describes a change instead of giving the new line."
 # A line that opens with a technology as a label ("Python: built services that..."), where the
 # line it replaces has no such label (#281): no one writes a resume line that way
@@ -235,6 +241,8 @@ _SENTENCE_WORDS = re.compile(
 )
 _MAX_SKILL_WORDS = 5
 
+# The same work told twice in a short letter (#349)
+SAID_BEFORE = "The letter already says it."
 # What the job needs, with no work of the candidate's left to answer it (#349)
 NOTHING_ANSWERS = "The sentence about your work that it introduced was removed."
 # A letter sentence that leans on the one before ("It cut...", "My work there..."), now removed
@@ -1298,6 +1306,10 @@ async def check_and_verify(
     ) -> _CodeCheck:
         sentence = without_tail(right_measure(sentence, every), every)
         sentence = without_added_tools(sentence, _lines_of(about, entries), answers)
+        if posting:
+            sentence, wrong = without_miscount(sentence, [s.text for s in every], posting)
+            if wrong:
+                return _CodeCheck(sentence, [], MISCOUNTED.format(words=wrong))
         extra = [*letter_extra, *(job_words(sentence, posting, shown) if posting else [])]
         linked, problems = relink(sentence, cited, every, extra)
         linked = _with_headers(linked, by_id, view.parents)
@@ -1326,6 +1338,9 @@ async def check_and_verify(
             return _CodeCheck(text, [], unchanged=True)
         if _EDIT_NOTE.search(text):
             return _CodeCheck(text, [], EDIT_NOTE)
+        # "Cypress tests were written" of "Wrote Cypress tests" (#349)
+        if _DONE.match(without_bullet(line).strip()) and _PASSIVE.search(text):
+            return _CodeCheck(text, [], PASSIVE)
         if keep_skills_lines and line and (label := broken_skills_label(line, text)):
             return _CodeCheck(text, [], BREAKS_SKILLS_LINE.format(label=label))
         # "Python: built services..." (#281), unless the line it replaces opens with that label
@@ -1343,6 +1358,10 @@ async def check_and_verify(
             return _CodeCheck(text, [], NOT_AN_EMPLOYER.format(name=school.name))
         text = without_tail(right_measure(text, every), every)
         text = without_added_tools(text, _lines_of([home] if home else [], entries), answers)
+        if posting:
+            text, wrong = without_miscount(text, [s.text for s in every], posting)
+            if wrong:
+                return _CodeCheck(text, [], MISCOUNTED.format(words=wrong))
         # A list of skills added as a line of its own is no sentence
         if line or _labelled_list(text) is None:
             text = _ended_like(text, _wants_full_stop(after or lines[0], view, new=not line))
@@ -1616,6 +1635,12 @@ async def check_and_verify(
         elif not sentence.claims_nothing and not confirmed(
             f"C{number + 1}", "cover_letter", sentence.text
         ):
+            continue
+        told = [s.text for s in letter_sentences if _is_work(s)]
+        if posting is not None and _is_work(sentence) and tells_again(sentence.text, told):
+            removed.append(
+                Removed(part="cover_letter", text=sentence.text, reason=SAID_BEFORE, by="code")
+            )
             continue
         words += len(sentence.text.split())
         if words > MAX_LETTER_WORDS and not closes(sentence.text):

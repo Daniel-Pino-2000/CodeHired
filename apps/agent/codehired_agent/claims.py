@@ -302,7 +302,7 @@ def answer_sources(answers: Iterable[tuple[str, str]]) -> list[Source]:
 
 # "2M", "10x" and "64-bit" state 2, 10 and 64
 _NUMBER = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*")
-_NUMBER_WORDS = {
+NUMBER_WORDS = {
     "two": "2",
     "three": "3",
     "four": "4",
@@ -331,7 +331,7 @@ _NUMBER_WORDS = {
 }
 _SCALES = {"k": "1000", "m": "1000000", "b": "1000000000"}
 _SCALED = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s?([kKmMbB])\b")
-_NUMBER_WORD = re.compile(r"\b(" + "|".join(_NUMBER_WORDS) + r")\b", re.I)
+_NUMBER_WORD = re.compile(r"\b(" + "|".join(NUMBER_WORDS) + r")\b", re.I)
 _MONTHS = (
     "January",
     "February",
@@ -392,7 +392,7 @@ _PLUS = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)*)\s?\+(?!\+)")
 def numbers(text: str) -> set[str]:
     """Every number the text states, normalized: `1,200` and `1200` are one number, `two` is 2."""
     found = {n.replace(",", "") for n in _NUMBER.findall(text)}
-    found |= {_NUMBER_WORDS[w.casefold()] for w in _NUMBER_WORD.findall(text)}
+    found |= {NUMBER_WORDS[w.casefold()] for w in _NUMBER_WORD.findall(text)}
     # "2M users" says "million" as much as "2 million users" does
     found |= {_SCALES[m.casefold()] for m in _SCALED.findall(text)}
     # "300+ merchants" says more than "300 merchants": the plus is a number of its own
@@ -450,6 +450,18 @@ def months(text: str) -> set[str]:
 _ID = r"(?:[LA]\d{1,3}|[brehsk]\d{1,4})"
 SOURCE_IDS = re.compile(rf"\s*[(\[]\s*{_ID}(?:\s*[,;/]\s*{_ID})*\s*[)\]]")
 _POSSESSIVE = re.compile(r"['’]s$")
+
+
+_DEGREES = (
+    (re.compile(r"\bbachelor of science\b|\bB\.?\s?Sc?\b", re.I), "Bachelor of Science B.S BS BSc"),
+    (re.compile(r"\bbachelor of arts\b|\bB\.?A\b", re.I), "Bachelor of Arts B.A BA"),
+    (re.compile(r"\bmaster of science\b|\bM\.?\s?Sc?\b", re.I), "Master of Science M.S MS MSc"),
+)
+
+
+def _with_degrees(text: str) -> str:
+    """The text, and the other ways to write the degrees it names."""
+    return "\n".join([text, *(names for degree, names in _DEGREES if degree.search(text))])
 
 
 def name_key(word: str) -> str:
@@ -606,11 +618,15 @@ def problems(text: str, sources: Sequence[str], extra: Sequence[str] = ()) -> li
     found += [Problem("date", m) for m in sorted(months(text) - months(allowed))]
     have_skills = set(skills(joined))
     found += [Problem("skill", s) for s in skills(text) if s not in have_skills]
+    # "a B.S. in Computer Science" for the Bachelor of Science of a line, and the other way round
+    allowed = _with_degrees(allowed)
     words = {name_key(w) for w in _WORD.findall(allowed)}
     seen: set[str] = set()
     for name in names(text):
         key = name_key(name)
-        if key not in words and key.rstrip("s") not in words and key not in seen:
+        # "Node" for the Node.js a line names
+        known = {key, key.rstrip("s"), f"{key}.js"}
+        if not known & words and key not in seen:
             seen.add(key)
             found.append(Problem("name", name))
     return found

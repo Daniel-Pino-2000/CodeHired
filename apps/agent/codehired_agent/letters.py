@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from codehired_agent.claims import (
+    NUMBER_WORDS,
     names_only_the_job,
     numbers,
     plain_characters,
@@ -316,6 +317,10 @@ def _company_words(company: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![\w-]){re.escape(plain.strip())}(?!\w)", re.I)
 
 
+# Of a sentence's words, how many the letter has already for it to say nothing new
+_SAME_WORDS = 0.85
+
+
 def mentions_job(text: str, posting: Posting) -> bool:
     text = plain_characters(text)
     return _ABOUT_YOU.search(text) is not None or bool(
@@ -326,6 +331,16 @@ def mentions_job(text: str, posting: Posting) -> bool:
 def _sentence(text: str) -> str:
     text = text.strip(" ,;:")
     return f"{text[:1].upper()}{text[1:]}" + ("" if text.endswith((".", "!", "?")) else ".")
+
+
+def tells_again(sentence: str, before: Sequence[str]) -> bool:
+    """Whether a sentence about the candidate says nothing the ones before it didn't: "I have
+    written Cypress tests" after "At Hooli, I wrote Cypress tests for checkout"."""
+    words = {s for s in _stems(sentence) if s not in _FRAME | {"i", "my"}}
+    said = {s for text in before for s in _stems(text)}
+    if not words or numbers(sentence) - {n for text in before for n in numbers(text)}:
+        return False
+    return len(words & said) >= _SAME_WORDS * len(words)
 
 
 def opening(posting: Posting) -> str:
@@ -452,16 +467,21 @@ _DEMANDS = re.compile(
 
 def check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
     """A statement about the job against the posting. `shown`: the technologies the candidate's
-    resume and answers show. Of "Acme builds X, and the role needs Y", X stays when only Y is
-    wrong."""
+    resume and answers show. Of "Acme builds X, and the role needs Y", the half that is
+    right stays when the other is wrong."""
     text = plain_characters(text)
     check = _check_job(text, posting, shown)
-    more = _STATEMENTS.search(text)
-    if check.reason and more:
-        first = _check_job(_sentence(text[: more.start()]), posting, shown)
-        if first.specific:
-            return first
+    halves = _STATEMENTS.split(text)
+    if check.reason and len(halves) > 1:
+        for half in halves:
+            # "those documents" pointed at the other half
+            alone = _check_job(_sentence(_POINTS.sub("", half)), posting, shown)
+            if alone.specific:
+                return alone
     return check
+
+
+_POINTS = re.compile(r"\b(?:those|these|such) ", re.I)
 
 
 def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
@@ -510,6 +530,23 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
     if lines and all(line.plus for line in lines):
         # "The role requires Redis" of "Redis is a plus"
         text = _DEMANDS.sub("also looks for", text, count=1)
+    # Said of the job, not of its advertisement
+    text = re.sub(
+        r"^(?:the|this|your) (?:job )?(?:posting|description|advert\w*) (?:seeks|asks for|lists"
+        r"|mentions|requires|calls for|wants)\b",
+        "The role calls for",
+        text,
+        flags=re.I,
+    )
+    if posting.company:
+        # A company seeks a person: "Acme seeks a full-stack role on Vue" is said of the job
+        text = re.sub(
+            rf"^{_company_words(posting.company).pattern}\s+(?:is\s+)?(?:seeks|needs|wants|requires"
+            rf"|seeking|looking for|hiring for)\s+(?=an?\s+(?:[\w.+#-]+\s+){{0,4}}?{_ROLE}\b)",
+            "The job is ",
+            text,
+            flags=re.I,
+        )
     return JobCheck(text, tuple(line.text for line in lines))
 
 
@@ -624,6 +661,69 @@ def borrowed(text: str, posting: Posting, own: Sequence[str]) -> str:
         if (a, b) in theirs and a not in known and b not in known:
             return f"{first} {second}"
     return ""
+
+
+# --- What a number counts ----------------------------------------------------------------------
+
+# "0 made-up quotes", "nine prompt versions": a number and the words right after it
+_COUNTED = re.compile(
+    r"(?<![\w.,$])(?P<number>zero|\d+(?:,\d{3})*|"
+    + "|".join(NUMBER_WORDS)
+    + r")(?:\+|k\b|M\b)?[ -](?P<what>[a-z][\w'-]*(?: [a-z][\w'-]*){0,4})",
+    re.I,
+)
+_ENDS_COUNT = re.compile(
+    r" (?:a|an|the|in|on|of|for|from|to|by|with|at|and|or|per|each|every|across|over|while|that"
+    r"|which|who|using|used|use|uses|as|into|after|before|when|via|during|through|is|are|was|were"
+    r"|daily|weekly|monthly|yearly|live|than|\w+ly|\w{3,}ing)\b.*$",
+    re.I,
+)
+
+
+def _counts(text: str) -> list[tuple[str, str]]:
+    """Each number of a text with what it counts: its words up to the next small one."""
+    found: list[tuple[str, str]] = []
+    for match in _COUNTED.finditer(plain_characters(text)):
+        number = match["number"].casefold().replace(",", "")
+        number = "0" if number == "zero" else NUMBER_WORDS.get(number, number)
+        what = _ENDS_COUNT.sub("", match["what"])
+        if not _ENDS_COUNT.match(f" {what}"):
+            found.append((number, what))
+    return found
+
+
+def miscounted(text: str, sources: Sequence[str], posting: Posting) -> str:
+    """What a sentence says a number counts when a line says it counts something else, and the word
+    is the posting's: "zero fabricated answers" of "0 made-up quotes", for a job that asks for
+    sets "that catch made-up answers". "" when each number counts what a line says it does."""
+    theirs = {s for line in posting.lines for s in line.stems}
+    given = [count for source in sources for count in _counts(source)]
+    for number, what in _counts(text):
+        head = _stems(what)[-1:]
+        same = [set(_stems(w)) for n, w in given if n == number]
+        if head and same and head[0] in theirs and not any(head[0] in words for words in same):
+            return f"{number} {what}"
+    return ""
+
+
+_RESULT_CLAUSE = re.compile(
+    r",?\s+(?:(?:and|thus|thereby)\s+)?(?:resulting in|achieving|yielding|leading to|giving"
+    r"|reaching|producing|with)\s+[^,;]*$",
+    re.I,
+)
+MISCOUNTED = 'Your resume counts something else than "{words}".'
+
+
+def without_miscount(text: str, sources: Sequence[str], posting: Posting) -> tuple[str, str]:
+    """The text without a last clause that gives a number the wrong thing to count, and what is
+    still miscounted in it ("" when nothing is)."""
+    wrong = miscounted(text, sources, posting)
+    if not wrong:
+        return text, ""
+    end = "." if text.rstrip().endswith(".") else ""
+    cut = _RESULT_CLAUSE.sub("", text.rstrip(" .")) + end
+    left = miscounted(cut, sources, posting)
+    return (cut, "") if not left else (text, left)
 
 
 # --- A letter that is whole --------------------------------------------------------------------

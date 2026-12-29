@@ -19,6 +19,9 @@ requirements with the profile, the verdict and the gap questions) over the saved
 those rules reaches the demo without a new run. The model's findings, the resume and the tailoring
 stay as they were saved.
 
+`--retailor` runs only step 4 again (#349), from the saved resume, fit check and answers: two model
+calls, for a change to the letter or the resume changes.
+
 The input is `evals/sample_demo.json` (which case, which job, the profile and the answers); the
 output is `apps/web/src/sample/sample-demo.json`, committed. The job is read from the public API
 (`--api`, production by default): only its listing fields are saved, not the description.
@@ -60,7 +63,7 @@ from codehired_agent.providers.base import (
     ToolSpec,
 )
 from codehired_agent.resume_parse import parse_resume
-from codehired_agent.tailor import GapQuestion, gap_questions, tailor
+from codehired_agent.tailor import GapQuestion, Tailoring, gap_questions, tailor
 from codehired_agent.tools.fit import Candidate
 from codehired_agent.tools.technologies import tag_technologies, technology_label
 
@@ -266,6 +269,49 @@ def write_sample(path: Path, out: dict[str, Any]) -> None:
     )
 
 
+def with_tailoring(
+    saved: dict[str, Any], result: Tailoring, requests: int, now: datetime
+) -> dict[str, Any]:
+    """The saved results with a new tailoring, and what all of them took together."""
+    old = saved["tailoring"]
+    return {
+        **saved,
+        "generatedAt": now.isoformat(timespec="seconds"),
+        # The writer and the verifier were two of the saved ones
+        "modelRequests": saved["modelRequests"] - 2 + requests,
+        "tokens": saved["tokens"]
+        - (old["input_tokens"] + old["output_tokens"])
+        + (result.input_tokens + result.output_tokens),
+        "tailoring": result.model_dump(mode="json"),
+    }
+
+
+async def retailor(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    sample = SampleInput.model_validate_json(args.input.read_text(encoding="utf-8"))
+    saved = json.loads(args.out.read_text(encoding="utf-8"))
+    provider = CountingProvider(build_provider(args, settings), args.max_wait)
+    if provider.model != saved["model"]:
+        raise SystemExit(f"The saved results are of {saved['model']}: run all four steps")
+    job = await ApiClient(args.api).get_job(sample.job_id)
+    resume_text = saved["resume"]["text"]
+    fit = FitCheck.model_validate(saved["fitCheck"])
+    facts, _ = sample_questions(job, resume_text, fit, sample)
+    result = await tailor(
+        provider,
+        job,
+        resume_text,
+        facts,
+        reviewed=ReviewedResume.model_validate(saved["resume"]["reviewed"]),
+        profile_skills=[technology_label(s) or s for s in saved["profile"]["skills"]],
+        token_budget=settings.agent_tailor_token_budget,
+    )
+    write_sample(args.out, with_tailoring(saved, result, provider.requests, datetime.now(UTC)))
+    used = result.input_tokens + result.output_tokens
+    print(f"Saved {args.out}: {provider.requests} model requests, {used} tokens", file=sys.stderr)
+    return 0
+
+
 async def make_sample(args: argparse.Namespace) -> int:
     settings = get_settings()
     sample = SampleInput.model_validate_json(args.input.read_text(encoding="utf-8"))
@@ -370,7 +416,13 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         default=3600,
         help="Seconds a rate-limited call may wait in all before the run stops",
     )
-    parser.add_argument(
+    again = parser.add_mutually_exclusive_group()
+    again.add_argument(
+        "--retailor",
+        action="store_true",
+        help="Two model calls: write the letter and the resume changes again, from the saved rest",
+    )
+    again.add_argument(
         "--rejudge",
         action="store_true",
         help="No model call: make the saved fit check and gap questions again with today's code",
@@ -382,6 +434,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     if args.rejudge:
         return rejudge_file(args)
+    if args.retailor:
+        return asyncio.run(retailor(args))
     return asyncio.run(make_sample(args))
 
 

@@ -16,9 +16,11 @@ from codehired_agent.letters import (
     flaw,
     job_words,
     letter_units,
+    miscounted,
     read_posting,
     unknown_words,
     without_empty_words,
+    without_miscount,
 )
 from codehired_agent.models import JobDetail
 from codehired_agent.providers.base import ChatResponse, JsonSchema, Message, ToolSpec
@@ -137,6 +139,16 @@ def test_a_wrong_need_doesnt_cost_what_the_company_does() -> None:
         "",
         "Quillon Labs builds payment infrastructure for marketplaces.",
     )
+
+
+def test_a_wrong_company_fact_doesnt_cost_the_need_beside_it() -> None:
+    check = check_job(
+        "Quillon Labs serves 200 marketplaces, and the role centers on those backend services.",
+        POSTING,
+        SHOWN,
+    )
+
+    assert (check.reason, check.text) == ("", "The role centers on backend services.")
 
 
 @pytest.mark.parametrize(
@@ -501,6 +513,32 @@ def test_an_acronym_of_the_resume_is_the_postings_words() -> None:
     assert borrowed(said, posting, ["Built search over leases"])
 
 
+async def test_the_same_work_isnt_told_twice() -> None:
+    result, _ = await write(
+        *GOOD[:2],
+        (
+            "The role calls for Django services, and I have built the Django REST APIs for "
+            "shipment tracking.",
+            ["L3"],
+        ),
+        *GOOD[2:],
+    )
+
+    assert [p.text for p in result.cover_letter] == [text for text, _ in GOOD]
+    assert {r.reason for r in result.removed} == {
+        "The letter already says it.",
+        "The sentence about your work that it introduced was removed.",
+    }
+
+
+def test_a_company_seeks_people_not_roles() -> None:
+    posting = read_posting("Engineer", "Marlow", "", "Full-stack role on Vue and Redis.", ["redis"])
+
+    check = check_job("Marlow seeks a full-stack role on Vue and Redis.", posting, ["redis", "vue"])
+
+    assert check.text == "The job is a full-stack role on Vue and Redis."
+
+
 async def test_the_first_work_says_where_it_was_done() -> None:
     result, _ = await write(
         (
@@ -596,3 +634,41 @@ def test_a_need_told_in_plain_words_is_the_jobs() -> None:
     assert not borrowed(
         "I built payment infrastructure.", POSTING, ["Payment infrastructure for shops"]
     )
+
+
+# --- What a number counts ----------------------------------------------------------------------
+
+LEASES = read_posting(
+    "AI Engineer", "Harbor Claims", "", "Evaluation sets that catch made-up answers before release"
+)
+QUOTES = (
+    "Added checks that drop any answer whose quote is not in the lease: 0 made-up quotes in 3 runs"
+)
+
+
+@pytest.mark.parametrize(
+    ("said", "wrong"),
+    [
+        ("I added checks, with zero fabricated answers in 3 runs.", "0 fabricated answers"),
+        ("I added checks, with zero fabricated quotes in three runs.", ""),
+        # Another word of the candidate's own is the verifier's to judge
+        ("I added checks, with 0 bad citations in 3 runs.", ""),
+    ],
+)
+def test_a_number_never_counts_what_the_posting_asks_for(said: str, wrong: str) -> None:
+    assert miscounted(said, [QUOTES], LEASES) == wrong
+
+
+def test_a_miscounted_result_is_cut_and_the_work_stays() -> None:
+    said = "I added checks that drop unquoted answers, resulting in zero made-up answers in 3 runs."
+
+    assert without_miscount(said, [QUOTES], LEASES) == (
+        "I added checks that drop unquoted answers.",
+        "",
+    )
+
+
+def test_the_letter_speaks_of_the_job_not_of_its_advertisement() -> None:
+    check = check_job("The posting asks for PostgreSQL.", POSTING, SHOWN)
+
+    assert check.text == "The role calls for PostgreSQL."

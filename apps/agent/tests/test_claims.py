@@ -770,3 +770,11 @@ def test_a_lookalike_is_written_as_the_character_it_reads_as(
     written: str, plain: str | None
 ) -> None:
     assert plain_characters(written) == (written if plain is None else plain)
+
+
+def test_a_degree_may_be_written_either_way() -> None:
+    line = "Bachelor of Science in Computer Science May 2025"
+
+    assert problems("I earned a B.S. in Computer Science in May 2025.", [line]) == []
+    assert problems("In 2025 I earned a Bachelor of Science.", ["BS Computer Science, 2025"]) == []
+    assert problems("I earned my M.S. in Computer Science.", [line]) != []
