@@ -1,0 +1,41 @@
+name: Embed jobs
+
+# Only the embeddings step of the Ingest workflow, on demand from the Actions tab: no source is
+# read, no email sent and no hosted model called. For a change to how the vectors are stored (#354)
+# or a backlog, without waiting for the next import.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The same group as ingestion and migrations: one writer at a time
+concurrency:
+  group: turso
+  cancel-in-progress: false
+
+jobs:
+  embed:
+    name: Embed jobs into Turso
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-pnpm
+      - name: Cache the embedding model
+        uses: actions/cache@v5
+        with:
+          path: apps/api/models
+          key: embedding-model-${{ hashFiles('apps/api/src/embeddings/models.ts') }}
+      - name: Embed new and changed jobs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+          NODE_ENV: production
+        # Without the secret, DATABASE_URL would fall back to a local file and the run would look fine
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error title=No database::Add the DATABASE_URL and DATABASE_AUTH_TOKEN repository secrets."
+            exit 1
+          fi
+          pnpm models:fetch && pnpm embed --max-minutes=10

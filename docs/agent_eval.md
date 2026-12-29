@@ -2660,18 +2660,18 @@ run). `q-entry-frontend` has no relevant job in the sample: no method can score 
 ### Without the vector index (#354, 2026-12-29)
 
 The index was dropped for its size (80 KB per job) and for the locks its writes held. Same eval,
-same vectors, before and after:
+same texts, before and after:
 
 | Precision@10 | With the index | Exact comparison |
 |---|---:|---:|
 | Resumes, embedding | 0.71 | 0.71 |
-| Resumes, combined | 0.71 | 0.74 |
+| Resumes, combined | 0.71 | 0.71 |
 | Queries, semantic | 0.54 | 0.54 |
 | Queries, hybrid | 0.56 | 0.56 |
 
-The exact answer can't miss a near job, and the index did: on generated vectors made from these
-postings it returned 67% of the true 300 nearest (all of the first 10). Two resumes gained one
-relevant job each in the combined ranking, which is within the noise above, so the default stays.
+The comparison reads the vectors in 8-bit numbers (13 MB instead of 45). On generated vectors made
+from these postings it returned 99.5% of the true 300 nearest, and the index 67% (both nearly all
+of the first 10).
 
 ### Where the model runs, and what it costs
 

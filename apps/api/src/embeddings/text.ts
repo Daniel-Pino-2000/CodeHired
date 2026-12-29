@@ -24,7 +24,7 @@ export function jobText ({ title, technologies, description }: JobTextInput): st
   return parts.join('\n')
 }
 
-// `job_embeddings.text_hash`: the text version and the job's `content_hash` (jobs from the seed
+// `job_vectors.text_hash`: the text version and the job's `content_hash` (jobs from the seed
 // have none: their id stands in)
 export const jobTextHash = (contentHash: string | null, id: string) => `v${JOB_TEXT_VERSION}:${contentHash ?? `id:${id}`}`
 

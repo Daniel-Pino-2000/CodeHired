@@ -6,7 +6,7 @@ import type { RankFilters } from './recommendation.js'
 import { jobFilterClauses } from './job.js'
 import { LISTED } from './listed.js'
 
-// The vectors of jobs and resumes (#233, migration 027) and the searches over them.
+// The vectors of jobs and resumes (#233, migrations 027 and 029) and the searches over them.
 
 // How many nearest jobs are kept before the filters apply: more than a page, since a narrow filter
 // can leave fewer than this, which the responses say (`total`).
@@ -57,8 +57,8 @@ export class EmbeddingModel {
 
   private static async idsToEmbed (model: string): Promise<string[]> {
     const { rows } = await db.execute(`
-      SELECT jobs.id, jobs.content_hash, job_embeddings.model AS vector_model, job_embeddings.text_hash
-      FROM jobs LEFT JOIN job_embeddings ON job_embeddings.job_id = jobs.id
+      SELECT jobs.id, jobs.content_hash, job_vectors.model AS vector_model, job_vectors.text_hash
+      FROM jobs LEFT JOIN job_vectors ON job_vectors.job_id = jobs.id
       WHERE ${LISTED.join(' AND ')}
       ORDER BY jobs.first_seen_at, jobs.id
     `)
@@ -74,10 +74,9 @@ export class EmbeddingModel {
   static saveJobVectorStatements (model: string, vectors: ReadonlyArray<{ id: string, textHash: string, vector: Float32Array }>): InStatement[] {
     return vectors.map(({ id, textHash, vector }) => ({
       sql: `
-        INSERT INTO job_embeddings (job_id, model, text_hash, embedding) VALUES (?, ?, ?, ?)
+        INSERT INTO job_vectors (job_id, model, text_hash, embedding) VALUES (?, ?, ?, vector8(?))
         ON CONFLICT (job_id) DO UPDATE SET
-          model = excluded.model, text_hash = excluded.text_hash, embedding = excluded.embedding,
-          embedded_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+          model = excluded.model, text_hash = excluded.text_hash, embedding = excluded.embedding
       `,
       args: [id, model, textHash, toBlob(vector)]
     }))
@@ -89,26 +88,25 @@ export class EmbeddingModel {
   static async deleteStaleJobVectors (model: string, writer: ShortWriter = createShortWriter({ startSize: 1 })): Promise<number> {
     const { rows } = await db.execute({
       sql: `
-        SELECT job_id FROM job_embeddings
+        SELECT job_id FROM job_vectors
         WHERE model <> ? OR job_id NOT IN (SELECT jobs.id FROM jobs WHERE ${LISTED.join(' AND ')})
       `,
       args: [model]
     })
-    await writer.write(rows.map((row) => ({ sql: 'DELETE FROM job_embeddings WHERE job_id = ?', args: [row.job_id] })))
+    await writer.write(rows.map((row) => ({ sql: 'DELETE FROM job_vectors WHERE job_id = ?', args: [row.job_id] })))
     return rows.length
   }
 
   static async countJobVectors (model: string): Promise<number> {
-    const { rows } = await db.execute({ sql: 'SELECT COUNT(*) AS n FROM job_embeddings WHERE model = ?', args: [model] })
+    const { rows } = await db.execute({ sql: 'SELECT COUNT(*) AS n FROM job_vectors WHERE model = ?', args: [model] })
     return Number(rows[0].n)
   }
 
   // The listed jobs nearest to `vector` that pass the filters, nearest first, at most NEAREST_K.
   // Compares the query with every vector, with no vector index (#354): the exact answer, from one
-  // pass over a table of 45 MB for 23,000 jobs. The approximate index that migration 027 made took
-  // 80 KB per job (1.9 GB) and rewrote 1.5 MB for every vector saved. A pass reads as many rows as
-  // there are listed jobs, like the count of GET /jobs; the filters apply to the nearest ones only,
-  // so no other job is read.
+  // pass over a table of 13 MB for 23,000 jobs (why there is no index: migration 029). A pass reads
+  // as many rows as there are listed jobs, like the count of GET /jobs; the filters apply to the
+  // nearest ones only, so no other job is read.
   static async nearestJobs (model: string, vector: Float32Array, filters: RankFilters = {}, k = NEAREST_K, now = new Date()): Promise<NearJob[]> {
     const { sql, args } = EmbeddingModel.nearestJobsQuery(model, vector, filters, k, now)
     const { rows } = await db.execute({ sql, args })
@@ -124,8 +122,8 @@ export class EmbeddingModel {
       sql: `
         SELECT jobs.id, 1 - nearest.distance AS similarity
         FROM (
-          SELECT job_id, vector_distance_cos(embedding, @query) AS distance
-          FROM job_embeddings WHERE model = @model
+          SELECT job_id, vector_distance_cos(embedding, vector8(@query)) AS distance
+          FROM job_vectors WHERE model = @model
           ORDER BY distance LIMIT @k
         ) AS nearest
         JOIN jobs ON jobs.id = nearest.job_id
@@ -145,7 +143,7 @@ export class EmbeddingModel {
       const chunk = ids.slice(start, start + 500)
       const { rows } = await db.execute({
         sql: `
-          SELECT job_id, 1 - vector_distance_cos(embedding, ?) AS similarity FROM job_embeddings
+          SELECT job_id, 1 - vector_distance_cos(embedding, vector8(?)) AS similarity FROM job_vectors
           WHERE model = ? AND job_id IN (${chunk.map(() => '?').join(', ')})
         `,
         args: [toBlob(vector), model, ...chunk]
@@ -153,11 +151,6 @@ export class EmbeddingModel {
       for (const row of rows) result.set(String(row.job_id), Number(row.similarity))
     }
     return result
-  }
-
-  static async jobVector (model: string, id: string): Promise<Float32Array | null> {
-    const { rows } = await db.execute({ sql: 'SELECT embedding FROM job_embeddings WHERE job_id = ? AND model = ?', args: [id, model] })
-    return rows.length > 0 ? fromBlob(rows[0].embedding) : null
   }
 
   // The resume's vector if it was made by `model` from this text

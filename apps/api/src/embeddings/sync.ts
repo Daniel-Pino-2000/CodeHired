@@ -1,7 +1,7 @@
 import { createShortWriter, type ShortWriter } from '../db/short-writes.js'
 import { EmbeddingModel } from '../models/embedding.js'
 import type { Embedder } from './embedder.js'
-import { removeJobVectorIndex, type IndexRemoval } from './remove-index.js'
+import { removeOldVectors, type OldVectorsRemoval } from './remove-old-vectors.js'
 
 export interface SyncSummary {
   model: string
@@ -14,8 +14,8 @@ export interface SyncSummary {
   durationMs: number
   // The longest write transaction of the run: how long another write may have waited
   longestWriteMs: number
-  // What this run did about the vector index of migration 027; null when it is gone
-  indexRemoval: IndexRemoval | null
+  // What this run did about the index and table of migration 027; null when it had nothing to do
+  oldVectors: OldVectorsRemoval | null
 }
 
 // Brings the job vectors up to date (#233): deletes the vectors of jobs that are no longer listed,
@@ -26,9 +26,8 @@ export interface SyncSummary {
 // GitHub's 4-core runner).
 //
 // The vectors are written in short transactions (#354): one vector in the first, then as many as fit
-// half a second. While the vector index of migration 027 is still there, every vector rewrites about
-// 1.5 MB, so the index is removed first (see remove-index.ts), with at most 60% of `maxMs`: new jobs
-// are embedded even while that takes several runs.
+// half a second. Once every listed job has its vector, the time left goes to removing the index and
+// table that `job_vectors` replaced (see remove-old-vectors.ts).
 export async function syncJobVectors (embedder: Embedder, {
   limit = Number.MAX_SAFE_INTEGER,
   // Texts per embed() call (the model still reads them one at a time), and jobs read, embedded and
@@ -49,7 +48,6 @@ export async function syncJobVectors (embedder: Embedder, {
   writer?: ShortWriter
 } = {}): Promise<SyncSummary> {
   const started = now()
-  const indexRemoval = await removeJobVectorIndex({ writer, maxMs: maxMs * 0.6, logger, now })
   const deleted = await EmbeddingModel.deleteStaleJobVectors(embedder.model, writer)
 
   let embedded = 0
@@ -67,14 +65,19 @@ export async function syncJobVectors (embedder: Embedder, {
     logger.info(`Embedded ${embedded} jobs (${((now() - started) / 1000).toFixed(0)}s)`)
   }
 
+  const remaining = await EmbeddingModel.countJobsToEmbed(embedder.model)
+  const oldVectors = remaining === 0
+    ? await removeOldVectors({ writer, maxMs: maxMs - (now() - started), logger, now })
+    : null
+
   return {
     model: embedder.model,
     embedded,
     deleted,
-    remaining: await EmbeddingModel.countJobsToEmbed(embedder.model),
+    remaining,
     total: await EmbeddingModel.countJobVectors(embedder.model),
     durationMs: now() - started,
     longestWriteMs: writer.longestMs,
-    indexRemoval
+    oldVectors
   }
 }
