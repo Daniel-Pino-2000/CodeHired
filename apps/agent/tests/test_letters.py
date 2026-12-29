@@ -695,3 +695,46 @@ def test_a_level_from_the_title_may_be_said() -> None:
     posting = read_posting("Senior Engineer", "Orbitly", "", "5+ years with React.", ["react"])
 
     assert not check_job("Orbitly seeks a senior engineer with React.", posting, ["react"]).reason
+
+
+# --- A letter as long as the resume allows -----------------------------------------------------
+
+PLENTY = RESUME.replace(
+    "Junior Developer, Pinecrest",
+    """- Added PostgreSQL indexes that halved the tracking page's load time for every customer
+- Wrote the on-call runbook for the shipment API and took one week of duty in every five
+- Traced a memory leak in the label printing service with Grafana
+- Reviewed ten pull requests a week and mentored two interns
+- Replaced spreadsheets with a billing export for the finance department
+Junior Developer, Pinecrest""",
+)
+SHORT = [
+    ("I am applying for the Backend Engineer, Payments role at Quillon Labs.", ["L2"]),
+    (
+        "At Brightline Logistics, I built the Django REST APIs that 40 enterprise customers use to "
+        "track shipments.",
+        ["L3"],
+    ),
+    ("The role calls for Django services.", ["L3"]),
+    ("I moved nightly reports to Celery workers on AWS, from 6 hours to 50 minutes.", ["L4"]),
+    ("At Pinecrest Health, I maintained a Flask service for appointment reminders.", ["L12"]),
+    ("I would welcome the chance to discuss my work at Brightline Logistics.", ["L2"]),
+]
+
+
+async def test_a_short_letter_of_a_full_resume_tells_more_that_the_job_asks_for() -> None:
+    result, _ = await write(*SHORT, resume=PLENTY)
+    text = " ".join(p.text for p in result.cover_letter)
+
+    assert "The role also calls for PostgreSQL." in text
+    assert "I added PostgreSQL indexes that halved the tracking page's load time" in text
+    # Redis is only a plus of the posting, and the rest shows nothing it asks for
+    for untold in ("Redis", "Grafana", "interns", "spreadsheets"):
+        assert untold not in text
+
+
+async def test_a_short_resume_isnt_told_whole() -> None:
+    result, _ = await write(*SHORT[:-2], SHORT[-1], resume=RESUME)
+    text = " ".join(p.text for p in result.cover_letter)
+
+    assert "also calls for" not in text

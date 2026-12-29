@@ -149,6 +149,11 @@ MAX_SKILLS = 60
 MAX_LETTER_WORDS = 330
 # The lines of the resume code tells itself when the checks leave a letter with less work than this
 LEAST_WORK = 2
+# A letter of a resume with plenty to tell has at least this many words, from up to three more of
+# its lines that show what the posting asks for
+LEAST_LETTER_WORDS = 200
+MOST_ADDED = 3
+MOST_ABOUT_JOB = 2
 MAX_ITEM_CHARS = 600
 # The structured resume's lines and headers the model reads; the file's lines stop at 120
 MAX_STRUCTURED_SOURCES = 160
@@ -2085,6 +2090,7 @@ def _whole_letter(
 
     if not any(s.job for g in body for s in g):
         body = _with_the_need(body, posting, company)
+    body = _with_more_work(body, posting, lines)
 
     if not any(calls_to_action(s.text) for s in close):
         about = next((s.about for g in body for s in g if _is_work(s) and s.about), None)
@@ -2101,6 +2107,44 @@ def _whole_letter(
 def _is_new(text: str, said: Set[str]) -> bool:
     words = content_words(text)
     return len(words & said) < len(words) / 2
+
+
+def _with_more_work(
+    body: list[list[_Sentence]], posting: Posting, lines: Sequence[_Sentence | None]
+) -> list[list[_Sentence]]:
+    """A letter too short for the resume it is of, with the closest lines it hasn't told that show
+    a technology the posting asks for, each beside the work of the same job. At least half of the
+    resume's lines stay out: a letter isn't the resume again."""
+    known = [s for s in lines if s is not None]
+    body = [[*g] for g in body]
+    for _ in range(MOST_ADDED):
+        text = " ".join(s.text for g in body for s in g)
+        if len(text.split()) >= LEAST_LETTER_WORDS:
+            break
+        said = content_words(" ".join(s.text for g in body for s in g if not s.claims_nothing))
+        spare = [s for s in known if _is_new(s.text, said)]
+        shown = set(named_skills(text))
+        # One that shows a technology the letter hasn't named says more than another of the same
+        close = [s for s in spare if asks_for(posting, s.text)]
+        close.sort(key=lambda s: not (set(named_skills(s.text)) & posting.technologies) - shown)
+        if not close or 2 * (len(spare) - 1) < len(known):
+            break
+        line = close[0]
+        beside = [n for n, g in enumerate(body) if any(s.about == line.about for s in g)]
+        need = asks_for(posting, line.text)
+        new = need is not None and not set(named_skills(need[0])) & shown
+        added = [line]
+        if need and new and sum(s.job for g in body for s in g) < MOST_ABOUT_JOB:
+            words = need[0].replace("The role calls for", "The role also calls for", 1)
+            added.insert(0, _Sentence(-1, words, [], job=True, posting=need[1]))
+        if beside:
+            body[beside[-1]] += added
+        else:
+            at = len(body)
+            while at > 1 and not any(_is_work(s) or s.job for s in body[at - 1]):
+                at -= 1
+            body.insert(at, added)
+    return body
 
 
 def _with_the_need(

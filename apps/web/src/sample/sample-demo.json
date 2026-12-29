@@ -342,7 +342,7 @@
         "posting": []
       },
       {
-        "text": "The role calls for Celery, AWS and React. At Brightline Logistics I moved nightly reports from cron jobs to Celery workers on AWS, reducing runtime from 6 hours to 50 minutes, and I added React admin pages for the shipment tracking API used by our support team.",
+        "text": "The role spans the React canvas down to Python services. At Brightline Logistics I moved nightly reports from cron jobs to Celery workers on AWS, reducing runtime from 6 hours to 50 minutes, and I added React admin pages for the shipment tracking API used by our support team.",
         "sources": [
           "r1",
           "b2",
@@ -351,13 +351,11 @@
           "A1"
         ],
         "posting": [
-          "Python, Django, Celery",
-          "AWS, Terraform, and modern observability and CI/CD tooling",
           "We want a Full Stack Engineer who likes owning features end to end, from the React canvas down to the Python services and APIs underneath."
         ]
       },
       {
-        "text": "I also wrote PostgreSQL migrations and added indexes that halved p95 query latency, and I added Redis caching to the shipment tracking API to improve response times.",
+        "text": "I also wrote PostgreSQL migrations and added indexes that halved p95 query latency, and I added Redis caching to the shipment tracking API.",
         "sources": [
           "r1",
           "b2",
@@ -396,7 +394,9 @@
         "kind": "replace",
         "sources": [
           "b2",
-          "r1"
+          "r1",
+          "b3",
+          "b4"
         ],
         "replaces": "b2",
         "after": "",
@@ -409,7 +409,9 @@
         "kind": "replace",
         "sources": [
           "b3",
-          "r1"
+          "r1",
+          "b2",
+          "b4"
         ],
         "replaces": "b3",
         "after": "",
@@ -418,14 +420,7 @@
         "why": "Highlights experience with Celery and AWS, key technologies in the posting"
       }
     ],
-    "removed": [
-      {
-        "part": "cover_letter",
-        "text": "Klaviyo builds the Flows product that lets marketers automate journeys, and the role spans the React canvas down to Python services.",
-        "reason": "The posting doesn't say this: \"builds the Flows product that lets marketers automate journeys\".",
-        "by": "code"
-      }
-    ],
+    "removed": [],
     "sources": [
       {
         "id": "r1",
