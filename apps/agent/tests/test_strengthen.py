@@ -513,6 +513,25 @@ async def test_a_skills_list_written_with_odd_hyphens_loses_no_skill() -> None:
     assert result.removed == []
 
 
+async def test_a_new_wording_has_plain_hyphens_and_finds_a_line_with_odd_ones() -> None:
+    # #347: a file's own line keeps its characters, and its change still takes its place
+    resume = "Backend Engineer, Initech, 2020 - 2024\n- Built event\u2011driven services in Go"
+    change = {
+        "kind": "replace",
+        "sources": ["L2"],
+        "text": "Built Go services, event\u2011driven",
+        "why": "Go\u00a0first",
+    }
+    provider = ScriptedProvider([answer(suggestions(change)), answer(verdicts(("S1", True, "")))])
+
+    result = await strengthen(provider, JOBS, resume, token_budget=100_000)
+
+    assert [(s.replaces, s.text, s.why) for s in result.suggestions] == [
+        ("L2", "Built Go services, event-driven", "Go first")
+    ]
+    assert "- Built event\u2011driven services in Go" in [s.text for s in result.sources]
+
+
 async def test_a_skills_line_of_the_file_reworded_as_a_sentence_is_removed() -> None:
     # #292: without a reviewed resume the file's skills line is a line like any other
     resume = (

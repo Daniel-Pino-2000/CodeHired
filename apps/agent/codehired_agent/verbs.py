@@ -24,7 +24,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from codehired_agent.claims import Source, names_others, plain_hyphens, shares_credit
+from codehired_agent.claims import Source, names_others, plain_characters, shares_credit
 
 # --- The verbs a resume uses -------------------------------------------------------------------
 
@@ -231,7 +231,7 @@ class _Text:
     """A text's tokens and the verb groups in it."""
 
     def __init__(self, text: str) -> None:
-        self.text = plain_hyphens(text).replace("’", "'")
+        self.text = plain_characters(text).replace("’", "'")
         found = list(_TOKEN.finditer(self.text))
         self.spans = [m.span() for m in found]
         self.words = [m.group().casefold() for m in found]
@@ -512,7 +512,7 @@ class Correction:
     def answers(self, unsupported: str) -> bool:
         """Whether what a check found unsupported is no more than the verb that went. "Built" and
         "built the booking app" are; "built for 400 clinics" isn't."""
-        quoted = _TOKEN.findall(plain_hyphens(unsupported).replace("’", "'"))
+        quoted = _TOKEN.findall(plain_characters(unsupported).replace("’", "'"))
         words = {w.casefold() for w in quoted if re.search(r"\w", w)}
         return bool(words & self.dropped) and words <= self.dropped | self.around | _GLUE
 
@@ -571,7 +571,7 @@ class _Line:
 
     def __init__(self, source: Source, project: str) -> None:
         self.text = _Text(source.text)
-        words = {w.casefold() for w in _TOKEN.findall(plain_hyphens(project))}
+        words = {w.casefold() for w in _TOKEN.findall(plain_characters(project))}
         self.project = {_stem(w) for w in words - _ARTICLES if re.search(r"\w", w)}
         self.done = _NOT_DONE.search(self.text.text) is None
         # Work done with others, or that a team did

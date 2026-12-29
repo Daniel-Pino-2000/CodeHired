@@ -55,6 +55,7 @@ from codehired_agent.claims import (
     MAX_LINE_CHARS,
     MAX_SKILL_CHARS,
     SOURCE_IDS,
+    ModelText,
     Problem,
     Source,
     answer_sources,
@@ -63,7 +64,7 @@ from codehired_agent.claims import (
     lost_facts,
     names_only_the_job,
     overstatements,
-    plain_hyphens,
+    plain_characters,
     relink,
     resume_sources,
     right_measure,
@@ -418,6 +419,32 @@ def line_view(resume_text: str, today: date) -> ResumeView:
     return view
 
 
+def plain_view(view: ResumeView) -> ResumeView:
+    """The view as the checks read it: in the characters the model's text has by then
+    (`ModelText`), so a line the user wrote with a non-breaking hyphen still backs its new wording.
+    The skills list keeps the user's spelling, since a new order of it is shown as written."""
+    return replace(
+        view,
+        sources=plain_sources(view.sources),
+        companies={i: plain_characters(name) for i, name in view.companies.items()},
+        entries=[
+            replace(
+                e,
+                name=plain_characters(e.name),
+                title=plain_characters(e.title),
+                start=plain_characters(e.start),
+                end=plain_characters(e.end),
+                aliases=tuple(plain_characters(a) for a in e.aliases),
+            )
+            for e in view.entries
+        ],
+    )
+
+
+def plain_sources(sources: Sequence[Source]) -> list[Source]:
+    return [replace(s, text=" ".join(plain_characters(s.text).split())) for s in sources]
+
+
 def _between(*parts: str) -> str:
     return " ".join(" ".join(p.split()) for p in parts if p.strip())
 
@@ -506,7 +533,7 @@ def structured_view(reviewed: ReviewedResume, today: date) -> ResumeView:
 
 
 class ModelParagraph(BaseModel):
-    text: str
+    text: ModelText
     sources: list[str] = Field(default_factory=lambda: [])
 
 
@@ -516,8 +543,8 @@ class ModelSuggestion(BaseModel):
     sources: list[str] = Field(default_factory=lambda: [])
     # For "add": the line it goes after, or the role, entry or section it goes last under
     after: str = ""
-    text: str
-    why: str = ""
+    text: ModelText
+    why: ModelText = ""
 
 
 class ModelTailoring(BaseModel):
@@ -528,7 +555,7 @@ class ModelTailoring(BaseModel):
 class ModelItemCheck(BaseModel):
     id: str
     supported: bool
-    unsupported: str = ""
+    unsupported: ModelText = ""
 
 
 class ModelVerification(BaseModel):
@@ -739,10 +766,10 @@ def _meant_line(text: str, direct: Sequence[Source], view: ResumeView) -> list[s
     one there that shares at least half of its words. None when no line, or more than one, does."""
     headers = {s.id for s in direct} | {view.parents.get(s.id, "") for s in direct}
     ids = {i for e in view.entries if e.kind != "item" and e.id in headers for i in e.ids}
-    words = content_words(plain_hyphens(text))
+    words = content_words(plain_characters(text))
     shared = sorted(
         (
-            (len(words & content_words(plain_hyphens(s.text))), s.id)
+            (len(words & content_words(plain_characters(s.text))), s.id)
             for s in view.sources
             if s.id in ids and s.id in view.replaceable
         ),
@@ -817,14 +844,14 @@ def broken_skills_label(original: str, text: str) -> str:
     list (#292): a sentence ("Used Jest for testing; also skilled in React"), or the names without
     the label. "" when the list stays one (reordered, or with a skill more), and when `original`
     is no skills line ("Tools: rewrote the deploy scripts in Go")."""
-    listed = _labelled_list(plain_hyphens(original))
+    listed = _labelled_list(plain_characters(original))
     if listed is None:
         return ""
     label, items = listed
     # Most items name a skill: one that says more ("testing with Jest") doesn't make it a sentence
     if not items or sum(map(_names_a_skill, items)) * 2 < len(items):
         return ""
-    new = _labelled_list(plain_hyphens(text))
+    new = _labelled_list(plain_characters(text))
     known = {item.casefold() for item in items}
     if new is None or new[0].casefold() != label.casefold() or not new[1]:
         return label
@@ -885,7 +912,7 @@ def _states(text: str, name: str) -> bool:
     """True when `text` names the skill: the same words as whole words, as the name check reads
     them ("Node" isn't in "Node.js"), or, for a name that is only technologies, the same ones
     ("Postgres" for PostgreSQL). "AWS Lambda" needs "AWS Lambda": AWS isn't Lambda."""
-    text, name = plain_hyphens(text), plain_hyphens(name)
+    text, name = plain_characters(text), plain_characters(name)
     wanted = _only_technologies(name)
     if wanted and wanted <= set(named_skills(text)):
         return True
@@ -894,19 +921,19 @@ def _states(text: str, name: str) -> bool:
 
 def _has_words(text: str, name: str) -> bool:
     """True when `text` has `name` as whole words: "Node" isn't in "Node.js"."""
-    words = rf"(?<![\w.+#-]){re.escape(plain_hyphens(name).casefold())}(?![\w+#]|[.-]\w)"
-    return re.search(words, plain_hyphens(text).casefold()) is not None
+    words = rf"(?<![\w.+#-]){re.escape(plain_characters(name).casefold())}(?![\w+#]|[.-]\w)"
+    return re.search(words, plain_characters(text).casefold()) is not None
 
 
 def _listed(name: str, original: Sequence[str]) -> str | None:
     """The list's own name for a skill the model wrote another way: the same name, the same
     technology ("Postgres" for PostgreSQL), or its start ("Node" for Node.js). A Unicode hyphen
     is a hyphen on both sides (#302)."""
-    name = plain_hyphens(name)
+    name = plain_characters(name)
     folded = name.casefold()
     wanted = _only_technologies(name)
     for skill in original:
-        plain = plain_hyphens(skill)
+        plain = plain_characters(skill)
         other = plain.casefold()
         if other == folded or (wanted and wanted == _only_technologies(plain)):
             return skill
@@ -947,7 +974,7 @@ def _skills_change(
                 )
             )
             continue
-        name = plain_hyphens(name)
+        name = plain_characters(name)
         if name in names:
             continue
         names.append(name)
@@ -1124,6 +1151,9 @@ async def check_and_verify(
     `keep_skills_lines`: True removes a new wording of a skills line ("Skills: Python, AWS") that
     is no longer that list (strengthening, #292); `closest`: the ids of the roles and projects
     closest to the job, closest first, for a letter that lost the paragraph it led with (#330)."""
+    # The page shows each line as the user wrote it
+    as_written = {s.id: s.text for s in [*view.sources, *answers]}
+    view, answers = plain_view(view), plain_sources(answers)
     every = [*view.sources, *answers]
     by_id = {s.id.casefold(): s for s in every}
     order = {source_id: n for n, source_id in enumerate(view.replaceable)}
@@ -1470,7 +1500,7 @@ async def check_and_verify(
         suggestions=kept_suggestions,
         removed=removed,
         sources=[
-            SourceLine(id=s.id, kind=s.kind, text=s.text, lines=view.spans.get(s.id, []))
+            SourceLine(id=s.id, kind=s.kind, text=as_written[s.id], lines=view.spans.get(s.id, []))
             for s in every
             if s.id in cited_ids
         ],
@@ -1608,6 +1638,7 @@ def out_of_place(
 ) -> list[str]:
     """The sentences of a finished letter that say an ended role is current, or give one role or
     project what another did (#318): the evaluation's recount. `job`: its title and company."""
+    view, answers = plain_view(view), plain_sources(answers)
     entries = Entries(view.entries, view.sources)
     speaking_of: list[Entry] = []
     found: list[str] = []

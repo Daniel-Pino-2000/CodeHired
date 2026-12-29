@@ -126,6 +126,17 @@ async def test_items_are_the_resume_lines_and_fields_are_copied_from_them() -> N
     assert result.prompt_version == "1"
 
 
+async def test_a_field_has_the_files_hyphen_not_the_models() -> None:
+    # #347: "Full\u2011Stack" copied from "Full-Stack"; one the file has itself stays
+    text = RESUME.replace("Senior Backend", "Full-Stack").replace("Django", "scikit\u2011learn")
+    role = {**READING["experience"][0], "title": "Full\u2011Stack Engineer"}
+    skills = ["Python", "scikit\u2011learn", "PostgreSQL"]
+    result, _ = await parse(reading(experience=[role], skills=skills), text=text)
+
+    assert [r.title for r in result.resume.experience] == ["Full-Stack Engineer"]
+    assert result.resume.skills == skills
+
+
 async def test_says_what_it_dropped_and_which_lines_it_placed_nowhere() -> None:
     result, _ = await parse(reading())
 

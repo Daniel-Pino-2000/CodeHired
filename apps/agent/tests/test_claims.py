@@ -16,6 +16,7 @@ from codehired_agent.claims import (
     lost_facts,
     names_only_the_job,
     overstatements,
+    plain_characters,
     problems,
     redact,
     relink,
@@ -753,3 +754,19 @@ def test_a_tool_only_the_skills_list_names_is_not_added_to_a_line() -> None:
         assert without_added_tools(text, lines) == text
     answer = Source("A1", "answer", "I wrote the Spark jobs in Python")
     assert without_added_tools(f"{said} Python", lines, [answer]) == f"{said} Python"
+
+
+@pytest.mark.parametrize(
+    ("written", "plain"),
+    [
+        ("event\u2011driven, end\u2010to\u2010end, \u22125%", "event-driven, end-to-end, -5%"),
+        ("infra\u00adstructure \ufeffPy\u200bth\u200don\u2060", "infrastructure Python"),
+        ("40\u202f% of\u00a05", "40 % of 5"),
+        # Dashes, quotes, accents and line breaks say what they say
+        ("2020 \u2013 2024 \u2014 \u201cCaf\u00e9\u201d\nD\u2019s", None),
+    ],
+)
+def test_a_lookalike_is_written_as_the_character_it_reads_as(
+    written: str, plain: str | None
+) -> None:
+    assert plain_characters(written) == (written if plain is None else plain)

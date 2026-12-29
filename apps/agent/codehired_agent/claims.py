@@ -28,7 +28,9 @@ available" from "added a cache".
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator
 
 from codehired_agent.tools.technologies import tag_technologies, without_technologies
 
@@ -109,16 +111,34 @@ _NO_ANSWERS = frozenset(
 
 MAX_LINE_CHARS = 500
 
-# The hyphen (U+2010), the non-breaking hyphen (U+2011) and the minus sign (U+2212) are read as
-# "-": gpt-oss-120b writes "Objective‑C" and "Full‑Stack" with one, and a check that split on it
-# read a word the resume has as two unknown names (#280)
-_HYPHENS = str.maketrans(dict.fromkeys("\u2010\u2011\u2212", "-"))
+# Characters that read the same as a plain one, or as nothing: gpt-oss-120b writes "Objective‑C" and
+# "event‑driven" with U+2011. A check that split on it read a word the resume has as two unknown
+# names (#280), and a keyword search of the finished resume misses the word (#347). En and em dashes
+# are punctuation, and stay
+_LOOKALIKES = str.maketrans(
+    {
+        # The hyphen, the non-breaking hyphen and the minus sign
+        **dict.fromkeys("\u2010\u2011\u2212", "-"),
+        # Non-breaking, narrow, thin and the other fixed-width spaces
+        **dict.fromkeys(
+            "\u00a0\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000",
+            " ",
+        ),
+        # Shown as nothing: the soft hyphen, zero-width spaces and joiners, direction marks
+        **dict.fromkeys("\u00ad\u200b\u200c\u200d\u200e\u200f\u2060\ufeff", None),
+    }
+)
 
 
-def plain_hyphens(text: str) -> str:
-    """The text with every Unicode hyphen written as `-`. The checks compare text this way: the
-    line and its sources both."""
-    return text.translate(_HYPHENS)
+def plain_characters(text: str) -> str:
+    """The text with each lookalike as the plain character it reads as. What the model writes for
+    the user goes through it as the answer is read (`ModelText`), and the checks compare text this
+    way: the line and its sources both."""
+    return text.translate(_LOOKALIKES)
+
+
+# Text of a model's answer that the user will read, copy or download
+ModelText = Annotated[str, AfterValidator(plain_characters)]
 
 
 @dataclass(frozen=True)
@@ -468,10 +488,10 @@ def right_measure(text: str, sources: Sequence[Source]) -> str:
     """The text without a result tied to what it wasn't measured on (#318). A line says "rose from
     45% to 85% (held-out set: 35% to 85%)"; a model wrote "from 45% to 85% on the held-out set",
     which the verifier passed. The numbers are the line's, so only the wrong tie goes."""
-    plain = plain_hyphens(text)
+    plain = plain_characters(text)
     said = set(_PERCENT.findall(plain))
     for source in sources:
-        line = plain_hyphens(source.text)
+        line = plain_characters(source.text)
         for match in _MEASURED_ON.finditer(line):
             inside = set(_PERCENT.findall(match[2]))
             outside = set(_PERCENT.findall(line.replace(match[0], ""))) - inside
@@ -483,7 +503,7 @@ def right_measure(text: str, sources: Sequence[Source]) -> str:
             )
             if len(plain) == len(text) and (tied := tie.search(plain)):
                 text = text[: tied.start()] + text[tied.end() :]
-                plain = plain_hyphens(text)
+                plain = plain_characters(text)
     return text
 
 
@@ -504,9 +524,9 @@ def without_tail(text: str, sources: Sequence[Source]) -> str:
     match = _TAIL.search(text)
     if match is None:
         return text
-    words = content_words(plain_hyphens(match["rest"]))
+    words = content_words(plain_characters(match["rest"]))
     for source in sources:
-        line = plain_hyphens(source.text)
+        line = plain_characters(source.text)
         if match["shows"]:
             told = re.search(rf"\b{match['shows']}", line, re.I) is not None
         else:
@@ -533,8 +553,8 @@ def without_added_tools(text: str, lines: Sequence[str], answers: Sequence[Sourc
     if not tools or tools & known or re.sub(r"\band\b|[\s,&]", "", named):
         return text
     rest = text[: match.start()]
-    words = content_words(plain_hyphens(rest))
-    if not any(len(words & content_words(plain_hyphens(line))) >= 3 for line in lines):
+    words = content_words(plain_characters(rest))
+    if not any(len(words & content_words(plain_characters(line))) >= 3 for line in lines):
         return text
     return rest + match["end"]
 
@@ -568,9 +588,9 @@ class Problem:
 def problems(text: str, sources: Sequence[str], extra: Sequence[str] = ()) -> list[Problem]:
     """The facts in `text` that no text in `sources` states. `extra` is text whose names and
     numbers may be repeated but that is not a source of skills: the job's company and title."""
-    text = plain_hyphens(text)
-    extra = [plain_hyphens(e) for e in extra]
-    joined = plain_hyphens("\n".join(sources))
+    text = plain_characters(text)
+    extra = [plain_characters(e) for e in extra]
+    joined = plain_characters("\n".join(sources))
     allowed = "\n".join([joined, *extra])
     # Naming the job ("the Mobile Engineer (iOS and Android) role") claims none of its skills
     for quoted in sorted((e for e in extra if len(e) > 3), key=len, reverse=True):
@@ -707,9 +727,9 @@ def overstatements(
     credit than any source gives. `extra` is the job's company, title and location (a letter may
     name "the Engineering Manager role"). `first_person`: the line speaks for the candidate (a
     resume line always does; a letter sentence when it says "I" or "my")."""
-    text = plain_hyphens(text)
-    sources = [Source(s.id, s.kind, plain_hyphens(s.text)) for s in sources]
-    extra = [plain_hyphens(e) for e in extra]
+    text = plain_characters(text)
+    sources = [Source(s.id, s.kind, plain_characters(s.text)) for s in sources]
+    extra = [plain_characters(e) for e in extra]
     for quoted in sorted((e for e in extra if len(e) > 3), key=len, reverse=True):
         text = re.sub(re.escape(quoted), " ", text, flags=re.I)
     texts = [s.text for s in sources]
@@ -800,9 +820,9 @@ def names_only_the_job(sentence: str, job: Sequence[str], extra: Sequence[str] =
     Backend Engineer role at Parcelpoint."). `extra`: more of the job's names, such as its
     location. Such a sentence claims nothing a source could support, so no check needs to read
     it. One that adds a word of its own ("..., where my 10 years of Kafka...") does not count."""
-    text = plain_hyphens(" ".join(sentence.split()))
-    job = [plain_hyphens(n) for n in job]
-    extra = [plain_hyphens(e) for e in extra]
+    text = plain_characters(" ".join(sentence.split()))
+    job = [plain_characters(n) for n in job]
+    extra = [plain_characters(e) for e in extra]
     if not _APPLYING.search(text):
         return False
     named = False
@@ -829,7 +849,7 @@ def names_only_the_job(sentence: str, job: Sequence[str], extra: Sequence[str] =
 
 def problems_of_kind(problem: Problem, text: str) -> bool:
     """True when `text` does not state `problem`'s fact."""
-    text = plain_hyphens(text)
+    text = plain_characters(text)
     if problem.kind == "number":
         return problem.value not in numbers(text)
     if problem.kind == "date":

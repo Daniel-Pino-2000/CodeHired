@@ -59,6 +59,7 @@ from codehired_agent.claims import (
     MAX_SKILL_CHARS,
     Source,
     open_brackets,
+    plain_characters,
     resume_sources,
     skill_pieces,
     split_skills,
@@ -1032,7 +1033,9 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
         wanted = normalize(value)
         lines_to_search = haystack if within is None else within
         if len(value) <= limit and any(wanted in line for line in lines_to_search):
-            return value
+            # "Full‑Stack Engineer" as the file writes it: a model puts a hyphen of its own there
+            as_written = any(value in s.text for s in lines)
+            return value if as_written else plain_characters(value)
         dropped.append(DroppedField(field=where, text=value[:MAX_FIELD_CHARS]))
         return ""
 
