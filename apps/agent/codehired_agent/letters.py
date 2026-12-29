@@ -338,8 +338,12 @@ def tells_again(sentence: str, before: Sequence[str]) -> bool:
     written Cypress tests" after "At Hooli, I wrote Cypress tests for checkout"."""
     words = {s for s in _stems(sentence) if s not in _FRAME | {"i", "my"}}
     said = {s for text in before for s in _stems(text)}
-    if not words or numbers(sentence) - {n for text in before for n in numbers(text)}:
+    counts = numbers(sentence)
+    if not words or counts - {n for text in before for n in numbers(text)}:
         return False
+    if len(counts) > 1 and any(counts <= numbers(text) for text in before):
+        # The same result in other words: "from 6 hours to 50 minutes" twice
+        return True
     return len(words & said) >= _SAME_WORDS * len(words)
 
 
@@ -363,7 +367,7 @@ def letter_units(sentence: str, posting: Posting, names_work: bool = False) -> l
         told = Unit(_sentence(f"{posting.company} {rest}"), "job", ", which", posting.company)
         return [Unit(_sentence(which["apply"]), "apply"), told]
     if not mentions_job(sentence, posting):
-        return [Unit(sentence, "own")]
+        return [Unit(_without_job_tail(sentence, posting), "own")]
     if not speaks_for_candidate(sentence):
         own = names_work or _THANKS.search(sentence)
         return [Unit(sentence, "own" if own else "job")]
@@ -403,7 +407,14 @@ def _halves(sentence: str, posting: Posting) -> list[Unit]:
 _JOB_TAIL = re.compile(
     r",\s+(?:(?:and|all)\s+)?(?:which|that|the (?:same|very|kind|type|sort)|an? \w+ (?:that|which)"
     r"|(?:experience|skills?|work|something) (?:that|which|you)|just|exactly|directly|similar"
-    r"|relevant|align\w+|match\w+|mirror\w+|mak(?:es|ing)|prepar\w+|equip\w+|show\w+|as)\b[^;]*$",
+    r"|relevant|align\w+|match\w+|mirror\w+|mak(?:es|ing)|prepar\w+|equip\w+|show\w+|as"
+    r"|fulfill?\w*|meeting|satisfying|addressing)\b[^;]*$",
+    re.I,
+)
+# ", fulfilling the requirement for Terraform", not ", which covers the needs of 40 clinics"
+_A_NEED = re.compile(
+    r"^,\s+(?:and\s+)?(?:fulfill?|meet|satisfy|address|align|match)\w*\b.*"
+    r"\b(?:requirements?|qualifications?|needs?)\b",
     re.I,
 )
 
@@ -412,7 +423,10 @@ def _without_job_tail(sentence: str, posting: Posting) -> str:
     """The sentence without an end that ties it to the job: ", the kind of work this role needs".
     What it says of the candidate stays, and the reader sees the match."""
     tail = _JOB_TAIL.search(sentence)
-    if tail is None or not (mentions_job(tail[0], posting) or _FIT.search(tail[0])):
+    if tail is None:
+        return sentence
+    ties = mentions_job(tail[0], posting) or _FIT.search(tail[0]) or _A_NEED.search(tail[0])
+    if not ties:
         return sentence
     kept = sentence[: tail.start()]
     return _sentence(kept) if speaks_for_candidate(kept) else sentence
@@ -509,11 +523,13 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
         if skill not in shown:
             return JobCheck(text, reason=_GAP_REASON.format(skill=label))
     lines: list[PostingLine] = []
+    # "a senior engineer" for a posting whose title says so
+    title = frozenset(_stems(posting.title))
     for statement in _STATEMENTS.split(bare):
         # What a company builds is one line's to say. What a role asks for is a list of its lines
         asks = _ASKS.match(_LEADS_IN.sub("", " ".join(statement.split()), count=1))
         for part in _ITEMS.split(statement) if asks else _with_its_stack(statement):
-            wanted = [s for s in _stems(without_technologies(part)) if s not in _FRAME]
+            wanted = [s for s in _stems(without_technologies(part)) if s not in _FRAME | title]
             if not wanted:
                 continue
             best = max(posting.lines, key=lambda line: _said(wanted, line), default=None)

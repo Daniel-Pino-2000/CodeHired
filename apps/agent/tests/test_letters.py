@@ -18,6 +18,7 @@ from codehired_agent.letters import (
     letter_units,
     miscounted,
     read_posting,
+    tells_again,
     unknown_words,
     without_empty_words,
     without_miscount,
@@ -672,3 +673,25 @@ def test_the_letter_speaks_of_the_job_not_of_its_advertisement() -> None:
     check = check_job("The posting asks for PostgreSQL.", POSTING, SHOWN)
 
     assert check.text == "The role calls for PostgreSQL."
+
+
+def test_a_result_isnt_told_twice_in_other_words() -> None:
+    before = ["I moved the reports to AWS, from 6 hours to 50 minutes."]
+
+    assert tells_again("I optimized a job, which now takes 50 minutes, not 6 hours.", before)
+    assert not tells_again("I optimized a job, which now takes 40 minutes, not 6 hours.", before)
+    assert not tells_again("I tuned 6 databases.", before)
+
+
+def test_an_end_that_names_a_requirement_is_cut() -> None:
+    said = "I wrote Terraform modules, fulfilling the requirement for Terraform expertise."
+
+    assert letter_units(said, POSTING) == [Unit("I wrote Terraform modules.", "own")]
+    fact = "I built a scheduler, which covers the needs of 40 clinics."
+    assert letter_units(fact, POSTING) == [Unit(fact, "own")]
+
+
+def test_a_level_from_the_title_may_be_said() -> None:
+    posting = read_posting("Senior Engineer", "Orbitly", "", "5+ years with React.", ["react"])
+
+    assert not check_job("Orbitly seeks a senior engineer with React.", posting, ["react"]).reason
