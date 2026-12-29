@@ -1,5 +1,6 @@
 import type { InStatement, Row } from '@libsql/client'
 import { db } from '../db/database.js'
+import { createShortWriter, type ShortWriter } from '../db/short-writes.js'
 import type { Company as KnownCompany } from '../ingest/companies.js'
 import { fingerprintCompany } from '../ingest/dedupe.js'
 import type { Company, CompanyFilters, Paginated } from '../types.js'
@@ -31,7 +32,7 @@ const OPEN_JOBS = `
 
 export class CompanyModel {
   // The companies whose boards CodeHired reads: their name and website win over what a job says
-  static async syncKnown (companies: readonly KnownCompany[]) {
+  static async syncKnown (companies: readonly KnownCompany[], writer: ShortWriter = createShortWriter()) {
     const statements: InStatement[] = []
     const seen = new Set<string>()
     for (const company of companies) {
@@ -49,12 +50,12 @@ export class CompanyModel {
         args: { name: company.name, slug: slugFromKey(key), key, website: company.website, ats: company.ats }
       })
     }
-    if (statements.length > 0) await db.batch(statements, 'write')
+    await writer.write(statements)
   }
 
   // Gives every job without a company one: the company with the same normalized name, created on
   // the way when it is new. Run after jobs are written (ingestion, seed). Returns the jobs linked.
-  static async linkJobs (): Promise<number> {
+  static async linkJobs (writer: ShortWriter = createShortWriter()): Promise<number> {
     const { rows } = await db.execute('SELECT DISTINCT company FROM jobs WHERE company_id IS NULL')
     const statements: InStatement[] = []
     for (const row of rows) {
@@ -73,9 +74,9 @@ export class CompanyModel {
         }
       )
     }
-    if (statements.length === 0) return 0
-    const results = await db.batch(statements, 'write')
-    return results.filter((_, index) => index % 2 === 1).reduce((total, result) => total + result.rowsAffected, 0)
+    // Each company comes before the UPDATE that needs it, whichever transaction either is in
+    const rowsAffected = await writer.write(statements)
+    return rowsAffected.filter((_, index) => index % 2 === 1).reduce((total, count) => total + count, 0)
   }
 
   // Companies with open jobs, the most open jobs first

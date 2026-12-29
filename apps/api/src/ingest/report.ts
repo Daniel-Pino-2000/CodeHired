@@ -43,11 +43,14 @@ function describeDatabase (stats: DatabaseStats) {
   return `${stats.listed} jobs listed, ${stats.duplicates} duplicates, ${stats.closed} closed (${stats.total} rows), ${size}`
 }
 
-export const isNearStorageLimit = (stats: DatabaseStats) => stats.bytes !== null && stats.bytes > FREE_STORAGE_BYTES * 0.8
+// Early enough to act before the database is full: it grew 55 MB a day when this was set (#354)
+const STORAGE_WARNING_SHARE = 0.7
+
+export const isNearStorageLimit = (stats: DatabaseStats) => stats.bytes !== null && stats.bytes > FREE_STORAGE_BYTES * STORAGE_WARNING_SHARE
 
 export function formatDatabaseLine (stats: DatabaseStats) {
   const line = `Database: ${describeDatabase(stats)}`
-  return isNearStorageLimit(stats) ? `${line}\nWARNING: the database is above 80% of the free storage` : line
+  return isNearStorageLimit(stats) ? `${line}\nWARNING: the database is above 70% of the free storage` : line
 }
 
 // One line per source with jobs: every source, not only the ones this run fetched
@@ -91,7 +94,7 @@ export function formatMarkdownReport ({ summaries, notDue, database, dryRun, dur
 
   if (database) {
     lines.push('', `**Database:** ${describeDatabase(database)}`)
-    if (isNearStorageLimit(database)) lines.push('', '> [!WARNING]', '> The database is above 80% of the free storage.')
+    if (isNearStorageLimit(database)) lines.push('', '> [!WARNING]', '> The database is above 70% of the free storage.')
 
     if (database.sources.length > 0) {
       lines.push(

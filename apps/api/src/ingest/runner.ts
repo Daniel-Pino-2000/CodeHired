@@ -1,6 +1,6 @@
 import type { InStatement } from '@libsql/client'
 import type { z } from 'zod'
-import { db } from '../db/database.js'
+import { createShortWriter, type ShortWriter } from '../db/short-writes.js'
 import { CompanyModel } from '../models/company.js'
 import { IngestionRunModel, type RunCounts } from '../models/ingestion-run.js'
 import { COMPANIES } from './companies.js'
@@ -31,8 +31,9 @@ export interface IngestOptions {
   // Fetch, normalize and compare with the database, but write nothing (not even the run)
   dryRun?: boolean
   logger?: Logger
-  // Writes are sent to the database in batches of this many statements
+  // Jobs collected before they are written, in one or more short transactions
   batchSize?: number
+  writer?: ShortWriter
   // The clock, injected by tests that check expiry
   now?: Date
 }
@@ -98,7 +99,7 @@ export function enrichJob (job: NormalizedJob): NormalizedJob {
 // are updated, and the rest only get `last_seen_at` touched. A failure while fetching ends the run
 // as 'failed' but keeps what was already written.
 export async function ingestSource<RawJob> (source: Source<RawJob>, options: IngestOptions = {}): Promise<RunSummary> {
-  const { dryRun = false, logger = console, batchSize = 100, now = new Date() } = options
+  const { dryRun = false, logger = console, batchSize = 100, now = new Date(), writer = createShortWriter() } = options
   const seenAt = toIsoSeconds(now)
   const runId = dryRun ? null : await IngestionRunModel.start(source.id, seenAt)
 
@@ -113,8 +114,13 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
     if (pending.length === 0) return
     const writes = pending
     pending = []
-    if (!dryRun) await db.batch(writes.map((write) => write.statement), 'write')
-    for (const { change } of writes) counts[change]++
+    let counted = 0
+    const count = (written: number) => {
+      for (const { change } of writes.slice(counted, counted + written)) counts[change]++
+      counted += written
+    }
+    if (dryRun) count(writes.length)
+    else await writer.write(writes.map((write) => write.statement), count)
   }
 
   try {
@@ -149,7 +155,7 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
     }
     await flush()
     // A board that could not be read says nothing about its jobs: they are not "missed"
-    if (!dryRun) await JobModel.markUnread(source.id, boards.unreadPrefixes, seenAt)
+    if (!dryRun) await JobModel.markUnread(source.id, boards.unreadPrefixes, seenAt, writer)
   } catch (cause) {
     error = cause instanceof Error ? cause.message : String(cause)
     logger.error(`[${source.id}] run failed: ${error}`)
@@ -168,7 +174,7 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
           ? null
           : toIsoSeconds(new Date(now.getTime() - MAX_JOB_AGE_DAYS * DAY_MS)),
         now: seenAt
-      })
+      }, writer)
     }
     await IngestionRunModel.finish(runId, {
       status,
@@ -188,14 +194,15 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
 // One source after the other: a source that fails does not stop the next ones. Then the
 // housekeeping that spans sources: old closed jobs are deleted and duplicates are recomputed.
 export async function runIngestion (sources: readonly Source[], options: IngestOptions = {}) {
-  const { dryRun = false, logger = console, now = new Date() } = options
+  // One writer for the whole run, so what it learned about the database's speed is kept
+  const { dryRun = false, logger = console, now = new Date(), writer = createShortWriter() } = options
   const summaries: RunSummary[] = []
   for (const source of sources) {
-    summaries.push(await ingestSource(source, { ...options, now }))
+    summaries.push(await ingestSource(source, { ...options, now, writer }))
   }
   if (dryRun) return summaries
 
-  const deleted = await JobModel.deleteClosed(toIsoSeconds(new Date(now.getTime() - DELETE_CLOSED_AFTER_DAYS * DAY_MS)))
+  const deleted = await JobModel.deleteClosed(toIsoSeconds(new Date(now.getTime() - DELETE_CLOSED_AFTER_DAYS * DAY_MS)), writer)
   if (deleted > 0) logger.info(`Deleted ${deleted} jobs closed more than ${DELETE_CLOSED_AFTER_DAYS} days ago`)
 
   // Every known source, so jobs of sources that did not run this time are ranked too
@@ -208,10 +215,11 @@ export async function runIngestion (sources: readonly Source[], options: IngestO
   // Every open job, not only this run's: copies stored before #266 are folded too
   const remote = await JobModel.markSpreadAsRemote([...perPlace], MIN_STATES_FOR_REMOTE)
   if (remote > 0) logger.info(`Marked ${remote} copies remote: one opening listed in ${MIN_STATES_FOR_REMOTE} states or more`)
-  await JobModel.rebuildDuplicates(priorities, SOURCE_PRIORITY.unknown, [...perPlace])
+  await JobModel.rebuildDuplicates(priorities, SOURCE_PRIORITY.unknown, [...perPlace], writer)
 
   // Company pages: the boards CodeHired reads, then a company for every new job
-  await CompanyModel.syncKnown(COMPANIES)
-  await CompanyModel.linkJobs()
+  await CompanyModel.syncKnown(COMPANIES, writer)
+  await CompanyModel.linkJobs(writer)
+  logger.info(`Longest write transaction: ${writer.longestMs.toFixed(0)} ms`)
   return summaries
 }

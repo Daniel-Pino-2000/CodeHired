@@ -1,5 +1,6 @@
 import type { InStatement, InValue } from '@libsql/client'
 import { db } from '../db/database.js'
+import { createShortWriter, type ShortWriter } from '../db/short-writes.js'
 import { jobText, jobTextHash, toBlob, fromBlob, resumeTextHash } from '../embeddings/text.js'
 import type { RankFilters } from './recommendation.js'
 import { jobFilterClauses } from './job.js'
@@ -87,16 +88,18 @@ export class EmbeddingModel {
   }
 
   // Vectors of jobs that are no longer listed (closed, a copy, past their deadline, deleted) or
-  // that another model made. Returns how many were deleted.
-  static async deleteStaleJobVectors (model: string): Promise<number> {
-    const { rowsAffected } = await db.execute({
+  // that another model made. Returns how many were deleted. Found with a read first, which locks
+  // nobody, then deleted in short transactions (#354).
+  static async deleteStaleJobVectors (model: string, writer: ShortWriter = createShortWriter({ startSize: 1 })): Promise<number> {
+    const { rows } = await db.execute({
       sql: `
-        DELETE FROM job_embeddings
+        SELECT job_id FROM job_embeddings
         WHERE model <> ? OR job_id NOT IN (SELECT jobs.id FROM jobs WHERE ${LISTED.join(' AND ')})
       `,
       args: [model]
     })
-    return rowsAffected
+    await writer.write(rows.map((row) => ({ sql: 'DELETE FROM job_embeddings WHERE job_id = ?', args: [row.job_id] })))
+    return rows.length
   }
 
   static async countJobVectors (model: string): Promise<number> {
