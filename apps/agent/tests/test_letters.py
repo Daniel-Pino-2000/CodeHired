@@ -538,7 +538,7 @@ def test_a_company_seeks_people_not_roles() -> None:
 
     check = check_job("Marlow seeks a full-stack role on Vue and Redis.", posting, ["redis", "vue"])
 
-    assert check.text == "The job is a full-stack role on Vue and Redis."
+    assert check.text == "This is a full-stack role on Vue and Redis."
 
 
 async def test_the_first_work_says_where_it_was_done() -> None:

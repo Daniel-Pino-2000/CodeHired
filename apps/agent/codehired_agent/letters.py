@@ -567,7 +567,7 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
         text = re.sub(
             rf"^{_company_words(posting.company).pattern}\s+(?:is\s+)?(?:seeks|needs|wants|requires"
             rf"|seeking|looking for|hiring for)\s+(?=an?\s+(?:[\w.+#-]+\s+){{0,4}}?{_ROLE}\b)",
-            "The job is ",
+            "This is ",
             text,
             flags=re.I,
         )
