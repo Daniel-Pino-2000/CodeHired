@@ -53,6 +53,11 @@ describe('the saved sample', () => {
     expect(changed.length).toBe(SAMPLE.tailoring.suggestions.length)
   })
 
+  test("signs the letter with the sample resume's name (#346)", () => {
+    renderPage()
+    expect(screen.getByText(/^Sincerely,/).textContent).toBe(`Sincerely,\n${SAMPLE.resume.reviewed.resume.name}`)
+  })
+
   test('names the provider by its endpoint', () => {
     expect(providerName('https://api.groq.com/openai/v1/')).toBe('Groq')
     expect(providerName('http://localhost:11434/v1/')).toBe('localhost:11434')

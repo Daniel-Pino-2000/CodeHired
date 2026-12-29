@@ -103,6 +103,11 @@
   background: var(--color-bg);
 }
 
+.closing {
+  /* "Sincerely," and the name on the next line */
+  white-space: pre-line;
+}
+
 .paragraph {
   display: grid;
   gap: 4px;

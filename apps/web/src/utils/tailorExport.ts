@@ -69,6 +69,9 @@ export function joinWrapped (lines: ResumeLine[], { sources, suggestions }: Pick
 // The lines and answers a result cites, by id
 export const sourceMap = (result: Pick<ResumeChanges, 'sources'>) => new Map(result.sources.map((source) => [source.id, source]))
 
+// The letter's closing with the candidate's name on the next line, or as it is with no name (#346)
+export const signedClosing = (closing: string, name: string) => [closing, name].map((part) => part.trim()).filter(Boolean).join('\n')
+
 // The cover letter as paragraphs; a closing such as "Sincerely,\nAda" keeps its line breaks
 export function letterParagraphs (result: Pick<Tailoring, 'greeting' | 'cover_letter' | 'closing'>): string[] {
   return [result.greeting, ...result.cover_letter.map((p) => p.text), result.closing]
@@ -138,6 +141,42 @@ function hasPhone (line: string) {
     text.replace(/\D/g, '').length >= 7 &&
     !DECIMALS.test(text) &&
     !isYears(text, line.slice(Math.max(index - 60, 0), index), line.slice(index + text.length).slice(0, 60)))
+}
+
+// Where the name ends on a line that says more: a separator, a dash between spaces, or the first
+// contact detail
+const AFTER_NAME = /\s*[|·•;/(]|\s+[-–—]\s|\s+(?=\S*@|https?:|www\.|[\w-]+(?:\.[\w-]+)+\/|[+\d])/iu
+// "Austin, TX": a place reads like a name with its credentials ("Ada Lovelace, PhD")
+const PLACE = /,\s*[A-Z]{2}(?![\p{L}.])/u
+const NAME_WORD = /^\p{Lu}[\p{L}\p{M}]*(?:['’.-][\p{L}\p{M}]+)*\.?$/u
+const NAME_PARTICLE = /^(?:al|af|bin|bint|da|das|de|del|della|den|der|di|do|dos|du|el|ibn|la|las|le|los|ten|ter|van|von|y|zu)$/
+// Capitalised like a name, and none: a document's or a section's title, a job, a field of work, a
+// school or a company. Words that are surnames too (Cook, Baker, Page) are left out
+const NOT_A_NAME = new RegExp('(?<![\\p{L}])(?:' + [
+  'r[eé]sum[eé]s?', 'curriculum', 'curr[ií]culo', 'vitae', 'cv', 'cover', 'letter', 'confidential', 'summary', 'profile', 'objective',
+  'about', 'contact', 'details', 'personal', 'professional', 'experience', 'employment', 'education', 'skills?', 'projects?', 'references',
+  'engineer\\w*', 'develop\\w*', 'program\\w*', 'architects?', 'scientists?', 'analy\\w+', 'manage\\w*', 'design\\w*', 'consult\\w*', 'admin\\w*',
+  'specialists?', 'technicians?', 'technical', 'interns?', 'internship', 'directors?', 'officers?', 'president', 'founder', 'co-founder',
+  'students?', 'graduate', 'assistant', 'associate', 'coordinator', 'testers?', 'owner', 'leader', 'lead', 'master', 'freelanc\\w+', 'ingenier\\w+', 'desarrollador\\w*',
+  'software', 'hardware', 'data', 'database', 'full', 'stack', 'full-?stack', 'front-?end', 'back-?end', 'web', 'cloud', 'machine', 'learning', 'artificial',
+  'intelligence', 'computer', 'science', 'security', 'mobile', 'product', 'marketing', 'sales', 'business', 'information', 'technology', 'technologies',
+  'systems?', 'network\\w*', 'solutions', 'services', 'quality', 'assurance', 'support', 'operations', 'devops', 'sre', 'qa', 'ux', 'ui', 'it', 'react', 'java', 'python',
+  'university', 'college', 'school', 'institute', 'academy', 'bootcamp', 'inc', 'llc', 'ltd', 'corp', 'corporation', 'company', 'group', 'team',
+  'remote', 'united', 'states', 'new york', 'san francisco', 'san jose', 'san diego', 'los angeles'
+].join('|') + ')(?![\\p{L}])', 'iu')
+
+// The name a file's first line gives, or '' when it isn't clearly one: two to five capitalised
+// words, before any contact details or credentials. Nothing says which line is the name in a resume
+// that wasn't reviewed, and a letter with no name is better than one signed "Backend Engineer"
+export function nameInLine (text: string): string {
+  const start = text.trim().split(AFTER_NAME)[0] ?? ''
+  if (PLACE.test(start)) return ''
+  const name = (start.split(',')[0] ?? '').trim()
+  const words = name.split(/\s+/)
+  if (words.length < 2 || words.length > 5 || NOT_A_NAME.test(name)) return ''
+  const capitalised = words.filter((word) => NAME_WORD.test(word))
+  if (capitalised.length < 2 || !words.every((word) => NAME_WORD.test(word) || NAME_PARTICLE.test(word))) return ''
+  return words.join(' ')
 }
 
 // The structured resume keeps no contact details (the agent never reads them): the lines of the

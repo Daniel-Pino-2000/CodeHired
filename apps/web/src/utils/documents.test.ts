@@ -5,7 +5,7 @@ import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFNa
 import { describe, expect, test } from 'vitest'
 import { MIME_TYPES, type PlainDocument, toDocx, toEncodable, toPdf, wrapLine } from './documents.ts'
 import { draftParagraphs, linesDraft } from './resumeDraft.ts'
-import { resumeLines } from './tailorExport.ts'
+import { letterParagraphs, resumeLines, signedClosing } from './tailorExport.ts'
 
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer())
 
@@ -107,6 +107,21 @@ test('a line break inside a paragraph is one in the PDF', async () => {
   }
   // Every line's own bullet, too
   expect(await pdfLines({ title: 'Resume', paragraphs: ['● Built A\n  ● Built B'] })).toEqual(['• Built A', '• Built B'])
+})
+
+// #346
+test.each([['Ada Lovelace', ['Sincerely,', 'Ada Lovelace']], ['', ['Sincerely,']]])('the letter signed "%s" in the Word file and the PDF', async (name, end) => {
+  const paragraphs = letterParagraphs({
+    greeting: 'Dear Hiring Manager,',
+    cover_letter: [{ text: 'I build APIs.', sources: [] }],
+    closing: signedClosing('Sincerely,', name)
+  })
+  const letter = { title: 'Cover letter', paragraphs }
+  const lines = ['Dear Hiring Manager,', 'I build APIs.', ...end]
+
+  const xml = strFromU8(unzipSync(await bytesOf(await toDocx(letter)))['word/document.xml'] ?? new Uint8Array())
+  expect(Array.from(xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g), (m) => m[1])).toEqual(lines)
+  expect(await pdfLines(letter)).toEqual(lines)
 })
 
 describe('toDocx', () => {

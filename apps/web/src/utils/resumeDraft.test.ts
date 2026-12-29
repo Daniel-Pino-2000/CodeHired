@@ -5,6 +5,7 @@ import {
   addOwnLine,
   chooseSuggestion,
   draftCounts,
+  draftName,
   draftParagraphs,
   inResume,
   lineOrigin,
@@ -308,4 +309,27 @@ test('wordDiff marks the words removed and added', () => {
     { text: 'Python', change: 'same' },
     { text: ', AWS', change: 'removed' }
   ])
+})
+
+describe('draftName: who signs the cover letter (#346)', () => {
+  const resume: StructuredResume = { name: ' Ada Lovelace ', headline: 'Backend engineer', summary: [], experience: [], education: [], skills: [], sections: [] }
+
+  test("the reviewed resume's name, as the user has it now", () => {
+    const draft = structuredDraft(resume, ['ada@example.com'], [])
+    expect(draftName(draft)).toBe('Ada Lovelace')
+    expect(draftName(setLineText(draft, 'name', 'Ada King'))).toBe('Ada King')
+    expect(draftName(removeLine(draft, 'name'))).toBe('')
+  })
+
+  test('a reviewed resume with no name has none, whatever its next line says', () => {
+    expect(draftName(structuredDraft({ ...resume, name: ' ', headline: 'Grace Fictional' }, [], []))).toBe('')
+  })
+
+  test("the file's first line, only when it is a name", () => {
+    expect(draftName(linesDraft(resumeLines('\nAda Lovelace\nada@example.com'), []))).toBe('Ada Lovelace')
+    expect(draftName(linesDraft(resumeLines('Backend Engineer\nAda Lovelace'), []))).toBe('')
+    const draft = linesDraft(resumeLines('Ada Lovelace\nInitech Labs'), [])
+    expect(draftName(removeLine(draft, 'L1'))).toBe('')
+    expect(draftName({ sections: [] })).toBe('')
+  })
 })

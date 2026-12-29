@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { AiPausedNotice } from '../components/AiPausedNotice.tsx'
 import { RateResult } from '../components/RateResult.tsx'
-import { GapQuestionsForm, RemovedByChecks, TailoredResume } from '../components/TailoredResume.tsx'
+import { GapQuestionsForm, LoadedTailoredResume, RemovedByChecks } from '../components/TailoredResume.tsx'
 import tailorStyles from '../components/TailorApplication.module.css'
 import { useStrengthening } from '../hooks/useTailoring.ts'
 import type { TargetDemand, TargetRoles } from '../services/agent.ts'
@@ -165,7 +165,7 @@ export default function StrengthenResumePage () {
         {step === 'done' && result && (
           <div className={tailorStyles.result}>
             <WorthLearning targets={result.targets} />
-            <TailoredResume result={result} title='Your strengthened resume' fileName='resume-strengthened' changed={RESUME_CHANGED} label='Strengthened' feedback={feedback} />
+            <LoadedTailoredResume result={result} title='Your strengthened resume' fileName='resume-strengthened' changed={RESUME_CHANGED} label='Strengthened' feedback={feedback} />
             <RemovedByChecks result={result} />
             {feedback && <RateResult target={feedback} />}
             <p className={tailorStyles.hint}>
