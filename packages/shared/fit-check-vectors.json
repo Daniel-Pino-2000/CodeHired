@@ -2452,5 +2452,554 @@
       ],
       "leftOut": []
     }
+  },
+  {
+    "name": "one degree in four findings, and a certification to earn once hired (#362)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ]
+    },
+    "score": null,
+    "workplaceMismatch": null,
+    "education": {
+      "status": "reviewed",
+      "degrees": [
+        {
+          "degree": "BS in Computer Science",
+          "start": "",
+          "end": "2019"
+        }
+      ]
+    },
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "Bachelor’s Degree Computer Science",
+        "quote": "Bachelor’s Degree Computer Science",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "experience",
+        "requirement": "Bachelor’s Degree Engineering",
+        "quote": "Bachelor’s Degree Engineering",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "experience",
+        "requirement": "Bachelor’s Degree Data Science",
+        "quote": "Bachelor’s Degree Data Science",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "experience",
+        "requirement": "Bachelor’s Degree Related Field",
+        "quote": "Bachelor’s Degree Related Field",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "other",
+        "requirement": "Epic certification",
+        "quote": "Certification in at least one Epic module within the first year of employment",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "unknown"
+      ],
+      "verdict": "possible",
+      "label": "Too little to score",
+      "reasons": [
+        "No fit score: the posting names no technologies to compare with your skills."
+      ],
+      "asked": [
+        "Bachelor’s Degree Computer Science, Engineering, Data Science or Related Field",
+        "Epic certification"
+      ]
+    }
+  },
+  {
+    "name": "a degree in another field is to check, with what the resume says (#362)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ]
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "education": {
+      "status": "reviewed",
+      "degrees": [
+        {
+          "degree": "BA in History",
+          "start": "",
+          "end": "2019"
+        }
+      ]
+    },
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "Bachelor’s Degree Computer Science",
+        "quote": "Bachelor’s Degree Computer Science",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "experience",
+        "requirement": "Bachelor’s Degree Engineering",
+        "quote": "Bachelor’s Degree Engineering",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "experience",
+        "requirement": "Bachelor’s Degree Data Science",
+        "quote": "Bachelor’s Degree Data Science",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "experience",
+        "requirement": "Bachelor’s Degree Related Field",
+        "quote": "Bachelor’s Degree Related Field",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Check first, your resume says BA in History: Bachelor’s Degree Computer Science, Engineering, Data Science or Related Field."
+      ],
+      "asked": [
+        "Bachelor’s Degree Computer Science, Engineering, Data Science or Related Field"
+      ]
+    }
+  },
+  {
+    "name": "a Master's required of a Bachelor's is a gap (#362)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ]
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "education": {
+      "status": "reviewed",
+      "degrees": [
+        {
+          "degree": "BS in Computer Science",
+          "start": "",
+          "end": "2019"
+        }
+      ]
+    },
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "Master's degree in Computer Science",
+        "quote": "Master's degree in Computer Science",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "label": "Not a fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Not a fit: the posting requires Master's degree in Computer Science; your resume says BS in Computer Science."
+      ],
+      "asked": [
+        "Master's degree in Computer Science"
+      ]
+    }
+  },
+  {
+    "name": "a Master's or equivalent experience is no gap (#362)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ]
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "education": {
+      "status": "reviewed",
+      "degrees": [
+        {
+          "degree": "BS in Computer Science",
+          "start": "",
+          "end": "2019"
+        }
+      ]
+    },
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "Master's degree",
+        "quote": "Master's degree or equivalent experience",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Check first, your resume says BS in Computer Science: Master's degree."
+      ],
+      "asked": [
+        "Master's degree"
+      ]
+    }
+  },
+  {
+    "name": "a degree in progress is never finished (#362)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ]
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "education": {
+      "status": "reviewed",
+      "degrees": [
+        {
+          "degree": "BS in Computer Science",
+          "start": "2023",
+          "end": "May 2027"
+        }
+      ]
+    },
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "Bachelor's degree",
+        "quote": "Bachelor's degree",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Check first, your resume says BS in Computer Science, in progress, ends May 2027: Bachelor's degree."
+      ],
+      "asked": [
+        "Bachelor's degree"
+      ]
+    }
+  },
+  {
+    "name": "a resume that isn't reviewed is not guessed from (#362)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ]
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "education": {
+      "status": "not_reviewed",
+      "degrees": []
+    },
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "Bachelor's degree",
+        "quote": "Bachelor's degree",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "clearance",
+        "requirement": "Secret clearance",
+        "quote": "Secret clearance",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown",
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Review your resume to check this: Bachelor's degree.",
+        "Check first, your profile doesn't say: Secret clearance."
+      ],
+      "asked": [
+        "Bachelor's degree",
+        "Secret clearance"
+      ]
+    }
+  },
+  {
+    "name": "no resume uploaded (#362)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ]
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "education": {
+      "status": "no_resume",
+      "degrees": []
+    },
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "Bachelor's degree",
+        "quote": "Bachelor's degree",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Upload and review your resume to check this: Bachelor's degree."
+      ],
+      "asked": [
+        "Bachelor's degree"
+      ]
+    }
+  },
+  {
+    "name": "a reviewed resume with no education (#362)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ]
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "education": {
+      "status": "reviewed",
+      "degrees": []
+    },
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "Bachelor's degree",
+        "quote": "Bachelor's degree",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Check first, your resume lists no degree: Bachelor's degree."
+      ],
+      "asked": [
+        "Bachelor's degree"
+      ]
+    }
+  },
+  {
+    "name": "years and a degree in one finding need both, and the years say why (#362)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ],
+      "yearsOfExperience": 2
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "education": {
+      "status": "reviewed",
+      "degrees": [
+        {
+          "degree": "BS in Computer Science",
+          "start": "",
+          "end": "2019"
+        }
+      ]
+    },
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "Bachelor's degree and 5+ years of experience",
+        "quote": "Bachelor's degree and 5+ years of experience",
+        "required": true,
+        "years": 5
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "label": "Not a fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Not a fit: the posting requires Bachelor's degree and 5+ years of experience; your profile says 2 years."
+      ],
+      "asked": [
+        "Bachelor's degree and 5+ years of experience"
+      ]
+    }
+  },
+  {
+    "name": "a Master's, or a Bachelor's with more years (#362)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite"
+      ],
+      "yearsOfExperience": 4
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "education": {
+      "status": "reviewed",
+      "degrees": [
+        {
+          "degree": "BS in Computer Science",
+          "start": "",
+          "end": "2019"
+        }
+      ]
+    },
+    "requirements": [
+      {
+        "category": "experience",
+        "requirement": "Master's degree and 1+ years of experience",
+        "quote": "Master's degree and 1+ years of experience",
+        "required": true,
+        "years": 1
+      },
+      {
+        "category": "experience",
+        "requirement": "Bachelor's degree and 3+ years of experience",
+        "quote": "Bachelor's degree and 3+ years of experience",
+        "required": true,
+        "years": 3
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "PhD in Computer Science",
+        "quote": "PhD in Computer Science",
+        "required": false,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "gap"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ],
+      "asked": [
+        "Master's degree and 1+ years of experience or Bachelor's degree and 3+ years of experience",
+        "PhD in Computer Science"
+      ]
+    }
   }
 ]

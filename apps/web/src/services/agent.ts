@@ -34,6 +34,12 @@ export interface FitFinding {
   // How the candidate compares; 'unknown' when the profile can't tell (citizenship, clearance...)
   candidate: 'meets' | 'gap' | 'unknown'
   deal_breaker: boolean
+  // What it was compared with: "Your resume: BS in Computer Science" (#362)
+  compared?: { source: 'resume' | 'profile', text: string } | null
+  // What the user can do so the check can answer
+  needs?: 'resume_review' | 'resume_upload' | null
+  // A certification to earn once hired, not one to have before applying
+  after_hire?: boolean
 }
 
 export interface FitCheckResult {

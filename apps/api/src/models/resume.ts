@@ -1,6 +1,7 @@
 import type { Row } from '@libsql/client'
 import { db } from '../db/database.js'
 import type { ResumeContentType, ReviewedResume, StructuredResume } from '../types.js'
+import { NOT_READ, type Education } from '../utils/degrees.js'
 
 export interface StoredResume {
   pathname: string
@@ -98,5 +99,20 @@ export class ResumeStructureModel {
 
   static async remove (userId: number): Promise<void> {
     await db.execute({ sql: 'DELETE FROM resume_structures WHERE user_id = ?', args: [userId] })
+  }
+}
+
+// The degrees of the resume the user has reviewed, for the digest's checks (#362). A failure leaves a
+// degree for the user to check: the digest doesn't need it
+export async function educationOf (userId: number): Promise<Education> {
+  try {
+    const file = await ResumeModel.get(userId)
+    if (!file) return { status: 'no_resume', degrees: [] }
+    const reviewed = await ResumeStructureModel.get(userId, file.uploadedAt)
+    if (!reviewed) return { status: 'not_reviewed', degrees: [] }
+    return { status: 'reviewed', degrees: reviewed.resume.education.map(({ degree, start, end }) => ({ degree, start, end })) }
+  } catch (error) {
+    console.error(`Could not read the education of user ${userId}: ${(error as Error).name}`)
+    return NOT_READ
   }
 }

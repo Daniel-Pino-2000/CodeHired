@@ -139,6 +139,17 @@
   overflow-wrap: anywhere;
 }
 
+.finding .compared {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+.compared a {
+  color: var(--color-brand);
+  font-weight: 600;
+}
+
 .notStated {
   margin-top: 14px;
   font-size: 14px;

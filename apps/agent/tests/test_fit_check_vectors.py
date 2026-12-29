@@ -6,18 +6,18 @@ read packages/shared/fit-check-vectors.json, so the two copies can't drift apart
 """
 
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from codehired_agent.degrees import NOT_READ, Education
 from codehired_agent.fitcheck import (
-    DEAL_BREAKERS,
-    Finding,
     Requirement,
     accepted_instead,
     decide,
-    judge,
+    findings_for,
     label_for,
 )
 from codehired_agent.tools.fit import Candidate
@@ -25,6 +25,7 @@ from codehired_agent.tools.fit import Candidate
 VECTORS_PATH = (
     Path(__file__).resolve().parents[3] / "packages" / "shared" / "fit-check-vectors.json"
 )
+TODAY = date(2026, 12, 29)
 VECTORS: list[dict[str, Any]] = json.loads(VECTORS_PATH.read_text(encoding="utf-8"))
 
 
@@ -38,24 +39,15 @@ def test_fit_check_vector(case: dict[str, Any]) -> None:
         values["other_skills"] = values.pop("otherSkills")
     candidate = Candidate(source="profile", **values)
     requirements = [Requirement.model_validate(r) for r in case["requirements"]]
-    judged = [judge(r, candidate) for r in requirements]
-    findings = [
-        Finding(
-            category=r.category,
-            requirement=r.requirement,
-            quote=r.quote,
-            required=r.required,
-            candidate=fit,
-            deal_breaker=r.required and r.category in DEAL_BREAKERS,
-        )
-        for r, fit in zip(requirements, judged, strict=True)
-    ]
+    # The resume's degrees, for the cases with one (#362)
+    education = Education.model_validate(case["education"]) if "education" in case else NOT_READ
+    findings = findings_for(requirements, candidate, education, TODAY)
     verdict, reasons = decide(
         case["score"], findings, case["workplaceMismatch"], candidate, case.get("levelMismatch")
     )
     label = label_for(verdict, case["score"], findings)
     result: dict[str, Any] = {
-        "candidate": judged,
+        "candidate": [f.candidate for f in findings],
         "verdict": verdict,
         "label": label,
         "reasons": reasons,
@@ -65,4 +57,7 @@ def test_fit_check_vector(case: dict[str, Any]) -> None:
         result["leftOut"] = accepted_instead(
             job["title"], job["description"], job["technologies"], findings, candidate.skills
         )
+    if "asked" in case["expected"]:
+        # The findings as shown: degrees that are one requirement are one finding (#362)
+        result["asked"] = [f.requirement for f in findings]
     assert result == case["expected"]

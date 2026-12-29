@@ -51,7 +51,17 @@ from codehired_agent.usage import DailyUsage
 from tests.conftest import API_URL, job_json, me_json, page_json
 from tests.test_digest_reader import REPORT as DIGEST_REPORT
 from tests.test_digest_reader import TODAY, make_db, mock_jobs
-from tests.test_fit_check_endpoint import COOKIE, JOB_ID, REPORT, mock_job_and_profile
+from tests.test_fit_check_endpoint import (
+    COOKIE,
+    DEGREE,
+    DEGREE_REPORT,
+    JOB_ID,
+    REPORT,
+    SCHOOL,
+    mock_degree_job,
+    mock_job_and_profile,
+)
+from tests.test_fit_check_endpoint import RESUME as DEGREE_RESUME
 from tests.test_resume_parse import mock_api as mock_resume_api
 from tests.test_resume_parse import reading
 from tests.test_strengthen_endpoint import CHANGES, mock_targets
@@ -469,6 +479,22 @@ async def test_no_resume_or_model_text_reaches_the_rows(
     assert SECRET not in dumped
     assert "Initech" not in dumped
     assert "4417" not in dumped
+
+
+async def test_no_degree_reaches_the_database(make_agent: MakeAgent, api: respx.MockRouter) -> None:
+    mock_degree_job(api)
+    api.get("/me/resume/structured").respond(json=DEGREE_RESUME)
+    agent, db = make_agent(ScriptedProvider([answer(DEGREE_REPORT)]))
+
+    response = await agent.post("/agent/fit-check", json={"job_id": JOB_ID}, headers=COOKIE)
+
+    assert DEGREE in response.text
+    # Neither the call rows nor the stored reading, which every user shares
+    for table in ("agent_model_calls", "agent_job_requirements"):
+        found = await db.execute(f"SELECT * FROM {table}")
+        assert len(found.rows) == 1
+        assert "BSc" not in json.dumps(found.rows)
+        assert SCHOOL not in json.dumps(found.rows)
 
 
 # Monitoring never fails or holds up a request

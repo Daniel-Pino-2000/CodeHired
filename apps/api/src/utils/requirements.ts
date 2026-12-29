@@ -10,6 +10,10 @@ import { z } from 'zod'
 import { US_STATES } from '../ingest/filters.js'
 import { builtOn, frameworkNames, tagTechnologies, technologyMentions } from '../ingest/technologies.js'
 import type { FitVerdict, Level } from '../types.js'
+import {
+  NO_DEGREE_LISTED, askedBy, eitherYearsOrDegree, experienceInstead, isAfterHire, isForStudents, joinAsked, joinText, judgeDegree, lowestLevel,
+  type Asked, type CandidateFit, type Education
+} from './degrees.js'
 import type { FitCandidate } from './fit.js'
 
 export const VERDICT_LABELS: Record<FitVerdict, string> = {
@@ -138,7 +142,7 @@ const LEVEL_MISMATCH_VERDICT_CAP: FitVerdict = 'stretch'
 // The best verdict for an on-site job when the candidate wants remote, or the reverse
 const WORKPLACE_MISMATCH_CAP: FitVerdict = 'stretch'
 
-export type CandidateFit = 'meets' | 'gap' | 'unknown'
+export type { CandidateFit }
 
 // One requirement as the agent stores it (its `Requirement` model)
 export const requirementSchema = z.object({
@@ -161,6 +165,12 @@ export interface Finding extends Requirement {
   candidate: CandidateFit
   // Required, and of a kind that can rule the candidate out on its own
   dealBreaker: boolean
+  // What the requirement was compared with: "Your resume: BS in Computer Science" (#362)
+  compared: { source: 'resume' | 'profile', text: string } | null
+  // The resume the user uploaded isn't reviewed yet, or there is none
+  needs: 'resume_review' | 'resume_upload' | null
+  // A certification to earn once hired: nothing to have, or to check, before applying
+  afterHire: boolean
 }
 
 // How the candidate compares with one requirement, from their skills, levels, workplaces, years
@@ -169,14 +179,8 @@ export function judge (requirement: Requirement, candidate: FitCandidate): Candi
   const { category } = requirement
   if (category === 'office_days') return judgeOfficeDays(requirement, candidate)
   if (category === 'experience') {
-    // A degree, or nothing to compare with
-    if (requirement.years != null && candidate.yearsOfExperience != null) {
-      return candidate.yearsOfExperience >= requirement.years ? 'meets' : 'gap'
-    }
-    if (requirement.years == null || candidate.levels.length === 0) return 'unknown'
-    const ceilings = candidate.levels.map((level) => LEVEL_MAX_YEARS[level])
-    if (ceilings.some((ceiling) => ceiling === null)) return 'meets'
-    return requirement.years <= Math.max(...(ceilings as number[])) ? 'meets' : 'gap'
+    // A degree is compared with the resume, in `findingsFor`
+    return judgeYears(requirement.years ?? null, candidate)
   }
   if (category === 'required_skill' || category === 'nice_to_have_skill') {
     return judgeSkill(requirement, candidate)
@@ -184,6 +188,15 @@ export function judge (requirement: Requirement, candidate: FitCandidate): Candi
   if (category === 'location') return judgeLocation(requirement, candidate)
   // Citizenship, clearance, salary, anything else: the profile can't know
   return 'unknown'
+}
+
+function judgeYears (years: number | null, candidate: FitCandidate): CandidateFit {
+  if (years !== null && candidate.yearsOfExperience != null) return candidate.yearsOfExperience >= years ? 'meets' : 'gap'
+  // Nothing to compare with
+  if (years === null || candidate.levels.length === 0) return 'unknown'
+  const ceilings = candidate.levels.map((level) => LEVEL_MAX_YEARS[level])
+  if (ceilings.some((ceiling) => ceiling === null)) return 'meets'
+  return years <= Math.max(...(ceilings as number[])) ? 'meets' : 'gap'
 }
 
 // By the technologies the requirement itself names, and by its quote's only when it names none: a
@@ -323,12 +336,77 @@ export function usState (text: string, alone = false): string | null {
   return found.size === 1 ? [...found][0] : null
 }
 
-export function findingsFor (requirements: readonly Requirement[], candidate: FitCandidate): Finding[] {
-  return requirements.map((requirement) => ({
-    ...requirement,
-    candidate: judge(requirement, candidate),
-    dealBreaker: requirement.required && DEAL_BREAKERS.has(requirement.category)
-  }))
+const finding = (requirement: Requirement, fit: CandidateFit): Finding => ({
+  ...requirement,
+  candidate: fit,
+  dealBreaker: requirement.required && DEAL_BREAKERS.has(requirement.category),
+  compared: null,
+  needs: null,
+  afterHire: false
+})
+
+interface DegreeAsked { requirement: Requirement, asked: Asked }
+
+// Each requirement with how the candidate compares. The degrees a posting requires become one
+// finding, where the first of them was, and so do the ones it would like (#362)
+export function findingsFor (requirements: readonly Requirement[], candidate: FitCandidate, education: Education, now: Date): Finding[] {
+  const degrees = new Map<string, DegreeAsked[]>()
+  const places: Array<Finding | DegreeAsked[]> = []
+  for (const requirement of requirements) {
+    const { category, requirement: text, quote, required, years } = requirement
+    const asked = askedBy(category, text, quote)
+    if (isAfterHire(category, text, quote)) {
+      places.push({ ...finding(requirement, 'unknown'), dealBreaker: false, afterHire: true })
+    } else if (asked) {
+      // Years beside a degree are a requirement of their own: "Bachelor's and 5+ years" isn't met by
+      // "Bachelor's degree" being met
+      const key = `${required} ${years != null}`
+      const group = degrees.get(key) ?? []
+      if (group.length === 0) places.push(group)
+      group.push({ requirement, asked })
+      degrees.set(key, group)
+    } else {
+      places.push(finding(requirement, judge(requirement, candidate)))
+    }
+  }
+  // "Master's, or a Bachelor's and 5+ years": the lowest level the posting takes
+  const wanted = [...degrees.values()].flat().filter(({ requirement }) => requirement.required).map(({ asked }) => lowestLevel(asked))
+  const lowest = wanted.length > 0 ? Math.min(...wanted) : 0
+  return places.map((place) => Array.isArray(place) ? degreeFinding(place, lowest, candidate, education, now) : place)
+}
+
+// Best first
+const FITS: readonly CandidateFit[] = ['meets', 'unknown', 'gap']
+const best = (fits: CandidateFit[]) => FITS.find((fit) => fits.includes(fit))!
+const worst = (fits: CandidateFit[]) => FITS.findLast((fit) => fits.includes(fit))!
+
+// One finding for the degrees a posting accepts, quoting the one that decided it
+function degreeFinding (group: readonly DegreeAsked[], lowest: number, candidate: FitCandidate, education: Education, now: Date): Finding {
+  const whole = joinAsked(group.map(({ asked }) => asked))
+  const instead = group.some(({ requirement: r }) => experienceInstead(r.requirement) || experienceInstead(r.quote))
+  const judged = group.map(({ requirement, asked }) => {
+    const text = `${requirement.requirement} ${requirement.quote}`
+    // "Related Field", listed on its own, widens the fields beside it
+    const rank = lowestLevel(asked)
+    const related = asked.levels.size === 1 && asked.levels.get(rank)!.related
+    const answer = judgeDegree(related ? { ...asked, levels: new Map([[rank, whole.levels.get(rank)!]]) } : asked, education, now, isForStudents(text))
+    // "Or equivalent experience" is never a gap, nor is a level the posting goes below
+    const byDegree = answer.fit === 'gap' && (instead || (requirement.required && rank > lowest)) ? 'unknown' : answer.fit
+    if (requirement.years == null) return { requirement, fit: byDegree, compared: answer.text }
+    const fits = [byDegree, judgeYears(requirement.years, candidate)]
+    const fit = eitherYearsOrDegree(requirement.requirement) ? best(fits) : worst(fits)
+    // Decided by the years: the degree says nothing about it
+    return { requirement, fit, compared: fit === byDegree ? answer.text : null }
+  })
+  const fit = best(judged.map((one) => one.fit))
+  const { requirement, compared } = judged.find((one) => one.fit === fit)!
+  const category = group.some((one) => one.requirement.category === 'experience') ? 'experience' : requirement.category
+  const needs = education.status === 'not_reviewed' ? 'resume_review' : education.status === 'no_resume' ? 'resume_upload' : null
+  return {
+    ...finding({ ...requirement, category, requirement: joinText(group.map((one) => one.requirement.requirement)) }, fit),
+    compared: compared === null ? null : { source: 'resume', text: compared },
+    needs: fit === 'unknown' ? needs : null
+  }
 }
 
 export function scoreVerdict (score: number | null): FitVerdict {
@@ -340,9 +418,9 @@ export function scoreVerdict (score: number | null): FitVerdict {
 }
 
 // The required findings the profile can't answer: not gaps (#187), but the user must meet them. A
-// salary range is nothing to meet.
+// salary range is nothing to meet, and a certification to earn once hired nothing to meet yet.
 export const unanswered = (findings: readonly Finding[]) =>
-  findings.filter(({ required, candidate, category }) => required && candidate === 'unknown' && category !== 'salary')
+  findings.filter(({ required, candidate, category, afterHire }) => required && candidate === 'unknown' && category !== 'salary' && !afterHire)
 
 const isGood = (verdict: FitVerdict) => verdict === 'strong' || verdict === 'possible'
 
@@ -389,15 +467,27 @@ export function decide (score: number | null, findings: readonly Finding[], work
     }
   }
 
-  const toCheck = [...new Set(unanswered(findings).map(({ requirement }) => requirement))]
-  if (toCheck.length > 0 && isGood(verdict)) {
-    reasons.push(`Check first, your profile doesn't say: ${toCheck.join('; ')}.`)
-  }
+  if (isGood(verdict)) reasons.push(...toCheck(unanswered(findings)))
   return { verdict, reasons, cappedBy }
+}
+
+// A line for each thing the user must check, by what stands in the way
+function toCheck (findings: readonly Finding[]): string[] {
+  const lines = new Map<string, Set<string>>()
+  for (const { requirement, compared, needs } of findings) {
+    let why = "Check first, your profile doesn't say"
+    if (needs === 'resume_review') why = 'Review your resume to check this'
+    else if (needs === 'resume_upload') why = 'Upload and review your resume to check this'
+    else if (compared?.text === NO_DEGREE_LISTED) why = 'Check first, your resume lists no degree'
+    else if (compared) why = `Check first, your ${compared.source} says ${compared.text}`
+    lines.set(why, (lines.get(why) ?? new Set()).add(requirement))
+  }
+  return [...lines].map(([why, asked]) => `${why}: ${[...asked].join('; ')}.`)
 }
 
 // '; your profile says Miami, FL': what the gap was judged against
 function profileSays (finding: Finding, candidate: FitCandidate | null): string {
+  if (finding.compared) return `; your ${finding.compared.source} says ${finding.compared.text}`
   if (candidate === null) return ''
   if (finding.category === 'location' && candidate.location) {
     return `; your profile says ${candidate.location.split(/\s+/).filter(Boolean).join(' ')}`

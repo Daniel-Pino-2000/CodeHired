@@ -326,7 +326,8 @@ How code compares a requirement with the profile (`judge`):
 | Requirement | Meets | Gap | Unknown |
 | --- | --- | --- | --- |
 | Skill (required or a plus) | the profile has every technology the requirement itself names (tagged with the job tagger's dictionary), or its quote names when the requirement names none (#301: "AWS" quoting "AWS, Terraform..." asks for AWS alone); or one of them when it says "or" or puts a "/" between two of them ("React/Vue", not "CI/CD"), also when only the quote gives the choice ("Python", quoting "Python or Go"). A framework is never met by what it is built on (#357, below) | it lacks one | the finding names no technology ("clear writing") |
-| Experience | the profile's years of experience are at least the years asked; with no years saved, the years asked are at most what the most senior wanted level usually means (intern and junior 2, mid 5, senior 8; staff and lead any) | fewer years, or more than the level's ceiling | a degree, or neither years nor a level saved |
+| Experience | the profile's years of experience are at least the years asked; with no years saved, the years asked are at most what the most senior wanted level usually means (intern and junior 2, mid 5, senior 8; staff and lead any) | fewer years, or more than the level's ceiling | neither years nor a level saved |
+| A degree (#362, below) | a finished degree in the resume the user reviewed has the level and the field | every degree there is below the level asked for | a field the rules can't compare, a degree in progress, "or equivalent experience", no degree listed, or no reviewed resume |
 | Office days, relocation | the user would take on-site work, or hybrid work and the requirement is a part-week schedule ("hybrid", "three days a week") | they want remote only, or hybrid but not on-site and the requirement is full time in the office ("5 days a week", "fully on-site", "every day") (#241) | no workplace saved, or a hybrid-but-not-on-site user and a requirement with no schedule ("on-site in Boston", relocation) |
 | Location | | the requirement names one US state (a full name, or a code after a comma: "Grapevine, TX") and the profile's location names another, for a user open to hybrid or on-site work | the same state (cities are never compared), no state or several in either, a requirement about where remote workers live, or a user who wants remote only (office days cover that) |
 | Citizenship, clearance, salary, other | | | always: the profile can't know ("Requirements to check" in the UI) |
@@ -347,6 +348,26 @@ counted. Job lists, recommendations and `score_fit` score a posting without its 
 its technologies alone, so their score counts Vue as missing and can be lower than the fit check's.
 The daily digest uses the fit check's score once a posting has been read, and keeps the order the
 lists' score gave.
+
+**A degree is compared with the reviewed resume, in code (#362).** For a posting that asks for a
+degree, and only then, the agent reads `GET /me/resume/structured` and compares its `education` with
+the requirement (`degrees.py`; the digest's port is `apps/api/src/utils/degrees.ts`). It never reaches
+the model, the logs or the call rows.
+
+- **Level and field.** `packages/shared/degrees.json` lists the levels and the fields, with the groups
+  that make "a related field", "Engineering" or "a technical field" true. Only a level that is too low
+  is a gap. A field that doesn't match (History for "Computer Science", or one the dictionary doesn't
+  have) stays to be checked, since the rules can't tell what an employer would take.
+- **One requirement.** The degrees a posting requires are alternatives, in one finding or in four:
+  they are shown as one requirement, met by any of them. The ones it would only like are another.
+  Years in the same finding are needed too ("Bachelor's and 5+ years"), or instead ("or 5+ years").
+- **In progress.** A degree that ends in the future, that says so, or that ends this year with no month
+  is never counted as finished. It is shown with its end date.
+- **No reviewed resume.** The finding says "Review your resume to check this" with a link (`needs`),
+  instead of guessing from the file's text. When the resume can't be read, the degree is to check.
+- **What was compared** is in `compared`: "Your resume: BS in Computer Science".
+- **A certification to earn once hired** ("within the first year of employment") has `after_hire`: it
+  is listed apart, and is neither a deal-breaker nor something to check.
 
 **`not_stated`** is the model's list of what the posting leaves out, minus every topic a quoted
 requirement covers, whatever category the model gave it: "Hybrid work schedule required" filed as a
@@ -432,7 +453,7 @@ Node/TypeScript/PostgreSQL profile against "Senior Backend Engineer (Node.js)"):
   are what the reading cost, once for everyone.
 - **Privacy:** the model sees only the posting. The candidate's skills (the profile's, or without
   them the ones tagged in their uploaded resume's text, read from `GET /me/resume/text`), desired
-  level and desired workplace are compared in code and never leave the agent.
+  level, desired workplace and degrees are compared in code and never leave the agent.
 
 **Web:** `apps/web/src/components/FitCheck.tsx`, above the AI summary on the job page. Signed out,
 it links to the sign-in page. In development Vite forwards `/agent/*` to `pnpm dev:agent` on port

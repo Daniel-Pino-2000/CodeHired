@@ -1,0 +1,116 @@
+{
+  "levels": [
+    {
+      "rank": 4,
+      "match": ["ph\\.?\\s?d\\.?(?:'?s)?", "doctorates?", "doctoral", "doctor of philosophy"]
+    },
+    {
+      "rank": 3,
+      "match": [
+        "(?<!scrum )(?:master's|masters'?)",
+        "master of (?:science|arts)",
+        "master(?= degree| of | in )",
+        "m\\.\\s?sc?\\.?",
+        "m\\.a\\.",
+        "m\\.eng\\.?",
+        "m\\.tech\\.?",
+        "(?:advanced|graduate|postgraduate|post-graduate)(?= degree)"
+      ],
+      "exact": ["MBA", "MCA", "MEng", "MTech", "MSc", "(?<!, )(?:MS|MA)(?= degree| in |\\s?(?:/|or)\\s?Ph)", "(?<=B[AS]/)M[AS]"],
+      "resume": ["MS", "MA", "MPH", "MPA", "MFA"]
+    },
+    {
+      "rank": 2,
+      "match": [
+        "bachelor(?:'s|s'?)?(?: of (?:science|arts))?",
+        "bach(?:'s|s)?\\.?(?= deg)",
+        "baccalaureate",
+        "b\\.\\s?sc?\\.?",
+        "b\\.a\\.",
+        "b\\.e\\.",
+        "b\\.eng\\.?",
+        "b\\.tech\\.?",
+        "undergraduate(?= degree)",
+        "(?:four|4)[- ]years?(?: (?:college|university))?(?= degree)",
+        "(?<!high |year )(?:college|university)(?= degree)"
+      ],
+      "exact": ["BS", "BSc", "BEng", "BTech", "BBA", "BCA", "BA(?= degree| in |\\s?(?:/|or)\\s?(?:B\\.?S|M\\.?[AS]|[Ee]quivalent))", "(?<=BS/)BA"],
+      "resume": ["BA", "BE", "BFA"]
+    },
+    {
+      "rank": 1,
+      "match": ["associate's", "associates?'?(?= degree)", "associate of (?:science|arts|applied science)", "(?:two|2)[- ]year(?: college)?(?= degree)", "a\\.a\\.s?\\.?"],
+      "exact": ["AAS"],
+      "resume": ["AS", "AA", "Associate"]
+    },
+    {
+      "rank": 0,
+      "match": ["(?:high|secondary) school(?: diploma)?"],
+      "exact": ["GED"]
+    }
+  ],
+  "fields": {
+    "computer-science": {
+      "match": ["computer sciences?", "comp\\.? ?sci\\.?", "computing(?: science)?"],
+      "exact": ["CS"],
+      "groups": ["computing", "quantitative"]
+    },
+    "software-engineering": {
+      "match": ["software (?:engineering|development)", "computer programming"],
+      "groups": ["computing", "engineering", "quantitative"]
+    },
+    "computer-engineering": {
+      "match": ["computer (?:systems? |software |hardware )?engineering"],
+      "groups": ["computing", "engineering", "quantitative"]
+    },
+    "information-technology": {
+      "match": ["information technolog(?:y|ies)"],
+      "exact": ["IT"],
+      "groups": ["computing"]
+    },
+    "information-systems": {
+      "match": ["(?:(?:computer|management|business) )?information (?:management )?systems?"],
+      "exact": ["MIS", "CIS"],
+      "groups": ["computing"]
+    },
+    "cybersecurity": {
+      "match": ["cyber[- ]?security", "information (?:security|assurance)", "computer security"],
+      "groups": ["computing"]
+    },
+    "data-science": {
+      "match": ["data (?:science|analytics|engineering)"],
+      "groups": ["computing", "math", "quantitative"]
+    },
+    "artificial-intelligence": {
+      "match": ["artificial intelligence", "machine learning"],
+      "exact": ["AI"],
+      "groups": ["computing", "quantitative"]
+    },
+    "electrical-engineering": {
+      "match": ["electrical(?: (?:and|&) electronics?)?(?: engineering)?", "electronics?(?: engineering)?"],
+      "exact": ["EE"],
+      "groups": ["engineering", "quantitative"]
+    },
+    "mechanical-engineering": { "match": ["mechanical(?: engineering)?"], "groups": ["engineering", "quantitative"] },
+    "civil-engineering": { "match": ["civil(?: engineering)?"], "groups": ["engineering", "quantitative"] },
+    "chemical-engineering": { "match": ["chemical engineering"], "groups": ["engineering", "quantitative"] },
+    "industrial-engineering": { "match": ["industrial(?: engineering)?"], "groups": ["engineering", "quantitative"] },
+    "aerospace-engineering": { "match": ["aero(?:space|nautical)(?: engineering)?"], "groups": ["engineering", "quantitative"] },
+    "biomedical-engineering": { "match": ["bio(?:medical|logical|-medical)? ?engineering"], "groups": ["engineering", "quantitative"] },
+    "systems-engineering": { "match": ["systems? engineering"], "groups": ["engineering", "quantitative"] },
+    "robotics": { "match": ["robotics(?: engineering)?", "mechatronics(?: engineering)?"], "groups": ["engineering", "quantitative"] },
+    "mathematics": { "match": ["(?:(?:applied|pure) )?math(?:s|ematics)?"], "groups": ["math", "quantitative"] },
+    "statistics": { "match": ["(?:applied )?statistics"], "groups": ["math", "quantitative"] },
+    "physics": { "match": ["(?:applied )?physics"], "groups": ["science", "quantitative"] },
+    "chemistry": { "match": ["chemistry"], "groups": ["science"] },
+    "biology": { "match": ["biology"], "groups": ["science"] },
+    "engineering": { "match": ["engineering"], "groups": ["engineering"], "accepts": ["engineering"] },
+    "stem": {
+      "match": ["science, technology, engineering,?(?: and| or|,| &) math(?:s|ematics)?", "technical", "scientific"],
+      "exact": ["STEM"],
+      "groups": [],
+      "accepts": ["computing", "engineering", "math", "science"]
+    },
+    "quantitative": { "match": ["quantitative"], "groups": [], "accepts": ["quantitative"] }
+  }
+}

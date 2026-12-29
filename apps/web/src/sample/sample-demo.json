@@ -146,7 +146,10 @@
         "quote": "Onsite in Boston, MA 5 days a week",
         "required": true,
         "candidate": "unknown",
-        "deal_breaker": true
+        "deal_breaker": true,
+        "compared": null,
+        "needs": null,
+        "after_hire": false
       },
       {
         "category": "office_days",
@@ -154,7 +157,10 @@
         "quote": "Onsite in Boston, MA 5 days a week",
         "required": true,
         "candidate": "gap",
-        "deal_breaker": true
+        "deal_breaker": true,
+        "compared": null,
+        "needs": null,
+        "after_hire": false
       },
       {
         "category": "salary",
@@ -162,7 +168,10 @@
         "quote": "Base Pay Range For US Locations: $116,000—$174,000 USD",
         "required": false,
         "candidate": "unknown",
-        "deal_breaker": false
+        "deal_breaker": false,
+        "compared": null,
+        "needs": null,
+        "after_hire": false
       },
       {
         "category": "required_skill",
@@ -170,7 +179,10 @@
         "quote": "React, TypeScript, JavaScript",
         "required": true,
         "candidate": "gap",
-        "deal_breaker": false
+        "deal_breaker": false,
+        "compared": null,
+        "needs": null,
+        "after_hire": false
       },
       {
         "category": "required_skill",
@@ -178,7 +190,10 @@
         "quote": "Python, Django, Celery",
         "required": true,
         "candidate": "meets",
-        "deal_breaker": false
+        "deal_breaker": false,
+        "compared": null,
+        "needs": null,
+        "after_hire": false
       },
       {
         "category": "required_skill",
@@ -186,7 +201,10 @@
         "quote": "AWS, Terraform, and modern observability and CI/CD tooling",
         "required": true,
         "candidate": "meets",
-        "deal_breaker": false
+        "deal_breaker": false,
+        "compared": null,
+        "needs": null,
+        "after_hire": false
       },
       {
         "category": "required_skill",
@@ -194,7 +212,10 @@
         "quote": "AWS, Terraform, and modern observability and CI/CD tooling",
         "required": true,
         "candidate": "gap",
-        "deal_breaker": false
+        "deal_breaker": false,
+        "compared": null,
+        "needs": null,
+        "after_hire": false
       },
       {
         "category": "required_skill",
@@ -202,7 +223,10 @@
         "quote": "MySQL, Redis, RabbitMQ, Kafka",
         "required": true,
         "candidate": "gap",
-        "deal_breaker": false
+        "deal_breaker": false,
+        "compared": null,
+        "needs": null,
+        "after_hire": false
       },
       {
         "category": "required_skill",
@@ -210,7 +234,10 @@
         "quote": "Python, Django, Celery",
         "required": true,
         "candidate": "meets",
-        "deal_breaker": false
+        "deal_breaker": false,
+        "compared": null,
+        "needs": null,
+        "after_hire": false
       },
       {
         "category": "required_skill",
@@ -218,7 +245,10 @@
         "quote": "Python, Django, Celery",
         "required": true,
         "candidate": "meets",
-        "deal_breaker": false
+        "deal_breaker": false,
+        "compared": null,
+        "needs": null,
+        "after_hire": false
       },
       {
         "category": "other",
@@ -226,7 +256,10 @@
         "quote": "This role may require up to 10% travel for purposes such as new hire onboarding, client or partner work if applicable, team meetings, and industry events.",
         "required": false,
         "candidate": "unknown",
-        "deal_breaker": false
+        "deal_breaker": false,
+        "compared": null,
+        "needs": null,
+        "after_hire": false
       }
     ],
     "matched_skills": [
@@ -266,7 +299,7 @@
     "unquoted_findings": 1,
     "input_tokens": 2839,
     "output_tokens": 1795,
-    "checked_at": "2026-12-24T23:29:19+00:00",
+    "checked_at": "2026-12-29T22:59:35+00:00",
     "cached": false
   },
   "questions": [

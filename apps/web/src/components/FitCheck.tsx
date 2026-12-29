@@ -31,6 +31,15 @@ function FindingItem ({ finding }: { finding: FitFinding }) {
         {!finding.required && <span className={styles.optional}>Nice to have</span>}
       </p>
       <blockquote className={styles.quote}>“{finding.quote}”</blockquote>
+      {finding.compared && (
+        <p className={styles.compared}>Your {finding.compared.source}: {finding.compared.text}</p>
+      )}
+      {finding.needs === 'resume_review' && (
+        <p className={styles.compared}><Link to='/profile/resume'>Review your resume</Link> to check this.</p>
+      )}
+      {finding.needs === 'resume_upload' && (
+        <p className={styles.compared}><Link to='/profile'>Upload your resume</Link> and review it to check this.</p>
+      )}
     </li>
   )
 }
@@ -49,7 +58,8 @@ function Section ({ title, children }: { title: string, children: ReactNode }) {
 // `feedback`: where a thumb up or down on the check is recorded, anonymously (#234); none in the demo
 export function FitCheckResultView ({ result, hint, feedback }: { result: FitCheckResult, hint?: ReactNode, feedback?: FeedbackTarget }) {
   // What the posting requires comes before what it would only like
-  const toCheck = result.findings.filter((f) => f.candidate === 'unknown').sort((a, b) => Number(b.required) - Number(a.required))
+  const afterHire = result.findings.filter((f) => f.after_hire)
+  const toCheck = result.findings.filter((f) => f.candidate === 'unknown' && !f.after_hire).sort((a, b) => Number(b.required) - Number(a.required))
   const gaps = result.findings.filter((f) => f.candidate === 'gap')
   const helps = result.findings.filter((f) => f.candidate === 'meets')
   const levelGap = result.wanted_levels.length > 0 && result.level_match !== 'match' && result.level_match !== 'unknown'
@@ -108,6 +118,14 @@ export function FitCheckResultView ({ result, hint, feedback }: { result: FitChe
         </Section>
       )}
 
+      {afterHire.length > 0 && (
+        <Section title="To earn after you're hired">
+          <ul className={styles.findings}>
+            {afterHire.map((finding, index) => <FindingItem key={index} finding={finding} />)}
+          </ul>
+        </Section>
+      )}
+
       {result.not_stated.length > 0 && (
         <p className={styles.notStated}>
           The posting doesn't mention {listOf(result.not_stated.map((topic) => TOPIC_LABELS[topic]))}.
@@ -119,7 +137,8 @@ export function FitCheckResultView ({ result, hint, feedback }: { result: FitChe
       <p className={styles.hint}>
         {hint ?? (
           <>
-            Checked by AI against the skills, level and workplace in your <Link to='/profile'>profile</Link>.
+            Checked by AI against the skills, level and workplace in your <Link to='/profile'>profile</Link>, and
+            the degree in the resume you reviewed.
             Every requirement is quoted from the description; still, read the posting before you apply.
           </>
         )}
