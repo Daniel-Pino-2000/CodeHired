@@ -121,6 +121,36 @@ describe('job vectors', () => {
     assert.equal((await syncJobVectors(embedder, { logger: { info: () => {} } })).embedded, 1)
   })
 
+  test('the compact table follows the vectors: copied, copied again when they change, deleted (#354)', async () => {
+    const quiet = { info: () => {} }
+    const same = async () => {
+      const { rows } = await db.execute(`
+        SELECT COUNT(*) AS n, MAX(vector_distance_cos(job_vectors.embedding, vector8(job_embeddings.embedding))) AS furthest,
+               SUM(job_vectors.text_hash IS NOT job_embeddings.text_hash OR job_vectors.model IS NOT job_embeddings.model) AS stale
+        FROM job_embeddings LEFT JOIN job_vectors ON job_vectors.job_id = job_embeddings.job_id
+      `)
+      assert.ok(Number(rows[0].furthest) < 0.0001)
+      assert.equal(Number(rows[0].stale), 0)
+      assert.equal(Number((await db.execute('SELECT COUNT(*) AS n FROM job_vectors')).rows[0].n), Number(rows[0].n))
+    }
+    await same()
+    assert.deepEqual((await syncJobVectors(embedder, { logger: quiet })).compact, { copied: 0, deleted: 0 })
+
+    // What an interrupted or first run leaves: half of the vectors missing
+    await db.execute('DELETE FROM job_vectors WHERE id % 2 = 0')
+    assert.ok((await syncJobVectors(embedder, { logger: quiet })).compact.copied > 0)
+    await same()
+
+    const { rows: [job] } = await db.execute('SELECT id FROM jobs ORDER BY id LIMIT 1')
+    await db.execute({ sql: "UPDATE jobs SET content_hash = 'changed again', title = 'Welder' WHERE id = ?", args: [job.id] })
+    assert.deepEqual((await syncJobVectors(embedder, { logger: quiet })).compact, { copied: 1, deleted: 0 })
+    await db.execute({ sql: "UPDATE jobs SET closed_at = '2026-01-01T00:00:00Z' WHERE id = ?", args: [job.id] })
+    assert.deepEqual((await syncJobVectors(embedder, { logger: quiet })).compact, { copied: 0, deleted: 1 })
+    await db.execute({ sql: 'UPDATE jobs SET closed_at = NULL WHERE id = ?', args: [job.id] })
+    await syncJobVectors(embedder, { logger: quiet })
+    await same()
+  })
+
   test('a time budget stops between batches, keeps what was written and leaves the rest', async () => {
     const other = fakeEmbedder('fake-timed-model@1')
     // Every look at the clock is a minute later: the first batch starts, the second doesn't

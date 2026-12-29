@@ -1,5 +1,6 @@
 import { createShortWriter, type ShortWriter } from '../db/short-writes.js'
 import { EmbeddingModel } from '../models/embedding.js'
+import { copyJobVectors } from './compact.js'
 import type { Embedder } from './embedder.js'
 
 export interface SyncSummary {
@@ -13,6 +14,8 @@ export interface SyncSummary {
   durationMs: number
   // The longest write transaction of the run: how long another write may have waited
   longestWriteMs: number
+  // Vectors copied to and deleted from the compact table (migration 029)
+  compact: { copied: number, deleted: number }
 }
 
 // Brings the job vectors up to date (#233): deletes the vectors of jobs that are no longer listed,
@@ -62,6 +65,8 @@ export async function syncJobVectors (embedder: Embedder, {
     logger.info(`Embedded ${embedded} jobs (${((now() - started) / 1000).toFixed(0)}s)`)
   }
 
+  const compact = await copyJobVectors(writer)
+
   return {
     model: embedder.model,
     embedded,
@@ -69,6 +74,7 @@ export async function syncJobVectors (embedder: Embedder, {
     remaining: await EmbeddingModel.countJobsToEmbed(embedder.model),
     total: await EmbeddingModel.countJobVectors(embedder.model),
     durationMs: now() - started,
-    longestWriteMs: writer.longestMs
+    longestWriteMs: writer.longestMs,
+    compact
   }
 }

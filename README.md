@@ -306,6 +306,7 @@ Search by meaning and resume matching (#233) compare vectors, not words. A small
 - **Search by meaning** (`GET /jobs?mode=semantic&text=...`) fuses the jobs closest to the text with the keyword matches (reciprocal rank fusion): meaning finds "protect government networks" in a posting that never says it, the keywords keep exact names like "Kubernetes" on top. Keyword search stays the default.
 - **Matches my resume** (`GET /me/matches`) ranks by how close each job is to the resume. `ranking=combined` fuses that with the fit score; it tied in the [eval](docs/agent_eval.md#embeddings-and-semantic-matching-evaluation-233), so it is not the default. The fit score's rules don't change.
 - The model runs in the API on the CPU, with no outside service. Where it runs and what it costs (function size, cold start) is in [docs/deploy.md](docs/deploy.md#the-embedding-model).
+- The [`Embed jobs`](.github/workflows/embed.yml) workflow runs only this step on production, on demand: no source is read and no email is sent.
 - Local development: `pnpm models:fetch` once, then `pnpm embed` after seeding or ingesting. Tests use a small fake embedder and `:memory:` (libSQL's vector index works there too); one test runs the real model when its files are there.
 
 ### Scheduled ingestion

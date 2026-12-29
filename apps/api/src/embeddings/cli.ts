@@ -40,7 +40,7 @@ console.log(`Loaded ${embedder.model} in ${embedder.load.importMs + embedder.loa
 
 const summary = await syncJobVectors(embedder, { limit, maxMs: maxMinutes === undefined ? undefined : maxMinutes * 60_000 })
 const line = `Embeddings: ${summary.embedded} jobs embedded, ${summary.deleted} vectors of unlisted jobs deleted, ` +
-  `${summary.total} listed jobs have a vector, ${summary.remaining} still to do (${summary.model}, ${(summary.durationMs / 1000).toFixed(1)}s, longest write ${summary.longestWriteMs.toFixed(0)} ms)`
+  `${summary.compact.copied} copied to the compact table, ${summary.total} listed jobs have a vector, ${summary.remaining} still to do (${summary.model}, ${(summary.durationMs / 1000).toFixed(1)}s, longest write ${summary.longestWriteMs.toFixed(0)} ms)`
 console.log(line)
 
 if (process.env.GITHUB_STEP_SUMMARY) {
