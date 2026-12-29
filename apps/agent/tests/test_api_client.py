@@ -2,7 +2,15 @@ import httpx
 import pytest
 import respx
 
-from codehired_agent.api_client import ApiClient, ApiError, JobFilters, JobNotFoundError
+from codehired_agent.api_client import (
+    ApiClient,
+    ApiError,
+    ApiUnavailableError,
+    JobFilters,
+    JobNotFoundError,
+    NewApplication,
+    RetryLimits,
+)
 from tests.conftest import API_URL, job_detail_json, job_json, page_json
 
 
@@ -127,3 +135,101 @@ async def test_no_cookie_without_a_token(api: respx.MockRouter, client: ApiClien
     await client.search_jobs(JobFilters())
 
     assert "cookie" not in route.calls.last.request.headers
+
+
+# A second try for reads (#355)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.ReadTimeout("slow"),
+        httpx.ConnectTimeout("slow"),
+        httpx.ConnectError("refused"),
+        httpx.RemoteProtocolError("dropped"),
+    ],
+)
+async def test_a_read_is_tried_once_more_and_logged_without_its_query(
+    api: respx.MockRouter,
+    client: ApiClient,
+    caplog: pytest.LogCaptureFixture,
+    failure: Exception,
+) -> None:
+    route = api.get("/jobs").mock(side_effect=[failure, httpx.Response(200, json=page_json())])
+
+    page = await client.search_jobs(JobFilters(text="my secret search"))
+
+    assert page.data == []
+    assert route.call_count == 2
+    (record,) = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert "GET /jobs failed" in record.getMessage()
+    assert type(failure).__name__ in record.getMessage()
+    assert "secret" not in record.getMessage()
+
+
+async def test_a_read_is_tried_twice_at_most(
+    api: respx.MockRouter, client: ApiClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    route = api.get("/jobs").mock(side_effect=httpx.ReadTimeout("slow"))
+
+    with pytest.raises(ApiUnavailableError, match="did not answer in time"):
+        await client.search_jobs(JobFilters())
+
+    assert route.call_count == 2
+    assert [r.levelname for r in caplog.records if r.name.endswith("api_client")] == ["WARNING"] * 2
+
+
+async def test_a_write_is_never_tried_again(api: respx.MockRouter, client: ApiClient) -> None:
+    route = api.post("/me/applications").mock(side_effect=httpx.ReadTimeout("slow"))
+
+    with pytest.raises(ApiError, match="did not answer in time"):
+        await client.create_application(NewApplication(job_id="abc", status="saved"))
+
+    assert route.call_count == 1
+
+
+class SlowApi:
+    """A clock, and an API that takes 10 s of it to time out, as many times as told."""
+
+    def __init__(self) -> None:
+        self.now = 1_000.0
+        self.timeouts = 0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def answer(self, _request: httpx.Request) -> httpx.Response:
+        if self.timeouts:
+            self.timeouts -= 1
+            self.now += 10
+            raise httpx.ReadTimeout("slow")
+        return httpx.Response(200, json=page_json())
+
+
+async def test_a_requests_second_tries_stop_after_one_timeout(api: respx.MockRouter) -> None:
+    slow = SlowApi()
+    api.get("/jobs").mock(side_effect=slow.answer)
+    client = ApiClient(API_URL, retry_limits=RetryLimits(), clock=slow)
+
+    slow.timeouts = 1
+    await client.search_jobs(JobFilters())
+    slow.timeouts = 1
+    with pytest.raises(ApiUnavailableError):
+        await client.search_jobs(JobFilters())
+
+    # A client with no limits, such as the MCP server's, outlives many requests
+    unlimited = ApiClient(API_URL, clock=slow)
+    for _ in range(5):
+        slow.timeouts = 1
+        await unlimited.search_jobs(JobFilters())
+
+
+async def test_late_in_a_request_a_read_has_no_second_try(api: respx.MockRouter) -> None:
+    slow = SlowApi()
+    api.get("/jobs").mock(side_effect=slow.answer)
+    client = ApiClient(API_URL, retry_limits=RetryLimits(), clock=slow)
+
+    slow.now += 75
+    slow.timeouts = 1
+    with pytest.raises(ApiUnavailableError):
+        await client.search_jobs(JobFilters())

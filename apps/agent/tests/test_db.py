@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sqlite3
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,8 +14,10 @@ import respx
 from codehired_agent.db import (
     SCHEMA,
     DatabaseError,
+    Result,
     SqliteDatabase,
     TursoDatabase,
+    Value,
     database_from_url,
 )
 from codehired_agent.usage import ChatsUsedUp, DailyUsage
@@ -135,6 +138,71 @@ async def test_the_day_budget_counts_every_request_until_midnight_utc() -> None:
 
     clock.now += 120  # a new UTC day
     assert await usage.tokens_left() == 20_000
+
+
+class FailingCounts:
+    """SQLite, except that while `down` the token count can't be written."""
+
+    def __init__(self) -> None:
+        self.sqlite = SqliteDatabase()
+        self.down = True
+
+    async def execute(self, sql: str, args: Sequence[Value] = ()) -> Result:
+        if self.down and sql.startswith("INSERT INTO agent_daily_usage"):
+            raise DatabaseError("Could not reach the agent's database.")
+        return await self.sqlite.execute(sql, args)
+
+
+async def test_tokens_that_cannot_be_counted_are_kept_for_the_next_count() -> None:
+    clock = Clock("2026-12-09T12:00:00+00:00")
+    db = FailingCounts()
+    usage = DailyUsage(db, token_budget=20_000, clock=clock)
+
+    for tokens in (3_000, 4_000):
+        with pytest.raises(DatabaseError):
+            await usage.add_tokens(tokens)
+    assert await usage.tokens_left() == 13_000
+
+    db.down = False
+    assert (await usage.add_tokens(1_000)).tokens == 8_000
+    assert (await usage.add_tokens(1_000)).tokens == 9_000  # added once
+    assert await usage.tokens_left() == 11_000
+
+    db.down = True
+    with pytest.raises(DatabaseError):
+        await usage.add_tokens(5_000)
+    clock.now += 24 * 3600  # they belong to the day they were used
+    assert await usage.tokens_left() == 20_000
+
+
+async def test_a_stopped_count_keeps_only_the_tokens_of_earlier_requests() -> None:
+    db = FailingCounts()
+    usage = DailyUsage(db, token_budget=20_000)
+    with pytest.raises(DatabaseError):
+        await usage.add_tokens(3_000)
+
+    async def stopped(sql: str, args: Sequence[Value] = ()) -> Result:
+        raise asyncio.CancelledError
+
+    execute, db.execute = db.execute, stopped
+    with pytest.raises(asyncio.CancelledError):
+        await usage.add_tokens(500)
+    db.execute = execute
+
+    assert await usage.tokens_left() == 17_000
+
+
+async def test_a_count_that_hangs_is_given_up_and_kept() -> None:
+    class Hanging(FailingCounts):
+        async def execute(self, sql: str, args: Sequence[Value] = ()) -> Result:
+            if sql.startswith("INSERT INTO agent_daily_usage"):
+                await asyncio.sleep(3600)
+            return await self.sqlite.execute(sql, args)
+
+    usage = DailyUsage(Hanging(), token_budget=20_000, write_timeout=0.01)
+    with pytest.raises(DatabaseError, match="took longer"):
+        await usage.add_tokens(3_000)
+    assert await usage.tokens_left() == 17_000
 
 
 async def test_without_a_budget_nothing_is_limited() -> None:

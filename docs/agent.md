@@ -383,7 +383,18 @@ Node/TypeScript/PostgreSQL profile against "Senior Backend Engineer (Node.js)"):
 | Over the per-IP limit (`AGENT_RATE_LIMIT_PER_MINUTE`, shared with the chat) | `429` | with `Retry-After` |
 | The model's `429` | `429` | "The AI model is busy right now..." |
 | Two unreadable answers, or a model error | `502` | |
+| The CodeHired API times out twice, can't be reached or fails | `502` | "CodeHired is busy right now. Try again in a minute." |
+| The database can't be read before the model call | `503` | the same |
 
+- **A slow database (#355):** once the model has answered, the user gets the answer. The writes that
+  follow (the day's token count, the stored reading, the call row) get a few seconds each, and one
+  that fails is logged. This holds for the chat, tailoring, strengthening and reading a resume too.
+  Tokens that couldn't be counted are kept by that instance of the function, which takes them off
+  what is left today and adds them to its next count (`usage.py`). Before a model call nothing
+  changes: a budget or a message count the agent can't read or write stops the request.
+- **A slow API:** the agent tries a `GET` once more after a timeout or a connection error, as long as
+  the request has time for it (`RetryLimits` in `api_client.py`), and logs the path without its
+  query. A write is never repeated.
 - **Stored readings:** a posting's requirements are kept in the agent's database
   (`agent_job_requirements`, migration `019_job_requirements.sql`) per job, sha256 of the
   description the model read and prompt version, for 30 days. Every user who checks the job

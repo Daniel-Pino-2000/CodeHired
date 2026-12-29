@@ -15,13 +15,19 @@ of the hosted function shares it:
 - `AGENT_CHATS_PER_USER_PER_DAY`: chat messages one account may send a day. Reading a resume,
   tailoring and strengthening count as some of them, given back when the request fails (#316).
 
+A count that can't be written (#355) doesn't fail the request: the model has answered. This
+instance keeps those tokens, takes them off what is left today and adds them to its next count.
+A write that timed out may have worked, so they can count twice, never too little here; other
+instances don't know of them until then.
+
 Zero turns a limit off, the default outside the hosted demo.
 """
 
+import asyncio
 import logging
 import math
 import time
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -32,6 +38,8 @@ logger = logging.getLogger(__name__)
 
 # Days of counts to keep, for a look back at the demo's use
 KEEP_DAYS = 30
+# How long a write after the model has answered may hold up the answer
+WRITE_TIMEOUT_SECONDS = 5.0
 
 BUDGET_USED_MESSAGE = (
     "The demo has used today's free model budget; it resets at 00:00 UTC. Meanwhile, the README "
@@ -57,11 +65,15 @@ class DailyUsage:
         token_budget: int = 0,
         chats_per_user: int = 0,
         clock: Callable[[], float] = time.time,
+        write_timeout: float = WRITE_TIMEOUT_SECONDS,
     ) -> None:
         self._db = db
         self.token_budget = token_budget
         self.chats_per_user = chats_per_user
         self._clock = clock
+        self._write_timeout = write_timeout
+        # The day's tokens whose count failed, for the next count to add
+        self._uncounted: dict[str, int] = {}
 
     def today(self) -> str:
         return datetime.fromtimestamp(self._clock(), UTC).date().isoformat()
@@ -75,24 +87,38 @@ class DailyUsage:
         """Tokens left today, or None without a budget."""
         if self.token_budget <= 0:
             return None
-        found = await self._db.execute(
-            "SELECT tokens FROM agent_daily_usage WHERE day = ?", (self.today(),)
-        )
+        day = self.today()
+        found = await self._db.execute("SELECT tokens FROM agent_daily_usage WHERE day = ?", (day,))
         used = int(found.rows[0][0] or 0) if found.rows else 0
-        return max(self.token_budget - used, 0)
+        return max(self.token_budget - used - self._uncounted.get(day, 0), 0)
 
     async def add_tokens(self, tokens: int) -> DayTotal:
-        """Count one request's tokens; returns the day's total so far."""
+        """Count one request's tokens; returns the day's total so far. Raises `DatabaseError` when
+        they can't be written in time, and keeps them for the next count."""
         day = self.today()
-        found = await self._db.execute(
+        kept = self._uncounted.pop(day, 0)
+        write = self._db.execute(
             "INSERT INTO agent_daily_usage (day, tokens, requests) VALUES (?, ?, 1)"
             " ON CONFLICT (day) DO UPDATE SET tokens = tokens + excluded.tokens,"
             " requests = requests + 1"
             " RETURNING tokens, requests",
-            (day, tokens),
+            (day, tokens + kept),
         )
+        try:
+            found = await in_time(write, self._write_timeout)
+        except DatabaseError:
+            self._keep(day, tokens + kept)
+            raise
+        except asyncio.CancelledError:
+            # A chat the user stopped counts its own tokens again (chat_stream.py), not these
+            self._keep(day, kept)
+            raise
         row = found.rows[0] if found.rows else (tokens, 1)
         return DayTotal(day, int(row[0] or 0), int(row[1] or 0))
+
+    def _keep(self, day: str, tokens: int) -> None:
+        # Only the latest day's: an earlier one no longer limits anything
+        self._uncounted = {day: self._uncounted.get(day, 0) + tokens}
 
     async def take_chat(self, user_id: int, units: int = 1) -> int | None:
         """Count one chat message for the user (`units` of them for a request that costs more,
@@ -146,6 +172,14 @@ class DailyUsage:
         oldest = (datetime.fromisoformat(day) - timedelta(days=KEEP_DAYS)).date().isoformat()
         await self._db.execute("DELETE FROM agent_user_chats WHERE day < ?", (oldest,))
         await self._db.execute("DELETE FROM agent_daily_usage WHERE day < ?", (oldest,))
+
+
+async def in_time[T](write: Awaitable[T], seconds: float) -> T:
+    """The write's result, or a `DatabaseError` when it takes longer."""
+    try:
+        return await asyncio.wait_for(write, seconds)
+    except TimeoutError as exc:
+        raise DatabaseError(f"The agent's database took longer than {seconds:g} s.") from exc
 
 
 class ChatsUsedUp(Exception):

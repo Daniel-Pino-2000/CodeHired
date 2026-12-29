@@ -23,6 +23,7 @@ lives in the agent's database (db.py), so the hosted demo can run as a serverles
 (hosted.py).
 """
 
+import asyncio
 import logging
 import math
 from collections.abc import AsyncGenerator
@@ -40,8 +41,10 @@ from codehired_agent.api_client import (
     AlreadyTrackedError,
     ApiClient,
     ApiError,
+    ApiUnavailableError,
     JobNotFoundError,
     NotSignedInError,
+    RetryLimits,
 )
 from codehired_agent.chat_stream import STREAM_HEADERS, chat_events
 from codehired_agent.config import Settings, get_settings
@@ -55,6 +58,7 @@ from codehired_agent.feedback import (
 from codehired_agent.fitcheck import (
     FitCheck,
     FitCheckError,
+    JobRequirements,
     RequirementsStore,
     compare,
     extract_requirements,
@@ -108,7 +112,13 @@ from codehired_agent.tools.fit import (
 )
 from codehired_agent.tools.technologies import technology_label
 from codehired_agent.trajectory import StopReason, Trajectory, TrajectoryLog
-from codehired_agent.usage import BUDGET_USED_MESSAGE, ChatsUsedUp, DailyUsage
+from codehired_agent.usage import (
+    BUDGET_USED_MESSAGE,
+    WRITE_TIMEOUT_SECONDS,
+    ChatsUsedUp,
+    DailyUsage,
+    in_time,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +162,8 @@ TAILORS_USED_MESSAGE = (
     "Tailoring counts as {units} of your {limit} daily agent messages, and you have fewer left "
     "today. They reset at 00:00 UTC."
 )
-DATABASE_DOWN_MESSAGE = "The agent can't reach its database right now. Try again in a minute."
+# The database or the CodeHired API is slow or down
+BUSY_MESSAGE = "CodeHired is busy right now. Try again in a minute."
 EMAIL_UNVERIFIED_MESSAGE = (
     "Verify your email first: open the link we emailed you, or send a new one from the banner at "
     "the top of the page."
@@ -276,6 +287,7 @@ def create_app(
         db,
         token_budget=settings.agent_daily_token_budget,
         chats_per_user=settings.agent_chats_per_user_per_day,
+        write_timeout=WRITE_TIMEOUT_SECONDS,
     )
     pause = AiPause.from_settings(settings)
     # Tags the requests that call the model with their feature, for the call rows
@@ -286,7 +298,7 @@ def create_app(
         request: Request, exc: DatabaseError
     ) -> JSONResponse:
         logger.error("agent database error on %s: %s", request.url.path, exc)
-        return JSONResponse({"detail": DATABASE_DOWN_MESSAGE}, status_code=503)
+        return JSONResponse({"detail": BUSY_MESSAGE}, status_code=503)
 
     @app.exception_handler(EmailUnverified)
     async def email_unverified(  # pyright: ignore[reportUnusedFunction]
@@ -311,6 +323,12 @@ def create_app(
             status_code=503,
         )
 
+    def api_client(session: str | None) -> ApiClient:
+        """The CodeHired API as the caller, for one request."""
+        return ApiClient(
+            settings.codehired_api_url, session_token=session, retry_limits=RetryLimits()
+        )
+
     async def paused_for(session: str | None) -> bool:
         """Whether the AI features are paused for this caller. Asks the API who is signed in only
         while paused with an allowlist; an answer it can't get counts as not allowlisted."""
@@ -319,7 +337,7 @@ def create_app(
         if not session or not pause.allowlist:
             return True
         try:
-            user = await ApiClient(settings.codehired_api_url, session_token=session).current_user()
+            user = await api_client(session).current_user()
         except ApiError as exc:
             logger.warning("AI features paused; couldn't ask who is signed in: %s", exc)
             return True
@@ -338,7 +356,7 @@ def create_app(
         try:
             user = await client.current_user()
         except ApiError as exc:
-            raise HTTPException(502, str(exc)) from exc
+            raise api_failed(exc) from exc
         if user is None:
             raise HTTPException(401, sign_in_message)
         if user.verification_required:
@@ -357,7 +375,13 @@ def create_app(
         return left
 
     async def count_tokens(kind: str, tokens: int) -> None:
-        total = await usage.add_tokens(tokens)
+        """Counts what a request used, after the model has answered. A count that fails never
+        costs the user the answer (#355): `usage` keeps the tokens for its next count."""
+        try:
+            total = await usage.add_tokens(tokens)
+        except DatabaseError as exc:
+            logger.warning("agent %s: %d tokens not counted yet: %s", kind, tokens, exc)
+            return
         budget = f" of {usage.token_budget}" if usage.token_budget else ""
         logger.info(
             "agent %s: %d tokens; %s so far: %d tokens%s in %d requests",
@@ -368,6 +392,14 @@ def create_app(
             budget,
             total.requests,
         )
+
+    async def store_reading(requirements: JobRequirements) -> None:
+        """Stores a posting's reading for the next check. One that can't be stored is read again
+        then; this check goes on (#355)."""
+        try:
+            await in_time(readings.put(requirements), WRITE_TIMEOUT_SECONDS)
+        except DatabaseError as exc:
+            logger.warning("agent fit check: the reading was not stored: %s", exc)
 
     def rate_limit(request: Request) -> None:
         # Behind a proxy this is the proxy's address: configure uvicorn's --forwarded-allow-ips
@@ -410,7 +442,7 @@ def create_app(
         if feedback_limiter.check(client_ip) is not None:
             raise HTTPException(429, "Too many requests. Try again in a minute.")
         try:
-            user = await ApiClient(settings.codehired_api_url, session_token=session).current_user()
+            user = await api_client(session).current_user()
         except Exception as exc:  # noqa: BLE001 - feedback never fails the user's action
             logger.warning("Feedback: couldn't ask who is signed in (%s)", type(exc).__name__)
             return False
@@ -463,7 +495,7 @@ def create_app(
             raise HTTPException(503, NOT_SET_UP_MESSAGE)
         rate_limit(request)
 
-        client = ApiClient(settings.codehired_api_url, session_token=session)
+        client = api_client(session)
         user_id: int | None = None
         if settings.agent_require_sign_in:
             user_id = await verified_user_id(client, SIGN_IN_TO_CHAT_MESSAGE)
@@ -472,7 +504,7 @@ def create_app(
             try:
                 user = await client.current_user()
             except ApiError as exc:
-                raise HTTPException(502, str(exc)) from exc
+                raise api_failed(exc) from exc
             if user is not None and user.verification_required:
                 raise EmailUnverified()
             user_id = user.id if user is not None else None
@@ -564,7 +596,7 @@ def create_app(
         client calls it with the user's own session, and no tool can."""
         if not session:
             raise HTTPException(401, "Sign in to confirm this action.")
-        client = ApiClient(settings.codehired_api_url, session_token=session)
+        client = api_client(session)
         try:
             # The signed-in user's id is asked for only for a save the digest suggested (#134)
             action = await store.take(action_id, client.session_key or "", client.current_user_id)
@@ -576,7 +608,7 @@ def create_app(
             raise HTTPException(409, str(exc)) from exc
         except ApiError as exc:
             # The API didn't say who is signed in: the action stays pending
-            raise HTTPException(502, str(exc)) from exc
+            raise api_failed(exc) from exc
 
         try:
             application = await client.create_application(action.application)
@@ -613,8 +645,10 @@ def create_app(
                 raise model_busy(exc) from exc
             except (ProviderError, FitCheckError) as exc:
                 raise HTTPException(502, str(exc)) from exc
-            await count_tokens("fit check", requirements.input_tokens + requirements.output_tokens)
-            await readings.put(requirements)
+            await asyncio.gather(
+                count_tokens("fit check", requirements.input_tokens + requirements.output_tokens),
+                store_reading(requirements),
+            )
         return compare(job, candidate, requirements, checked_at=datetime.now(UTC), cached=cached)
 
     @app.post("/agent/fit-check")
@@ -631,7 +665,7 @@ def create_app(
             raise HTTPException(401, SIGN_IN_TO_CHECK_MESSAGE)
         if model is None:
             raise HTTPException(503, FIT_CHECK_NOT_SET_UP_MESSAGE)
-        client = ApiClient(settings.codehired_api_url, session_token=session)
+        client = api_client(session)
         try:
             job = await client.get_job(body.job_id.strip())
             candidate = await load_candidate(client, settings.agent_resume_path)
@@ -646,7 +680,7 @@ def create_app(
                 "them with the job.",
             ) from exc
         except ApiError as exc:
-            raise HTTPException(502, str(exc)) from exc
+            raise api_failed(exc) from exc
 
         return await run_fit_check(request, client, job, candidate)
 
@@ -660,7 +694,7 @@ def create_app(
             raise HTTPException(401, SIGN_IN_TO_TAILOR_MESSAGE)
         if model is None:
             raise HTTPException(503, TAILOR_NOT_SET_UP_MESSAGE)
-        client = ApiClient(settings.codehired_api_url, session_token=session)
+        client = api_client(session)
         try:
             job = await client.get_job(job_id.strip())
             resume_text = await client.get_resume_text()
@@ -670,7 +704,7 @@ def create_app(
         except NotSignedInError as exc:
             raise HTTPException(401, SIGN_IN_TO_TAILOR_MESSAGE) from exc
         except ApiError as exc:
-            raise HTTPException(502, str(exc)) from exc
+            raise api_failed(exc) from exc
         return client, job, resume_text_or_stop(resume_text), facts
 
     def resume_text_or_stop(resume_text: str | None) -> str:
@@ -713,7 +747,7 @@ def create_app(
         except CandidateError as exc:
             raise HTTPException(422, NO_RESUME_MESSAGE) from exc
         except ApiError as exc:
-            raise HTTPException(502, str(exc)) from exc
+            raise api_failed(exc) from exc
         check = await run_fit_check(request, client, job, candidate)
         return GapQuestions(
             job_id=job.id,
@@ -743,7 +777,7 @@ def create_app(
         except NotSignedInError as exc:
             raise HTTPException(401, SIGN_IN_TO_TAILOR_MESSAGE) from exc
         except ApiError as exc:
-            raise HTTPException(502, str(exc)) from exc
+            raise api_failed(exc) from exc
         skills = [technology_label(slug) or slug for slug in profile.skills]
         rate_limit(request)
         tokens_left = await tokens_left_or_stop()
@@ -780,7 +814,7 @@ def create_app(
             raise HTTPException(401, SIGN_IN_TO_STRENGTHEN_MESSAGE)
         if model is None:
             raise HTTPException(503, STRENGTHEN_NOT_SET_UP_MESSAGE)
-        client = ApiClient(settings.codehired_api_url, session_token=session)
+        client = api_client(session)
         try:
             resume_text = await client.get_resume_text()
             facts = await client.get_resume_facts()
@@ -789,7 +823,7 @@ def create_app(
         except NotSignedInError as exc:
             raise HTTPException(401, SIGN_IN_TO_STRENGTHEN_MESSAGE) from exc
         except ApiError as exc:
-            raise HTTPException(502, str(exc)) from exc
+            raise api_failed(exc) from exc
         resume_text = resume_text_or_stop(resume_text)
         if targets.needs_skills:
             raise HTTPException(422, NO_SKILLS_MESSAGE)
@@ -827,7 +861,7 @@ def create_app(
         except NotSignedInError as exc:
             raise HTTPException(401, SIGN_IN_TO_STRENGTHEN_MESSAGE) from exc
         except ApiError as exc:
-            raise HTTPException(502, str(exc)) from exc
+            raise api_failed(exc) from exc
         skills = [technology_label(slug) or slug for slug in profile.skills]
         rate_limit(request)
         tokens_left = await tokens_left_or_stop()
@@ -871,13 +905,13 @@ def create_app(
             raise HTTPException(401, SIGN_IN_TO_READ_RESUME_MESSAGE)
         if model is None:
             raise HTTPException(503, RESUME_PARSE_NOT_SET_UP_MESSAGE)
-        client = ApiClient(settings.codehired_api_url, session_token=session)
+        client = api_client(session)
         try:
             resume = await client.get_resume()
         except NotSignedInError as exc:
             raise HTTPException(401, SIGN_IN_TO_READ_RESUME_MESSAGE) from exc
         except ApiError as exc:
-            raise HTTPException(502, str(exc)) from exc
+            raise api_failed(exc) from exc
         if resume is None or not resume.text.strip():
             raise HTTPException(422, NO_RESUME_TEXT_MESSAGE)
         user_id = await verified_user_id(client, SIGN_IN_TO_READ_RESUME_MESSAGE)
@@ -906,6 +940,12 @@ def create_app(
         return result
 
     return app
+
+
+def api_failed(exc: ApiError) -> HTTPException:
+    """The 502 for a read of the CodeHired API that failed. `ApiError` messages are for the model:
+    a user is told plainly that the API is slow or down (#355)."""
+    return HTTPException(502, BUSY_MESSAGE if isinstance(exc, ApiUnavailableError) else str(exc))
 
 
 def model_busy(exc: ProviderRateLimited) -> HTTPException:
