@@ -282,3 +282,98 @@ async def test_an_unverified_account_still_gets_a_cached_check(
 
     assert cached.status_code == 200
     assert cached.json()["cached"] is True
+
+
+# Degrees (#362). The resume is fictional
+SCHOOL = "Quillfeather Polytechnic"
+DEGREE = "BSc in Computer Science"
+RESUME: dict[str, Any] = {
+    "uploadedAt": "x",
+    "reviewedAt": "2026-12-14T10:00:00Z",
+    "resume": {
+        **{part: [] for part in ("summary", "experience", "skills", "sections")},
+        "name": "Ana Smith",
+        "headline": "",
+        "education": [
+            {"id": "e1", "school": SCHOOL, "degree": DEGREE, "start": "", "end": "2019"}
+            | {"details": []}
+        ],
+    },
+}
+DEGREE_POSTING = "Build our APIs in Python. Bachelor's degree in Computer Science required."
+DEGREE_REPORT = json.dumps(
+    {
+        "findings": [
+            {
+                "category": "experience",
+                "requirement": "Bachelor's degree in Computer Science",
+                "quote": "Bachelor's degree in Computer Science required.",
+                "required": True,
+            }
+        ],
+        "not_stated": [],
+    }
+)
+
+
+def mock_degree_job(api: respx.MockRouter) -> None:
+    mock_job_and_profile(api)
+    api.get(f"/jobs/{JOB_ID}").respond(json=job_detail_json(description=DEGREE_POSTING))
+
+
+async def test_a_degree_is_compared_with_the_reviewed_resume_and_goes_nowhere_else(
+    make_agent: AgentFactory, api: respx.MockRouter, caplog: pytest.LogCaptureFixture
+) -> None:
+    mock_degree_job(api)
+    api.get("/me/resume/structured").respond(json=RESUME)
+    provider = ScriptedProvider([answer(DEGREE_REPORT)])
+    agent = make_agent(provider)
+
+    with caplog.at_level("DEBUG"):
+        (finding,) = (await check(agent)).json()["findings"]
+
+    assert finding["candidate"] == "meets"
+    assert finding["compared"] == {"source": "resume", "text": DEGREE}
+    assert "BSc" not in str(provider.requests)
+    assert SCHOOL not in str(provider.requests)
+    assert "BSc" not in caplog.text
+    assert SCHOOL not in caplog.text
+
+
+async def test_the_resume_is_not_read_for_a_posting_that_asks_for_no_degree(
+    make_agent: AgentFactory, api: respx.MockRouter
+) -> None:
+    mock_job_and_profile(api)
+    resume = api.get("/me/resume/structured").respond(json=RESUME)
+
+    assert (await check(make_agent(ScriptedProvider([answer(REPORT)])))).status_code == 200
+    assert not resume.called
+
+
+@pytest.mark.parametrize(
+    ("structured", "status", "needs"),
+    [
+        (httpx.Response(404), httpx.Response(200, json={"file": {}}), "resume_review"),
+        (httpx.Response(404), httpx.Response(200, json={"file": None}), "resume_upload"),
+        (httpx.Response(404), httpx.Response(500), None),
+        (httpx.Response(500), httpx.Response(500), None),
+        (httpx.Response(200, json={"resume": "?"}), httpx.Response(500), None),
+        (httpx.ConnectTimeout("slow"), httpx.Response(500), None),
+    ],
+)
+async def test_without_a_reviewed_resume_the_check_still_answers(
+    make_agent: AgentFactory,
+    api: respx.MockRouter,
+    structured: httpx.Response | Exception,
+    status: httpx.Response,
+    needs: str | None,
+) -> None:
+    mock_degree_job(api)
+    api.get("/me/resume/structured").mock(side_effect=[structured, structured])
+    api.get("/me/resume").mock(return_value=status)
+
+    response = await check(make_agent(ScriptedProvider([answer(DEGREE_REPORT)])))
+
+    assert response.status_code == 200
+    (finding,) = response.json()["findings"]
+    assert (finding["candidate"], finding["compared"], finding["needs"]) == ("unknown", None, needs)

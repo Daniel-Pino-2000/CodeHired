@@ -77,6 +77,7 @@ from codehired_agent.claims import (
     without_tail,
 )
 from codehired_agent.claims import skills as named_skills
+from codehired_agent.degrees import asked_by
 from codehired_agent.entries import (
     JOB_WORD,
     Entries,
@@ -342,6 +343,9 @@ def gap_questions(
     # it among the other skills ("Figma", #187). The resume still doesn't show it, so ask either way
     for finding, slugs in tagged:
         if finding.category != "required_skill" or slugs:
+            continue
+        if asked_by(finding.category, finding.requirement, finding.quote):
+            # A degree is compared with the reviewed resume (#362): nothing to ask
             continue
         topic = requirement_topic(finding.requirement)
         if any(q.topic == topic for q in questions):

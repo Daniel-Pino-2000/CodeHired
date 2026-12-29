@@ -132,6 +132,40 @@ describe('FitCheck', () => {
     expect(within(toCheck).getAllByRole('listitem').map((item) => item.querySelector('strong')?.textContent)).toEqual(['Fluent French', 'Clear writing'])
   })
 
+  describe('a degree (#362)', () => {
+    const degree = { category: 'experience' as const, requirement: "Bachelor's degree in Computer Science", quote: 'Bachelor’s Degree Computer Science', required: true, deal_breaker: true }
+    const showing = async (finding: Partial<FitCheckResult['findings'][number]>) => {
+      vi.stubGlobal('fetch', vi.fn(async () => json({ ...RESULT, findings: [{ ...degree, candidate: 'unknown', compared: null, needs: null, after_hire: false, ...finding }] })))
+      renderCheck()
+      await clickCheck()
+      return (await screen.findByText(degree.requirement)).closest('section')!
+    }
+
+    test('shows what it was compared with', async () => {
+      const section = await showing({ candidate: 'meets', compared: { source: 'resume', text: 'BS in Computer Science' } })
+      expect(within(section).getByRole('heading', { name: 'What helps you' })).toBeInTheDocument()
+      expect(within(section).getByText('Your resume: BS in Computer Science')).toBeInTheDocument()
+    })
+
+    test('asks to review the resume first', async () => {
+      const section = await showing({ needs: 'resume_review' })
+      expect(within(section).getByRole('heading', { name: 'Requirements to check' })).toBeInTheDocument()
+      expect(within(section).getByRole('link', { name: 'Review your resume' })).toHaveAttribute('href', '/profile/resume')
+    })
+
+    test('asks for a resume when there is none', async () => {
+      const section = await showing({ needs: 'resume_upload' })
+      expect(within(section).getByRole('link', { name: 'Upload your resume' })).toHaveAttribute('href', '/profile')
+    })
+
+    test('a certification to earn once hired is not one to check now', async () => {
+      const section = await showing({ after_hire: true, deal_breaker: false })
+      expect(within(section).getByRole('heading', { name: "To earn after you're hired" })).toBeInTheDocument()
+      expect(within(section).queryByText('Deal-breaker')).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'Requirements to check' })).not.toBeInTheDocument()
+    })
+  })
+
   test('a thumb on the check is sent anonymously, with its prompt version', async () => {
     const fetch = vi.fn(async (url: string) => (url.endsWith('/agent/fit-check') ? json({ ...RESULT, prompt_version: '3' }) : new Response(null, { status: 204 })))
     vi.stubGlobal('fetch', fetch)

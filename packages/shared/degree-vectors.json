@@ -1,0 +1,227 @@
+{
+  "today": "2026-12-29",
+  "cases": [
+    {
+      "name": "a finished Bachelor's in Computer Science",
+      "degrees": [{"degree": "BS in Computer Science", "start": "", "end": "2019"}],
+      "asks": [
+        {"text": "Bachelor's degree in Computer Science", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Bachelor’s Degree Computer Science", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's degree", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's Degree Required", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "B.S. in CS", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "BSCS", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "A degree in Computer Science", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Computer Science degree", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "STEM degree", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's degree in a technical field", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's in Computer Science, Engineering or a related field", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Degree in Software Engineering or a related discipline", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's degree in Engineering or a related technical field", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's or Master's degree in Computer Science", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "BS/MS in Computer Science", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's degree in CS required, Master's degree preferred", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "High school diploma or GED", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "4-year college degree", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's degree or foreign equivalent in Computer Science", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Master's degree required", "fit": "gap", "compared": "BS in Computer Science"},
+        {"text": "Advanced degree in Computer Science", "fit": "gap", "compared": "BS in Computer Science"},
+        {"text": "Ph.D. in Computer Science or a related field", "fit": "gap", "compared": "BS in Computer Science"},
+        {"text": "Master's or PhD in Machine Learning", "fit": "gap", "compared": "BS in Computer Science"},
+        {"text": "Master's degree or foreign equivalent", "fit": "gap", "compared": "BS in Computer Science"},
+        {"text": "Master's degree or equivalent experience", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Master's degree in CS, or equivalent practical experience", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Master's degree or 8 years of professional experience", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Master's degree", "quote": "or a Master's degree in Computer Science", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Master's degree", "quote": "We will also accept a Master's degree.", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "PhD, or a compelling body of work in lieu of a degree", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's and Master's degrees in Computer Science", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's degree in Nursing", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's degree in Education", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's degree in Mechanical Engineering or a related field", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's degree in Software Engineering", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Nursing degree", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's degree in a related field", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Currently pursuing a Bachelor's degree in Computer Science", "fit": "unknown", "compared": "BS in Computer Science"},
+        {"text": "Computer Science", "fit": "meets", "quote": "Bachelor's Degree Computer Science", "compared": "BS in Computer Science"},
+        {"text": "Degree in Computer Science", "fit": "gap", "quote": "Master's degree in Computer Science is required.", "compared": "BS in Computer Science"},
+        {"text": "Bachelor's degree", "fit": "unknown", "quote": "Bachelor's degree in Accounting.", "compared": "BS in Computer Science"},
+        {"text": "Proven experience leading teams", "fit": "unknown", "quote": "Bachelor's degree and proven experience leading teams.", "compared": null},
+        {"text": "A high degree of autonomy", "fit": "unknown", "compared": null}
+      ]
+    },
+    {
+      "name": "nearby and broad fields",
+      "degrees": [{"degree": "BEng Electrical Engineering", "start": "", "end": "2019"}],
+      "asks": [
+        {"text": "Bachelor's degree in Engineering", "fit": "meets", "compared": "BEng Electrical Engineering"},
+        {"text": "Bachelor's degree in electrical/mechanical engineering", "fit": "meets", "compared": "BEng Electrical Engineering"},
+        {"text": "BS, EE/CS degree", "fit": "meets", "compared": "BEng Electrical Engineering"},
+        {"text": "Bachelor's degree in Math, Statistics or another quantitative field", "fit": "meets", "compared": "BEng Electrical Engineering"},
+        {"text": "Bachelor's degree in Computer Science or a related field", "fit": "unknown", "compared": "BEng Electrical Engineering"},
+        {"text": "Bachelor's degree in Mechanical Engineering", "fit": "unknown", "compared": "BEng Electrical Engineering"}
+      ]
+    },
+    {
+      "name": "a field the dictionary doesn't have, by its own words",
+      "degrees": [{"degree": "BA in Healthcare Administration", "start": "", "end": "2019"}],
+      "asks": [
+        {"text": "Bachelor's degree in Healthcare Administration or Nursing", "fit": "meets", "compared": "BA in Healthcare Administration"},
+        {"text": "Bachelor's degree in Business Administration", "fit": "unknown", "compared": "BA in Healthcare Administration"},
+        {"text": "Bachelor's degree in Computer Science", "fit": "unknown", "compared": "BA in Healthcare Administration"}
+      ]
+    },
+    {
+      "name": "a minor is not the degree",
+      "degrees": [{"degree": "BA in History, minor in Computer Science", "start": "", "end": "2019"}],
+      "asks": [
+        {"text": "Bachelor's degree in Computer Science", "fit": "unknown", "compared": "BA in History, minor in Computer Science"},
+        {"text": "Bachelor's degree in History", "fit": "meets", "compared": "BA in History, minor in Computer Science"}
+      ]
+    },
+    {
+      "name": "a Master's covers the Bachelor's below it",
+      "degrees": [{"degree": "M.S. Data Science", "start": "", "end": "2019"}],
+      "asks": [
+        {"text": "Bachelor's degree in Computer Science or a related field", "fit": "meets", "compared": "M.S. Data Science"},
+        {"text": "Master's degree in Data Science", "fit": "meets", "compared": "M.S. Data Science"},
+        {"text": "Master's degree in Business Administration", "fit": "unknown", "compared": "M.S. Data Science"},
+        {"text": "PhD in Data Science", "fit": "gap", "compared": "M.S. Data Science"}
+      ]
+    },
+    {
+      "name": "the right level in one field and the right field at another level",
+      "degrees": [{"degree": "MBA", "start": "", "end": "2019"}, {"degree": "BS in Computer Science", "start": "", "end": "2019"}],
+      "asks": [
+        {"text": "Master's degree in Computer Science", "fit": "unknown", "compared": "MBA; BS in Computer Science"},
+        {"text": "Bachelor's degree in Computer Science", "fit": "meets", "compared": "BS in Computer Science"}
+      ]
+    },
+    {
+      "name": "below a Bachelor's",
+      "degrees": [{"degree": "Associate of Science in Computer Science", "start": "", "end": "2019"}],
+      "asks": [
+        {"text": "Bachelor's degree in Computer Science", "fit": "gap", "compared": "Associate of Science in Computer Science"},
+        {"text": "Bachelor's degree or equivalent", "fit": "unknown", "compared": "Associate of Science in Computer Science"},
+        {"text": "Associate's degree in Computer Science", "fit": "meets", "compared": "Associate of Science in Computer Science"},
+        {"text": "A degree in Computer Science", "fit": "unknown", "compared": "Associate of Science in Computer Science"}
+      ]
+    },
+    {
+      "name": "in progress, by a date to come",
+      "degrees": [{"degree": "BS in Computer Science", "start": "2023", "end": "May 2027"}],
+      "asks": [
+        {"text": "Bachelor's degree in Computer Science", "fit": "unknown", "compared": "BS in Computer Science, in progress, ends May 2027"},
+        {"text": "Master's degree", "fit": "gap", "compared": "BS in Computer Science, in progress, ends May 2027"},
+        {"text": "Currently pursuing a Bachelor's degree in Computer Science", "fit": "meets", "compared": "BS in Computer Science, in progress, ends May 2027"},
+        {"text": "High school diploma", "fit": "meets", "compared": "BS in Computer Science, in progress, ends May 2027"}
+      ]
+    },
+    {
+      "name": "in progress, by its words",
+      "degrees": [{"degree": "BS in Computer Science", "start": "", "end": "Expected 05/2027"}],
+      "asks": [
+        {"text": "Bachelor's degree", "fit": "unknown", "compared": "BS in Computer Science, in progress, ends 05/2027"}
+      ]
+    },
+    {
+      "name": "in progress, still going",
+      "degrees": [{"degree": "BS in Computer Science", "start": "2024", "end": "Present"}],
+      "asks": [
+        {"text": "Bachelor's degree", "fit": "unknown", "compared": "BS in Computer Science, in progress"}
+      ]
+    },
+    {
+      "name": "in progress, ending this month",
+      "degrees": [{"degree": "BS in Computer Science", "start": "", "end": "Dec 2026"}],
+      "asks": [
+        {"text": "Bachelor's degree", "fit": "unknown", "compared": "BS in Computer Science, in progress, ends Dec 2026"}
+      ]
+    },
+    {
+      "name": "this year with no month could still be to come",
+      "degrees": [{"degree": "BS in Computer Science", "start": "2022", "end": "2026"}],
+      "asks": [
+        {"text": "Bachelor's degree", "fit": "unknown", "compared": "BS in Computer Science, ends 2026"}
+      ]
+    },
+    {
+      "name": "a start and no end",
+      "degrees": [{"degree": "BS in Computer Science", "start": "2021", "end": ""}],
+      "asks": [
+        {"text": "Bachelor's degree", "fit": "unknown", "compared": "BS in Computer Science, no end date"}
+      ]
+    },
+    {
+      "name": "finished earlier this year",
+      "degrees": [{"degree": "BS in Computer Science", "start": "", "end": "Aug 2026"}],
+      "asks": [
+        {"text": "Bachelor's degree", "fit": "meets", "compared": "BS in Computer Science"}
+      ]
+    },
+    {
+      "name": "finished, in other ways to write it",
+      "degrees": [{"degree": "BSc Computer Science", "start": "", "end": "2015-09 - 2019-06"}],
+      "asks": [
+        {"text": "Bachelor's degree in Computer Science", "fit": "meets", "compared": "BSc Computer Science"}
+      ]
+    },
+    {
+      "name": "no dates at all",
+      "degrees": [{"degree": "BS in Computer Science", "start": "", "end": ""}],
+      "asks": [
+        {"text": "Bachelor's degree in Computer Science", "fit": "meets", "compared": "BS in Computer Science"}
+      ]
+    },
+    {
+      "name": "the date inside the degree",
+      "degrees": [{"degree": "BS in Computer Science, expected June 2027", "start": "", "end": ""}],
+      "asks": [
+        {"text": "Bachelor's degree", "fit": "unknown", "compared": "BS in Computer Science, expected June 2027, in progress"}
+      ]
+    },
+    {
+      "name": "not completed",
+      "degrees": [{"degree": "Coursework towards a BS in Computer Science", "start": "", "end": "2018"}],
+      "asks": [
+        {"text": "Bachelor's degree", "fit": "unknown", "compared": "Coursework towards a BS in Computer Science"}
+      ]
+    },
+    {
+      "name": "expected long ago, and never updated",
+      "degrees": [{"degree": "BS in Computer Science", "start": "", "end": "Expected May 2025"}],
+      "asks": [
+        {"text": "Bachelor's degree", "fit": "unknown", "compared": "BS in Computer Science, Expected May 2025"}
+      ]
+    },
+    {
+      "name": "a finished Bachelor's and a Master's in progress",
+      "degrees": [{"degree": "MS Computer Science", "start": "", "end": "May 2028"}, {"degree": "BS in Computer Science", "start": "", "end": "2019"}],
+      "asks": [
+        {"text": "Bachelor's degree in Computer Science", "fit": "meets", "compared": "BS in Computer Science"},
+        {"text": "Master's degree in Computer Science", "fit": "unknown", "compared": "MS Computer Science, in progress, ends May 2028; BS in Computer Science"}
+      ]
+    },
+    {
+      "name": "a degree these rules can't read",
+      "degrees": [{"degree": "Grado en Ingeniería Informática", "start": "", "end": "2019"}],
+      "asks": [
+        {"text": "Bachelor's degree in Computer Science", "fit": "unknown", "compared": "Grado en Ingeniería Informática"}
+      ]
+    },
+    {
+      "name": "a certificate is no degree",
+      "degrees": [{"degree": "Data Analytics Certificate", "start": "", "end": "2019"}],
+      "asks": [
+        {"text": "Bachelor's degree", "fit": "unknown", "compared": "no degree listed"}
+      ]
+    },
+    {
+      "name": "a reviewed resume with no education",
+      "degrees": [],
+      "asks": [
+        {"text": "Bachelor's degree in Computer Science", "fit": "unknown", "compared": "no degree listed"}
+      ]
+    }
+  ]
+}

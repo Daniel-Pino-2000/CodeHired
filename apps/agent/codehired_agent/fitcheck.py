@@ -20,6 +20,8 @@ Two steps (#151), so a posting costs one model call in its life, not one per use
      accepts another of the candidate's for is neither a gap nor part of the score (#357);
    * experience: the fewest years the posting asks for against the profile's years of experience
      or, when it has none, the most the candidate's wanted levels usually mean (`LEVEL_MAX_YEARS`);
+   * a degree: its level and field against the education of the resume the user has reviewed
+     (degrees.py, #362). The degrees a posting requires are one requirement, met by any of them;
    * office days: a gap for a candidate who only wants remote work. For one who wants hybrid but
      not onsite (#241), met by a hybrid schedule ("three days a week"), a gap for full-time office
      work ("5 days a week", "fully on-site") and `unknown` when the requirement doesn't say;
@@ -44,12 +46,27 @@ import re
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal, cast, get_args
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from codehired_agent.db import Database, SqliteDatabase
+from codehired_agent.degrees import (
+    NO_DEGREE_LISTED,
+    NOT_READ,
+    Answer,
+    Asked,
+    Education,
+    after_hire,
+    asked_by,
+    either_years_or_degree,
+    experience_instead,
+    is_for_students,
+    joined,
+    joined_text,
+    judge_degree,
+)
 from codehired_agent.models import JobDetail, Level, Workplace
 from codehired_agent.prompts import FIT_CHECK_PROMPT_VERSION, fit_check_prompt
 from codehired_agent.providers.base import (
@@ -302,6 +319,13 @@ class JobRequirements(BaseModel):
     extracted_at: str
 
 
+class Compared(BaseModel):
+    """What a requirement was compared with: "Your resume: BS in Computer Science"."""
+
+    source: Literal["resume", "profile"]
+    text: str
+
+
 class Finding(BaseModel):
     category: Category
     requirement: str
@@ -311,6 +335,12 @@ class Finding(BaseModel):
     candidate: CandidateFit
     # Required, and of a kind that can rule the candidate out on its own
     deal_breaker: bool
+    compared: Compared | None = None
+    # What the user can do so the check can answer: the resume they uploaded isn't reviewed yet, or
+    # there is none (#362)
+    needs: Literal["resume_review", "resume_upload"] | None = None
+    # A certification to earn once hired: nothing to have, or to check, before applying (#362)
+    after_hire: bool = False
 
 
 class FitCheck(BaseModel):
@@ -513,7 +543,9 @@ _STATED: dict[Topic, re.Pattern[str]] = {
 }
 
 
-def not_mentioned(topics: Sequence[Topic], findings: Sequence[Finding]) -> list[Topic]:
+def not_mentioned(
+    topics: Sequence[Topic], findings: Sequence[Finding | Requirement]
+) -> list[Topic]:
     """The topics the model found nothing on, without those a quoted requirement covers."""
     covered: set[str] = {f.category for f in findings}
     for f in findings:
@@ -532,26 +564,18 @@ def compare(
     *,
     checked_at: datetime,
     cached: bool = False,
+    education: Education = NOT_READ,
 ) -> FitCheck:
-    """The posting's stored requirements against one candidate, in code: no model call."""
-    findings = [
-        Finding(
-            category=r.category,
-            requirement=r.requirement,
-            quote=r.quote,
-            required=r.required,
-            candidate=judge(r, candidate),
-            deal_breaker=r.required and r.category in DEAL_BREAKERS,
-        )
-        for r in requirements.requirements
-    ]
+    """The posting's stored requirements against one candidate, in code: no model call.
+    `education`: the degrees of the resume the user has reviewed."""
+    findings = findings_for(requirements.requirements, candidate, education, checked_at.date())
 
     left_out = accepted_instead(
         job.title, description_text(job), job.technologies, findings, candidate.skills
     )
     needed = [t for t in job.technologies if t not in left_out]
     fit = score(job.model_copy(update={"technologies": needed}), candidate)
-    not_stated: list[Topic] = not_mentioned(requirements.not_stated, findings)
+    not_stated: list[Topic] = not_mentioned(requirements.not_stated, requirements.requirements)
     if job.salary_min is not None or job.salary_max is not None:
         # The structured salary is on the page, whatever the text says
         not_stated = [t for t in not_stated if t != "salary"]
@@ -599,6 +623,117 @@ def compare(
     )
 
 
+def asks_for_degree(requirements: Sequence[Requirement]) -> bool:
+    """Whether a posting asks for a degree, so the check needs the user's education."""
+    return any(asked_by(r.category, r.requirement, r.quote) for r in requirements)
+
+
+def findings_for(
+    requirements: Sequence[Requirement],
+    candidate: Candidate,
+    education: Education,
+    today: date,
+) -> list[Finding]:
+    """Each requirement with how the candidate compares. The degrees a posting requires become one
+    finding, where the first of them was, and so do the ones it would like (#362)."""
+    # What is still to place, by the finding that will stand for it
+    degrees: dict[tuple[bool, bool], list[tuple[Requirement, Asked]]] = {}
+    places: list[Finding | tuple[bool, bool]] = []
+    for r in requirements:
+        if after_hire(r.category, r.requirement, r.quote):
+            places.append(_finding(r, "unknown").model_copy(update=_AFTER_HIRE))
+        elif asked := asked_by(r.category, r.requirement, r.quote):
+            # Years beside a degree are a requirement of their own: "Bachelor's and 5+ years" isn't
+            # met by "Bachelor's degree" being met
+            key = (r.required, r.years is not None)
+            if key not in degrees:
+                degrees[key] = []
+                places.append(key)
+            degrees[key].append((r, asked))
+        else:
+            places.append(_finding(r, judge(r, candidate)))
+    # "Master's, or a Bachelor's and 5+ years": the lowest level the posting takes
+    lowest = min(
+        (min(asked.levels) for key, group in degrees.items() if key[0] for _, asked in group),
+        default=0,
+    )
+    return [
+        _degree_finding(degrees[p], lowest, candidate, education, today)
+        if isinstance(p, tuple)
+        else p
+        for p in places
+    ]
+
+
+_AFTER_HIRE = {"after_hire": True, "deal_breaker": False}
+
+
+def _finding(requirement: Requirement, fit: CandidateFit) -> Finding:
+    return Finding(
+        category=requirement.category,
+        requirement=requirement.requirement,
+        quote=requirement.quote,
+        required=requirement.required,
+        candidate=fit,
+        deal_breaker=requirement.required and requirement.category in DEAL_BREAKERS,
+    )
+
+
+# Best first
+_FITS: tuple[CandidateFit, ...] = ("meets", "unknown", "gap")
+
+
+def _best(*fits: CandidateFit) -> CandidateFit:
+    return next(fit for fit in _FITS if fit in fits)
+
+
+def _worst(*fits: CandidateFit) -> CandidateFit:
+    return next(fit for fit in reversed(_FITS) if fit in fits)
+
+
+def _degree_finding(
+    group: list[tuple[Requirement, Asked]],
+    lowest: int,
+    candidate: Candidate,
+    education: Education,
+    today: date,
+) -> Finding:
+    """One finding for the degrees a posting accepts, quoting the one that decided it."""
+    whole = joined([asked for _, asked in group])
+    instead = any(experience_instead(text) for r, _ in group for text in (r.requirement, r.quote))
+    judged: list[tuple[CandidateFit, Requirement, Answer]] = []
+    for r, asked in group:
+        # "Related Field", listed on its own, widens the fields beside it
+        rank = min(asked.levels)
+        alone = Asked({rank: whole.levels[rank]}, asked.no_level, asked.both)
+        related = asked.levels[rank].related and len(asked.levels) == 1
+        studying = is_for_students(f"{r.requirement} {r.quote}")
+        answer = judge_degree(alone if related else asked, education, today, studying=studying)
+        fit: CandidateFit = answer.fit
+        if fit == "gap" and (instead or r.required and min(asked.levels) > lowest):
+            # "Or equivalent experience" is never a gap, nor is a level the posting goes below
+            fit = "unknown"
+        by_degree = fit
+        if r.years is not None:
+            years = _judge_years(r.years, candidate)
+            either = either_years_or_degree(r.requirement)
+            fit = _best(fit, years) if either else _worst(fit, years)
+        # Decided by the years: the degree says nothing about it
+        judged.append((fit, r, answer if fit == by_degree else Answer(fit)))
+    fit, r, answer = min(judged, key=lambda j: _FITS.index(j[0]))
+    category = next((g.category for g, _ in group if g.category == "experience"), r.category)
+    needs = {"not_reviewed": "resume_review", "no_resume": "resume_upload"}
+    return _finding(r, fit).model_copy(
+        update={
+            "category": category,
+            "requirement": joined_text([g.requirement for g, _ in group]),
+            "deal_breaker": r.required and category in DEAL_BREAKERS,
+            "compared": Compared(source="resume", text=answer.text) if answer.text else None,
+            "needs": needs.get(education.status) if fit == "unknown" else None,
+        }
+    )
+
+
 def judge(requirement: Requirement, candidate: Candidate) -> CandidateFit:
     """How the candidate compares with one requirement, from their skills, levels and workplaces
     only: `unknown` wherever those can't tell."""
@@ -606,21 +741,26 @@ def judge(requirement: Requirement, candidate: Candidate) -> CandidateFit:
     if category == "office_days":
         return _judge_office_days(requirement, candidate)
     if category == "experience":
-        if requirement.years is not None and candidate.years_of_experience is not None:
-            return "meets" if candidate.years_of_experience >= requirement.years else "gap"
-        if requirement.years is None or not candidate.levels:
-            # A degree, or nothing to compare with
-            return "unknown"
-        ceilings = [LEVEL_MAX_YEARS[level] for level in candidate.levels]
-        if any(ceiling is None for ceiling in ceilings):
-            return "meets"
-        return "meets" if requirement.years <= max(c for c in ceilings if c is not None) else "gap"
+        # A degree is compared with the resume, in `findings_for`
+        return _judge_years(requirement.years, candidate)
     if category in ("required_skill", "nice_to_have_skill"):
         return _judge_skill(requirement, candidate)
     if category == "location":
         return _judge_location(requirement, candidate)
     # Citizenship, clearance, salary, anything else: the profile can't know
     return "unknown"
+
+
+def _judge_years(years: int | None, candidate: Candidate) -> CandidateFit:
+    if years is not None and candidate.years_of_experience is not None:
+        return "meets" if candidate.years_of_experience >= years else "gap"
+    if years is None or not candidate.levels:
+        # Nothing to compare with
+        return "unknown"
+    ceilings = [LEVEL_MAX_YEARS[level] for level in candidate.levels]
+    if any(ceiling is None for ceiling in ceilings):
+        return "meets"
+    return "meets" if years <= max(c for c in ceilings if c is not None) else "gap"
 
 
 def _judge_skill(requirement: Requirement, candidate: Candidate) -> CandidateFit:
@@ -798,9 +938,12 @@ def rank(verdict: Verdict) -> int:
 
 def unanswered(findings: Sequence[Finding]) -> list[Finding]:
     """The required findings the profile can't answer: not gaps (#187), but the candidate must
-    meet them. A salary range is nothing to meet."""
+    meet them. A salary range is nothing to meet, and a certification to earn once hired nothing to
+    meet yet."""
     return [
-        f for f in findings if f.required and f.candidate == "unknown" and f.category != "salary"
+        f
+        for f in findings
+        if f.required and f.candidate == "unknown" and f.category != "salary" and not f.after_hire
     ]
 
 
@@ -856,14 +999,35 @@ def decide(
                 f"{_profile_says(finding, candidate)}."
             )
 
-    to_check = list(dict.fromkeys(f.requirement for f in unanswered(findings)))
-    if to_check and verdict in ("strong", "possible"):
-        reasons.append(f"Check first, your profile doesn't say: {'; '.join(to_check)}.")
+    if verdict in ("strong", "possible"):
+        reasons += _to_check(unanswered(findings))
     return verdict, reasons
+
+
+def _to_check(findings: Sequence[Finding]) -> list[str]:
+    """A line for each thing the user must check, by what stands in the way."""
+    lines: dict[str, list[str]] = {}
+    for f in findings:
+        if f.needs == "resume_review":
+            why = "Review your resume to check this"
+        elif f.needs == "resume_upload":
+            why = "Upload and review your resume to check this"
+        elif f.compared and f.compared.text == NO_DEGREE_LISTED:
+            why = "Check first, your resume lists no degree"
+        elif f.compared:
+            why = f"Check first, your {f.compared.source} says {f.compared.text}"
+        else:
+            why = "Check first, your profile doesn't say"
+        asked = lines.setdefault(why, [])
+        if f.requirement not in asked:
+            asked.append(f.requirement)
+    return [f"{why}: {'; '.join(asked)}." for why, asked in lines.items()]
 
 
 def _profile_says(finding: Finding, candidate: Candidate | None) -> str:
     """'; your profile says Miami, FL': what the gap was judged against."""
+    if finding.compared:
+        return f"; your {finding.compared.source} says {finding.compared.text}"
     if candidate is None:
         return ""
     if finding.category == "location" and candidate.location:

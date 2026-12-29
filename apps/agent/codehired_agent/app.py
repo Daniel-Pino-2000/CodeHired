@@ -49,6 +49,7 @@ from codehired_agent.api_client import (
 from codehired_agent.chat_stream import STREAM_HEADERS, chat_events
 from codehired_agent.config import Settings, get_settings
 from codehired_agent.db import Database, DatabaseError, database_from_url
+from codehired_agent.degrees import NOT_READ, load_education
 from codehired_agent.feedback import (
     FeedbackRecorder,
     OutcomesRequest,
@@ -60,6 +61,7 @@ from codehired_agent.fitcheck import (
     FitCheckError,
     JobRequirements,
     RequirementsStore,
+    asks_for_degree,
     compare,
     extract_requirements,
 )
@@ -649,7 +651,18 @@ def create_app(
                 count_tokens("fit check", requirements.input_tokens + requirements.output_tokens),
                 store_reading(requirements),
             )
-        return compare(job, candidate, requirements, checked_at=datetime.now(UTC), cached=cached)
+        # The user's degrees are read only for a posting that asks for one, and only compared here
+        education = NOT_READ
+        if asks_for_degree(requirements.requirements):
+            education = await load_education(client)
+        return compare(
+            job,
+            candidate,
+            requirements,
+            checked_at=datetime.now(UTC),
+            cached=cached,
+            education=education,
+        )
 
     @app.post("/agent/fit-check")
     async def fit_check(  # pyright: ignore[reportUnusedFunction]

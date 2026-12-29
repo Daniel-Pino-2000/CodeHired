@@ -10,6 +10,7 @@ import { renderDigestEmail } from '../src/digest/email.js'
 import { prepareDigests, sendDigests } from '../src/digest/job.js'
 import { createCallBudget } from '../src/ingest/budget.js'
 import type { DigestJob, DigestResponse, Level, Workplace } from '../src/types.js'
+import { NOT_READ, type Education } from '../src/utils/degrees.js'
 import type { FitCandidate } from '../src/utils/fit.js'
 import { acceptedInstead, decide, findingsFor, judge, labelFor, type Requirement } from '../src/utils/requirements.js'
 
@@ -21,14 +22,19 @@ interface FitCheckVector {
   levelMismatch?: string
   requirements: Requirement[]
   job?: { title: string, technologies: string[], description: string }
-  // `leftOut`: the job's technologies that are no gap, since the posting accepts another one (#357)
-  expected: { candidate: string[], verdict: string, label: string, reasons: string[], leftOut?: string[] }
+  // The degrees of the reviewed resume (#362)
+  education?: Education
+  // `leftOut`: the job's technologies that are no gap, since the posting accepts another one (#357).
+  // `asked`: the findings as shown, with the degrees that are one requirement as one (#362)
+  expected: { candidate: string[], verdict: string, label: string, reasons: string[], leftOut?: string[], asked?: string[] }
 }
 
 // The cases the agent's Python rules are tested with too (apps/agent/tests/test_fit_check_vectors.py)
 const VECTORS = JSON.parse(
   readFileSync(new URL('../../../packages/shared/fit-check-vectors.json', import.meta.url), 'utf8')
 ) as FitCheckVector[]
+
+const TODAY = new Date('2026-12-29T12:00:00Z')
 
 describe('the requirements check', () => {
   test('has shared cases to check', () => {
@@ -50,11 +56,11 @@ describe('the requirements check', () => {
     assert.equal(judge(skill('Python or Go'), having('python')), 'meets')
   })
 
-  for (const { name, candidate, score, workplaceMismatch, levelMismatch, requirements, job, expected } of VECTORS) {
+  for (const { name, candidate, score, workplaceMismatch, levelMismatch, requirements, job, education = NOT_READ, expected } of VECTORS) {
     test(`gives what the agent gives: ${name}`, () => {
-      const findings = findingsFor(requirements, candidate)
+      const findings = findingsFor(requirements, candidate, education, TODAY)
       const { verdict, reasons } = decide(score, findings, workplaceMismatch, candidate, levelMismatch)
-      assert.deepEqual({ candidate: findings.map((finding) => finding.candidate), verdict, label: labelFor(verdict, score, findings), reasons, ...(job && { leftOut: acceptedInstead(job, findings, candidate) }) }, expected)
+      assert.deepEqual({ candidate: findings.map((finding) => finding.candidate), verdict, label: labelFor(verdict, score, findings), reasons, ...(job && { leftOut: acceptedInstead(job, findings, candidate) }), ...(expected.asked && { asked: findings.map((finding) => finding.requirement) }) }, expected)
     })
   }
 })
@@ -236,6 +242,43 @@ describe('GET /me/today', () => {
     // Not read yet: every technology counts, as on the job lists
     assert.deepEqual(digest.notChecked[0].fit.missingSkills, ['flask', 'fastapi', 'aws'])
     assert.equal(digest.notChecked[0].fit.score, 58)
+  })
+
+  test('a degree is compared with the resume the user reviewed (#362)', async () => {
+    const now = new Date()
+    const { cookie, id } = await signUp()
+    await addJob('bachelors', { firstSeen: new Date(now.getTime() - HOUR) })
+    await addJob('masters', { firstSeen: new Date(now.getTime() - HOUR) })
+    const bachelors = requirement('experience', "Bachelor's degree in Computer Science", "Bachelor's degree in Computer Science required.")
+    const masters = requirement('experience', "Master's degree", "Master's degree required.")
+    const later = requirement('other', 'Epic certification', 'Epic certification within the first year of employment.')
+    await addReading('bachelors', [bachelors, later], now)
+    await addReading('masters', [masters], now)
+    const today = async () => (await request(app).get('/me/today').set('Cookie', cookie)).body as DigestResponse
+    const checksOf = (digest: DigestResponse) => digest.worthApplying.map((job) => [job.id, job.toCheck.map((check) => check.requirement)])
+
+    // No resume, then one that isn't reviewed: nothing to compare with. A certification to earn once
+    // hired is never one to check
+    const unread = [['bachelors', [bachelors.requirement]], ['masters', [masters.requirement]]]
+    assert.deepEqual(checksOf(await today()).sort(), unread)
+    const uploadedAt = iso(now)
+    await db.execute({
+      sql: `INSERT INTO resumes (user_id, blob_pathname, file_name, content_type, size_bytes, text, text_truncated, uploaded_at)
+            VALUES (?, 'p', 'cv.pdf', 'application/pdf', 1, 'BS in Computer Science', 0, ?)`,
+      args: [id, uploadedAt]
+    })
+    assert.deepEqual(checksOf(await today()).sort(), unread)
+
+    const education = [{ id: 'e1', school: 'State University', degree: 'BS in Computer Science', start: '', end: '2019', details: [] }]
+    const data = JSON.stringify({ name: 'Ana', headline: '', summary: [], experience: [], education, skills: [], sections: [] })
+    await db.execute({ sql: 'INSERT INTO resume_structures (user_id, uploaded_at, data) VALUES (?, ?, ?)', args: [id, uploadedAt, data] })
+    const reviewed = await today()
+    assert.deepEqual(checksOf(reviewed), [['bachelors', []]])
+    assert.deepEqual(reviewed.ruledOut.map((job) => job.ruledOutBy?.requirement), [masters.requirement])
+
+    // A resume that can't be read leaves the degree to check, and the digest still answers
+    await db.execute({ sql: "UPDATE resume_structures SET data = '{' WHERE user_id = ?", args: [id] })
+    assert.deepEqual(checksOf(await today()).sort(), unread)
   })
 
   test('narrows the new jobs to the ones that match a saved search, when there are any', async () => {

@@ -13,6 +13,7 @@ import { RecommendationModel, type RankFilters } from '../models/recommendation.
 import { SavedSearchModel } from '../models/saved-search.js'
 import { jobFiltersSchema } from '../schemas/job.js'
 import type { DigestJob, DigestResponse, FitVerdict, QuotedRequirement, RecommendedJob } from '../types.js'
+import { NOT_READ, type Education } from '../utils/degrees.js'
 import { either, scoreFit, type FitCandidate } from '../utils/fit.js'
 import { acceptedInstead, decide, findingsFor, jobRequirementsSchema, labelFor, scoreVerdict, unanswered, type Finding, type JobRequirements } from '../utils/requirements.js'
 
@@ -89,7 +90,7 @@ function why (job: RecommendedJob, verdict: FitVerdict, findings: readonly Findi
 }
 
 // The digest of the ranked jobs, in its sections
-export async function assemble (candidate: FitCandidate, ranked: readonly RecommendedJob[], now: Date) {
+export async function assemble (candidate: FitCandidate, ranked: readonly RecommendedJob[], now: Date, education: Education = NOT_READ) {
   const readings = await readingsFor(ranked.map(({ id }) => id), now)
   const worthApplying: DigestJob[] = []
   const ruledOut: DigestJob[] = []
@@ -103,7 +104,7 @@ export async function assemble (candidate: FitCandidate, ranked: readonly Recomm
       continue
     }
 
-    const findings = findingsFor(reading.requirements, candidate)
+    const findings = findingsFor(reading.requirements, candidate, education, now)
     // The fit check's score: without the skills whose choice the user meets another way (#357). The
     // shortlist was ranked by the posting's technologies alone, and keeps that order
     const leftOut = acceptedInstead(listed, findings, candidate)
@@ -136,11 +137,11 @@ export const isEmpty = (digest: Pick<DigestResponse, 'worthApplying' | 'ruledOut
   digest.worthApplying.length + digest.ruledOut.length + digest.notChecked.length === 0
 
 // GET /me/today: the digest of the jobs first seen in (since, until], built on request
-export async function buildDigest (candidate: FitCandidate, searches: readonly RankFilters[], since: string, until: string, now: Date): Promise<Omit<DigestResponse, 'toConfirm'>> {
+export async function buildDigest (candidate: FitCandidate, searches: readonly RankFilters[], since: string, until: string, now: Date, education: Education = NOT_READ): Promise<Omit<DigestResponse, 'toConfirm'>> {
   const savedSearches = searches.length
   if (candidate.skills.length === 0) {
     return { since, until, needsSkills: true, savedSearches, total: 0, worthApplying: [], ruledOut: [], notChecked: [] }
   }
   const { jobs, total } = await shortlist(candidate, since, until, now, searches)
-  return { since, until, needsSkills: false, savedSearches, total, ...(await assemble(candidate, jobs, now)) }
+  return { since, until, needsSkills: false, savedSearches, total, ...(await assemble(candidate, jobs, now, education)) }
 }

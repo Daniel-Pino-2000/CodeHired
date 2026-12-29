@@ -17,6 +17,7 @@ import { DigestModel, utcDay } from '../models/digest.js'
 import { DigestSaveModel } from '../models/digest-save.js'
 import { ProfileModel } from '../models/profile.js'
 import { RecommendationModel } from '../models/recommendation.js'
+import { educationOf } from '../models/resume.js'
 import { toIsoSeconds } from '../utils/dates.js'
 import type { FitCandidate } from '../utils/fit.js'
 import { assemble, isEmpty, searchFilters, shortlist } from './build.js'
@@ -123,7 +124,7 @@ export async function sendDigests ({ mailer, siteUrl, budget, now = new Date(), 
     const candidate = await candidateOf(digest.userId)
     // The shortlist, scored again: a job that closed since is left out
     const { data } = await RecommendationModel.rank(candidate, {}, digest.jobIds.length, 0, now, { ids: digest.jobIds })
-    const sections = await assemble(candidate, data, now)
+    const sections = await assemble(candidate, data, now, await educationOf(digest.userId))
     if (candidate.skills.length === 0 || isEmpty(sections)) {
       await DigestModel.finish(digest.id, digest.userId, digest.until, 'empty', now)
       summary.empty++

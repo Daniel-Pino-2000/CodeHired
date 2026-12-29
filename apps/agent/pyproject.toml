@@ -42,11 +42,12 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["codehired_agent"]
 
-# The technology dictionary is shared with the API. An installed copy of the agent (the Vercel
-# function installs it as a package, api/pyproject.toml) has no repository around it, so the wheel
-# carries the file; tools/technologies.py reads it from there first
+# The technology and degree dictionaries are shared with the API. An installed copy of the agent
+# (the Vercel function installs it as a package, api/pyproject.toml) has no repository around it, so
+# the wheel carries the files; tools/technologies.py and degrees.py read them from there first
 [tool.hatch.build.targets.wheel.force-include]
 "../../packages/shared/technologies.json" = "codehired_agent/data/technologies.json"
+"../../packages/shared/degrees.json" = "codehired_agent/data/degrees.json"
 
 [tool.ruff]
 line-length = 100

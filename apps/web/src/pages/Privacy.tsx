@@ -133,12 +133,12 @@ export default function PrivacyPage () {
           </li>
           <li>
             <strong>Am I a good fit?</strong> sends the job posting, and only the posting, to Groq, which reads
-            what the job requires. Your skills and the level and workplace you want are compared with that on
-            CodeHired's own server, and never sent to the model.
+            what the job requires. Your skills, the level and workplace you want and the degree in the resume you
+            reviewed are compared with that on CodeHired's own server, and never sent to the model.
           </li>
           <li>
-            <strong>The daily digest</strong> works the same way: models read the job postings, and your profile is
-            compared with them in code.
+            <strong>The daily digest</strong> works the same way: models read the job postings, and your profile
+            and your degree are compared with them in code.
           </li>
           <li>
             <strong>Tailor my application</strong> sends your resume (as you reviewed it on your profile, or the
