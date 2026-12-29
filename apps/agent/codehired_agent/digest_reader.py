@@ -243,7 +243,8 @@ async def run(settings: Settings) -> ReadSummary | None:
         client=ApiClient(settings.codehired_api_url),
         provider=MonitoredProvider(RetryOnRateLimit(provider), recorder),
         store=RequirementsStore(db),
-        usage=DailyUsage(db, token_budget=settings.agent_daily_token_budget),
+        # No user waits for these counts: a slow one may take the database client's whole timeout
+        usage=DailyUsage(db, token_budget=settings.agent_daily_token_budget, write_timeout=30.0),
         max_reads=settings.agent_digest_max_reads,
         # A reading starts only while the day keeps a chat's worth for the live site after it
         min_tokens_to_start=settings.agent_fit_check_token_budget

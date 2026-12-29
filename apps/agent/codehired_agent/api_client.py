@@ -2,10 +2,17 @@
 
 Every failure becomes an `ApiError` (or `JobNotFoundError`) whose message a model can read, so the
 tools never leak an httpx exception or a stack trace.
+
+A GET that times out or can't connect is tried once more (#355): the API's database can pause for
+some seconds. A write is never repeated, since it may have worked.
 """
 
 import hashlib
+import logging
 import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from urllib.parse import quote
 
 import httpx
@@ -32,7 +39,12 @@ from codehired_agent.models import (
     Workplace,
 )
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+
+# A GET that ends in one of these gets a second try: a timeout, a connection refused or dropped
+RETRIED = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
 
 # The API's session cookie (apps/api auth). Job tools don't need it; profile and applications do.
 SESSION_COOKIE = "codehired_session"
@@ -44,6 +56,22 @@ JOB_ID = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 
 class ApiError(Exception):
     """The API could not answer the request. The message is meant for the model to read."""
+
+
+class ApiUnavailableError(ApiError):
+    """The API timed out, couldn't be reached or failed (a 5xx): worth trying again later."""
+
+
+@dataclass(frozen=True)
+class RetryLimits:
+    """How much of a request's time second tries may take, for a client that serves one request of
+    a function with a time limit: the model still needs its share. The defaults fit the hosted
+    agent's 120 s (vercel.json)."""
+
+    # No second try once failed tries have taken this long: one 10 s timeout fits, two don't
+    lost_seconds: float = 15.0
+    # Nor this long after the client was made
+    until_seconds: float = 80.0
 
 
 class JobNotFoundError(ApiError):
@@ -145,11 +173,18 @@ class ApiClient:
         session_token: str | None = None,
         timeout: httpx.Timeout = DEFAULT_TIMEOUT,
         transport: httpx.AsyncBaseTransport | None = None,
+        retry_limits: RetryLimits | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self._session_token = session_token or None
         self._timeout = timeout
         self._transport = transport
+        # None: every GET may have its second try
+        self._retry_limits = retry_limits
+        self._clock = clock
+        self._started = clock()
+        self._lost_seconds = 0.0
 
     async def search_jobs(self, filters: JobFilters) -> JobsPage:
         response = await self._get("/jobs", params=filters.to_query())
@@ -284,18 +319,46 @@ class ApiClient:
             transport=self._transport,
             headers={"Accept": "application/json"},
         ) as client:
-            try:
-                return await client.request(method, path, params=params, json=json)
-            except httpx.TimeoutException as exc:
-                raise ApiError("The CodeHired API did not answer in time. Try again.") from exc
-            except httpx.HTTPError as exc:
-                raise ApiError(f"Could not reach the CodeHired API at {self.base_url}.") from exc
+            may_retry = method == "GET"
+            while True:
+                started = self._clock()
+                try:
+                    return await client.request(method, path, params=params, json=json)
+                except httpx.HTTPError as exc:
+                    seconds = self._clock() - started
+                    self._lost_seconds += seconds
+                    retry = may_retry and isinstance(exc, RETRIED) and self._time_to_retry()
+                    # The path only: the query can hold what the user searched for
+                    logger.warning(
+                        "CodeHired API: %s %s failed after %.1f s (%s)%s",
+                        method,
+                        path,
+                        seconds,
+                        type(exc).__name__,
+                        "; trying once more" if retry else "",
+                    )
+                    if retry:
+                        may_retry = False
+                        continue
+                    if isinstance(exc, httpx.TimeoutException):
+                        message = "The CodeHired API did not answer in time. Try again."
+                    else:
+                        message = f"Could not reach the CodeHired API at {self.base_url}."
+                    raise ApiUnavailableError(message) from exc
+
+    def _time_to_retry(self) -> bool:
+        limits = self._retry_limits
+        return limits is None or (
+            self._lost_seconds <= limits.lost_seconds
+            and self._clock() - self._started <= limits.until_seconds
+        )
 
 
 def _ok(response: httpx.Response) -> httpx.Response:
     if response.is_success:
         return response
-    raise ApiError(f"The CodeHired API failed with status {response.status_code}.")
+    error = ApiUnavailableError if response.is_server_error else ApiError
+    raise error(f"The CodeHired API failed with status {response.status_code}.")
 
 
 def _parse[T: BaseModel](model: type[T], response: httpx.Response) -> T:

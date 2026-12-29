@@ -173,6 +173,21 @@ describe('FitCheck', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled()
   })
 
+  test('Try again runs the check again after a busy moment (#355)', async () => {
+    const message = 'CodeHired is busy right now. Try again in a minute.'
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(json({ detail: message }, 502))
+      .mockResolvedValueOnce(json(RESULT)))
+    renderCheck()
+
+    await clickCheck()
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByText('Not a fit')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   test('says the check is unavailable when the agent is not running', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 502 })))
     renderCheck()
