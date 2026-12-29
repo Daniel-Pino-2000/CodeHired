@@ -46,19 +46,21 @@ Two kinds of sentence make the case, side by side and never mixed up:
 
 How to tell the work:
 - Choose two or three jobs or projects, the closest to this posting first, with one to three
-  lines each; the resume shows the rest. A short resume: all its work, in a shorter letter.
+  lines each; the resume shows the rest. Never only one when the resume has more. A short resume:
+  all its work, in a shorter letter.
+- One piece of work a sentence: a sentence that joins two is lost whole when one isn't backed.
 - Tell it, don't copy the line: what was needed or slow, what the candidate did, what came of it,
   as far as the line says. For "Replaced a manual ticket export with a Go service on GCP, cutting
   delivery from 2 days to 3 hours" write "Ticket exports were manual and took 2 days. I replaced
   them with a Go service on GCP, and they now take 3 hours."
-- Nothing after the line's facts: no ", ensuring reliability" or "to deliver scalable solutions",
-  and no word for the work the line doesn't use (scalable, robust, complex).
+- Nothing after the line's facts (", ensuring reliability"), and no word for the work the line
+  doesn't use (scalable, robust, complex).
 - Say where the work was done in the first sentence about it ("At Fennimore Rail, I...",
   "In my PlotPal project, I..."), and again after a sentence about other work.
 - Vary how sentences open: with the work, the problem, the place, the job. Not "I" or "I also"
   twice in a row, and never "It", "This", "That" or "There".
-- A number keeps what it measures: a result on one test set or period is not another's, and a
-  target or a rule ("releases need 70% or more") is not a result.
+- A number keeps what it measures: a result on one test set is not another's, and a target
+  ("releases need 70% or more") is not a result.
 - Plain and confident: no feelings or motives ("passionate", "excited", "drawn to"), no words for
   the candidate's character or level ("strong", "skilled", "proven"), no stock phrases
   ("fast-paced environment"), no apology for what is missing, no list of skills.

@@ -125,6 +125,7 @@ _SAME_WORK = (
     ("write", "writing", "wrote", "written"),
     ("serve", "serving", "service"),
     ("app", "application"),
+    ("own", "owns", "owning", "ownership"),
 )
 
 
@@ -491,7 +492,7 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
     for statement in _STATEMENTS.split(bare):
         # What a company builds is one line's to say. What a role asks for is a list of its lines
         asks = _ASKS.match(_LEADS_IN.sub("", " ".join(statement.split()), count=1))
-        for part in _ITEMS.split(statement) if asks else [statement]:
+        for part in _ITEMS.split(statement) if asks else _with_its_stack(statement):
             wanted = [s for s in _stems(without_technologies(part)) if s not in _FRAME]
             if not wanted:
                 continue
@@ -510,6 +511,55 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
         # "The role requires Redis" of "Redis is a plus"
         text = _DEMANDS.sub("also looks for", text, count=1)
     return JobCheck(text, tuple(line.text for line in lines))
+
+
+_WANTS = re.compile(
+    r"^\s*(?:is |are )?(?:currently |now )?(?:seek|need|want|look|requir|ask|call|hir|search)\w*\b",
+    re.I,
+)
+
+
+def what_it_does(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck | None:
+    """Of a checked statement, what it says the company does ("Acme builds billing software"), which
+    a letter can say before any work; None for what the company or the role needs."""
+    more = _STATEMENTS.search(text)
+    first = _sentence(text[: more.start()]) if more else text
+    name = _company_words(posting.company).match(first) if posting.company else None
+    if name is None or _WANTS.match(re.sub(r"^['’]s?", "", first[name.end() :])):
+        return None
+    check = check_job(first, posting, shown)
+    return check if check.specific else None
+
+
+def job_words(sentence: str, posting: Posting, shown: Sequence[str]) -> list[str]:
+    """The parts of a close that name what the company or the role works on, in the posting's words
+    ("discuss Fernway's ELT stack"): no claim about the candidate, so their names need no source.
+    Never a number, or a technology the candidate doesn't show."""
+    if not closes(sentence):
+        return []
+    return [
+        part
+        for part in _OF_THE_CANDIDATE.split(sentence)
+        if mentions_job(part, posting)
+        and not speaks_for_candidate(re.sub(r"^\s*I\s+\w+", "", part))
+        and not unknown_words(part, posting, [])
+        and not numbers(part)
+        and all(skill in shown for skill in skills(part))
+    ]
+
+
+# "a care platform that runs on React and Node.js": what a thing is and what it is built with are
+# often two lines of a posting
+_STACK = re.compile(
+    r"\s+(?:(?:that|which) )?(?:(?:is |are )?(?:built|written) (?:on|with|in)|runs? on|using|uses?"
+    r"|powered by|backed by)\s+",
+    re.I,
+)
+
+
+def _with_its_stack(statement: str) -> list[str]:
+    parts = _STACK.split(statement, maxsplit=1)
+    return parts if len(parts) == 2 and skills(parts[1]) else [statement]
 
 
 def _said(wanted: Sequence[str], line: PostingLine) -> tuple[int, int]:
@@ -550,12 +600,21 @@ _TRADE = frozenset(
 )
 
 
+_ACRONYM = re.compile(r"\(([A-Z]{2,5})s?\)")
+
+
 def borrowed(text: str, posting: Posting, own: Sequence[str]) -> str:
     """Two words side by side that a sentence about the candidate takes from the posting and that
     nothing of the candidate's has: "I built freight planning software" for a company that builds
     it. A need of the job is told as their work. "" when there are none."""
     known = {s for t in own for s in _stems(t)}
     known |= _FRAME | _TRADE | _CLOSE
+    # "Retrieval-augmented generation (RAG)" for a resume that says RAG
+    ours = set(_TOKEN.findall(" ".join(own)))
+    for line in posting.lines:
+        for short in _ACRONYM.finditer(line.text):
+            if short[1] in ours:
+                known |= set(_stems(line.text[: short.start()])[-len(short[1]) :])
     theirs: set[tuple[str, str]] = set()
     for line in posting.lines:
         words = [s for s in _stems(line.text) if s not in _FRAME]

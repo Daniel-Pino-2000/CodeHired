@@ -14,6 +14,7 @@ from codehired_agent.letters import (
     borrowed,
     check_job,
     flaw,
+    job_words,
     letter_units,
     read_posting,
     unknown_words,
@@ -73,6 +74,8 @@ SHOWN = ["python", "django", "postgresql", "redis", "aws"]
         "backend services in Python and Django.",
         # A list of what the role asks for may come from several lines
         "The role calls for Django services, PostgreSQL and reports that finance teams trust.",
+        # What it is built with may be another line's
+        "Quillon Labs builds payment infrastructure using Python and Django for backend services.",
         # The posting's word in another form, and one that says the same
         "Quillon Labs is building infrastructure for payments.",
         "Quillon Labs develops payment infrastructure for marketplaces.",
@@ -323,8 +326,8 @@ GOOD = [
         "Quillon Labs builds payment infrastructure for marketplaces, and the role calls for "
         "reports that finance teams trust. The nightly reports at Brightline Logistics took 6 "
         "hours as cron jobs. I moved them to Celery workers on AWS and cut the runtime to 50 "
-        "minutes.",
-        ["L4"],
+        "minutes. At Pinecrest Health, I kept the Flask service for appointment reminders running.",
+        ["L4", "L7"],
     ),
     (
         "I would welcome the chance to discuss your payment infrastructure and the APIs I built "
@@ -387,9 +390,9 @@ async def test_a_tie_to_work_the_candidate_didnt_do_goes_to_the_verifier() -> No
     # It reads the claim alone, so nothing in the item says the job's need is the candidate's work
     assert "At Brightline Logistics I built payments for shops too." in read
     text = " ".join(p.text for p in result.cover_letter)
-    assert "shops" not in text and "infrastructure" not in text
-    # What the company builds says nothing with no work left to answer it
-    assert "introduced was removed" in " ".join(r.reason for r in result.removed)
+    assert "shops" not in text
+    # What the company builds is the posting's to say, and stays before the work that is left
+    assert "Quillon Labs builds payment infrastructure for marketplaces. At Bright" in text
 
 
 async def test_a_letter_that_lost_everything_but_its_work_is_still_a_letter() -> None:
@@ -421,6 +424,81 @@ async def test_a_letter_that_lost_its_work_tells_the_closest_lines() -> None:
     assert text.endswith("Thank you for considering my application.")
     # Only lines of the resume: every added claim has its source
     assert all(p.sources for p in result.cover_letter[:-1])
+
+
+async def test_what_the_company_does_outlives_the_work_it_introduced() -> None:
+    result, _ = await write(
+        *GOOD[:1],
+        (
+            "At Brightline Logistics, I moved nightly reports from cron jobs to Celery workers on "
+            "AWS.",
+            ["L4"],
+        ),
+        (
+            "Quillon Labs builds payment infrastructure for marketplaces, and the role calls for "
+            "PostgreSQL. At Brightline Logistics, I tuned 9 databases.",
+            ["L3"],
+        ),
+        *GOOD[2:],
+    )
+
+    assert result.cover_letter[1].text.startswith(
+        "Quillon Labs builds payment infrastructure for marketplaces. "
+    )
+    assert "The role calls for PostgreSQL" not in " ".join(p.text for p in result.cover_letter)
+
+
+def test_a_close_may_name_the_postings_own_project() -> None:
+    close = (
+        "I would welcome the chance to discuss Quillon Labs' PSD2 rollout and the APIs I built at "
+        "Brightline Logistics. Thank you for considering my application."
+    )
+    text = f"{DESCRIPTION_LINES}You own our PSD rollout."
+    posting = read_posting(JOB.title, JOB.company, JOB.location, text)
+    assert job_words(close.replace("PSD2", "PSD"), posting, SHOWN)
+    # Not a number, a technology the candidate lacks, or the candidate's own half
+    for said in (
+        "your 200 marketplaces",
+        "your Kafka reports",
+        "the Kafka work I led for you",
+    ):
+        assert not job_words(f"I would like to discuss {said}.", posting, SHOWN)
+
+
+async def test_a_letter_about_one_job_tells_of_the_next() -> None:
+    one_job = GOOD[1][0].split(" At Pinecrest")[0]
+    result, _ = await write(GOOD[0], (one_job, ["L4"]), GOOD[2])
+
+    # It has two pieces of work, both at Brightline: the resume's other job, in its own words
+    body = [p.text for p in result.cover_letter]
+    assert "At Pinecrest Health, I maintained a Flask service for appointment reminders." in body
+    assert body[-1] == GOOD[-1][0]
+
+
+async def test_a_degree_doesnt_answer_what_the_company_builds() -> None:
+    result, _ = await write(
+        *GOOD[:1],
+        (
+            "Quillon Labs builds payment infrastructure for marketplaces. I earned a BS in "
+            "Computer Science from Lakeview State University in 2019.",
+            ["L8"],
+        ),
+        *GOOD[2:],
+    )
+
+    text = " ".join(p.text for p in result.cover_letter)
+    # It goes before the work code adds, and the degree comes after
+    assert "Quillon Labs builds payment infrastructure for marketplaces. " in text, text
+    assert "for marketplaces. I earned" not in text
+    assert text.index("I earned a BS") > text.index("for marketplaces")
+
+
+def test_an_acronym_of_the_resume_is_the_postings_words() -> None:
+    posting = read_posting("AI Engineer", "Acme", "", "Retrieval-augmented generation (RAG) on S3")
+    said = "I built retrieval-augmented generation over leases."
+
+    assert not borrowed(said, posting, ["Built RAG over leases"])
+    assert borrowed(said, posting, ["Built search over leases"])
 
 
 async def test_the_first_work_says_where_it_was_done() -> None:

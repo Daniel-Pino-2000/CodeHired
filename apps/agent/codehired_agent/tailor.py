@@ -103,11 +103,13 @@ from codehired_agent.letters import (
     closes,
     closing,
     flaw,
+    job_words,
     letter_units,
     mentions_job,
     opening,
     read_posting,
     unknown_words,
+    what_it_does,
     without_empty_words,
 )
 from codehired_agent.models import (
@@ -1296,11 +1298,12 @@ async def check_and_verify(
     ) -> _CodeCheck:
         sentence = without_tail(right_measure(sentence, every), every)
         sentence = without_added_tools(sentence, _lines_of(about, entries), answers)
-        linked, problems = relink(sentence, cited, every, letter_extra)
+        extra = [*letter_extra, *(job_words(sentence, posting, shown) if posting else [])]
+        linked, problems = relink(sentence, cited, every, extra)
         linked = _with_headers(linked, by_id, view.parents)
         if problems:
             return _CodeCheck(sentence, linked, _reason(problems, sentence, every))
-        problems = overstatements(sentence, linked, letter_extra, speaks_for_candidate(sentence))
+        problems = overstatements(sentence, linked, extra, speaks_for_candidate(sentence))
         if problems:
             reason = _reason(problems, sentence, every)
             stronger = all(p.kind == "overstated" for p in problems)
@@ -1628,8 +1631,16 @@ async def check_and_verify(
         kept.add(number)
         letter_sentences.append(replace(sentence, number=number))
 
+    company: _Sentence | None = None
     if posting is not None:
         letter_sentences, unanswered = _answered(letter_sentences)
+        if complete and not any(s.job for s in letter_sentences):
+            # What the company does can stand before other work; what the role needs can't
+            for sentence in unanswered:
+                if does := what_it_does(sentence.text, posting, shown):
+                    company = _Sentence(-1, does.text, [], job=True, posting=does.lines)
+                    unanswered = [s for s in unanswered if s is not sentence]
+                    break
         removed += [
             Removed(part="cover_letter", text=s.text, reason=NOTHING_ANSWERS, by="code")
             for s in unanswered
@@ -1664,7 +1675,8 @@ async def check_and_verify(
                 return None
             return _Sentence(-1, check.text, check.linked, about=entry)
 
-        groups = _whole_letter(groups, posting, entries, [*map(own_line, work_lines)])
+        lines = [*map(own_line, work_lines)]
+        groups = _whole_letter(groups, posting, entries, lines, company)
     kept_letter = [_letter_paragraph(paragraph, entries) for paragraph in groups]
     # With the line or header a new line goes after, so the page can check it is still there
     cited_ids = {i for p in kept_letter for i in p.sources} | {
@@ -1959,6 +1971,9 @@ def _is_work(sentence: _Sentence) -> bool:
     return sentence.about.kind != "education" if sentence.about else bool(sentence.linked)
 
 
+_DEGREE = re.compile(r"\b(?:degree|bachelor|master|bsc?|msc?|graduat\w*|studi\w*|student)", re.I)
+
+
 def _answered(sentences: Sequence[_Sentence]) -> tuple[list[_Sentence], list[_Sentence]]:
     """The sentences without those about the job that nothing about the candidate follows any more
     (#349), and those. What the job needs says something only next to the work that shows it."""
@@ -1968,7 +1983,11 @@ def _answered(sentences: Sequence[_Sentence]) -> tuple[list[_Sentence], list[_Se
         after = next((s for s in sentences[n + 1 :] if not s.job), None)
         joined = n > 0 and sentence.joins(sentences[n - 1])
         # ", which builds payment software", said of the company in the opening
-        alone = sentence.job and not joined and (after is None or closes(after.text))
+        answered = after is not None and not closes(after.text)
+        if after is not None and after.about is not None and after.about.kind == "education":
+            # A degree answers only a posting that asks for one
+            answered = _DEGREE.search(sentence.text) is not None
+        alone = sentence.job and not joined and not answered
         half_gone = (
             sentence.unit is not None
             and sentence.unit.leads_in
@@ -2003,10 +2022,12 @@ def _whole_letter(
     posting: Posting,
     entries: Entries,
     lines: Sequence[_Sentence | None],
+    company: _Sentence | None = None,
 ) -> list[list[_Sentence]]:
     """The letter with what the checks took from it, or the model left out, in code's own words
     (#349): the job applied for, the work closest to it, what the job asks for, a close with a
-    call to action. All of it is the job's name, the resume's own lines and the posting's own
+    call to action. `company`: what the model said the company does, when the work it introduced was
+    removed. All of it is the job's name, the resume's own lines and the posting's own
     technologies, so there is nothing to verify."""
     ending = groups[-1] if groups else []
     close = [s for s in ending if closes(s.text)]
@@ -2020,14 +2041,25 @@ def _whole_letter(
     said = content_words(" ".join(s.text for g in body for s in g if not s.claims_nothing))
     spare = [s for s in lines if s is not None and _is_new(s.text, said)]
     missing = LEAST_WORK - sum(_is_work(s) for g in body for s in g)
-    if missing > 0 and spare:
-        body.append(spare[: missing + 1])
+    told = {s.about.id for g in body for s in g if _is_work(s) and s.about}
+    if missing > 0:
+        more = spare[: missing + 1]
+    else:
+        # A letter about one job or project, of a resume that has more: the next closest
+        others = [s for s in spare if s.about and s.about.id not in told] if len(told) == 1 else []
+        more = [s for s in others if s.about == others[0].about][:2]
+    if more:
+        # Before the degree, when it comes last
+        at = len(body)
+        while at > 1 and not any(_is_work(s) or s.job for s in body[at - 1]):
+            at -= 1
+        body.insert(at, more)
     # The strongest work comes straight after the opening, not in a paragraph of its own
     if len(body) > 1 and body[0] == [apply] and any(_is_work(s) for s in body[1]):
         body[:2] = [[apply, *body[1]]]
 
     if not any(s.job for g in body for s in g):
-        body = _with_the_need(body, posting)
+        body = _with_the_need(body, posting, company)
 
     if not any(calls_to_action(s.text) for s in close):
         about = next((s.about for g in body for s in g if _is_work(s) and s.about), None)
@@ -2046,18 +2078,23 @@ def _is_new(text: str, said: Set[str]) -> bool:
     return len(words & said) < len(words) / 2
 
 
-def _with_the_need(body: list[list[_Sentence]], posting: Posting) -> list[list[_Sentence]]:
-    """The letter with what the role calls for, before the first work that shows it."""
+def _with_the_need(
+    body: list[list[_Sentence]], posting: Posting, company: _Sentence | None = None
+) -> list[list[_Sentence]]:
+    """The letter with what the company does and the role calls for, before the first work that
+    shows it."""
     for n in [*range(1, len(body)), 0]:
         group = body[n]
         at = next((i for i, s in enumerate(group) if _is_work(s) and s.before is None), None)
         if at is None or (at > 0 and not group[at - 1].names_job):
             continue
         need = asks_for(posting, " ".join(s.text for s in group if _is_work(s)))
-        if need is None:
+        if need is None and company is None:
             continue
-        said = _Sentence(group[at].paragraph, need[0], [], job=True, posting=need[1])
-        return [*body[:n], [*group[:at], said, *group[at:]], *body[n + 1 :]]
+        said = [company] if company else []
+        if need is not None:
+            said.append(_Sentence(group[at].paragraph, need[0], [], job=True, posting=need[1]))
+        return [*body[:n], [*group[:at], *said, *group[at:]], *body[n + 1 :]]
     return body
 
 
