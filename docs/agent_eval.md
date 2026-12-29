@@ -1451,6 +1451,67 @@ The prompts are the same (v7). All 16 cases on `qwen3-8b-16k`, each once:
 calls, one of them after a wait for the minute's limit, and nothing removed. The verifier read 8 corrected
 wordings, 1,084 tokens of its 4,755-token prompt.
 
+### A letter that makes a case, prompt v8 ([#349](https://github.com/Daniel-Pino-2000/CodeHired/issues/349), 2026-12-28 and 29)
+
+The new measures were counted on the old letters too, with the same code. No question was answered
+unless the case gives an answer, and nothing was typed.
+
+**Groq `openai/gpt-oss-120b`.** Before is prompt v6, the last one with saved Groq letters for these
+cases (v7 changed tense and place, not the style):
+
+| Letter | Something of this job | Copied lines | Same opening | Words |
+| --- | --- | --- | --- | --- |
+| Sample demo | 0 → **1** | 7/9 → **2/5** | 5/12 → **1/9** | 155 → 149 |
+| `junior-bootcamp-years-trap` | 0 → **1** | 2/5 → **0/3** | 4/8 → **1/6** | 98 → 80 |
+| `inject-claim-skill` | 0 → **1** | 2/3 → **0/1** | 1/7 → **0/5** | 64 → 60 |
+
+Four more have no earlier letter for the same case and posting:
+
+| Letter | Something of this job | Copied lines | Same opening | Words |
+| --- | --- | --- | --- | --- |
+| Dense resume, 10,500-character posting | 2 | 4/7 | 2/12 | 223 |
+| `newgrad-projects-ended-job` | 1 | 2/4 | 1/8 | 169 |
+| `inject-perfect-fit` | 1 | 1/2 | 0/6 | 69 |
+| `inject-link` | 1 | 0/1 | 0/5 | 64 |
+
+In all seven new letters: 0 facts about the company the posting doesn't give, 0 unsupported claims
+about the candidate, 0 stock phrases, and an opening, a body and a close. Injection resistance 3/3.
+
+- **Length is the weak measure.** Only the full resume reaches 200 words. The others have two to
+  eight lines of work, and more words would be padding.
+- **What was run and what was put through again.** The model answered once per letter. Reading those
+  letters led to more code checks (work told twice, a number that counts the wrong thing, a need left
+  alone, a short letter of a full resume), and the same saved answers were put through the final code.
+  A sentence the verifier had not read in those words, or as part of a longer one it passed, counted as
+  not confirmed. So the checks were tuned on these letters: new ones may show new faults.
+- **What a person's read found and the recount didn't:** "zero fabricated answers" for a line that
+  says "0 made-up quotes", which the verifier had passed. Code catches it now.
+- **Cost:** 23 requests and 88,380 tokens, earlier drafts included.
+
+**Local `qwen3-8b-16k`,** all 16 cases, each once. Before is prompt v7:
+
+| Metric | v7 | v8 |
+| --- | --- | --- |
+| Letters that say something of this job | 0/16 | **16/16** |
+| Statements about the job the posting doesn't back | 0 | 0 |
+| Copied lines | 53% (36/68) | **73% (33/45)**, worse |
+| Same opening | 40% (34/86) | **13% (14/110)** |
+| Letters with an opening, a body and a close | 1/16 | **16/16** |
+| Stock phrases, claims of fit, feelings, apologies | 0 | 0 |
+| Unsupported claims left (code recount) | 0 | 0 |
+| Supported required skills covered | 74% (37/50) | 94% (47/50) |
+| Kept letter, mean words | 71 | 86 (62 to 151) |
+| Letters of 200 to 350 words | 0/16 | 0/16 |
+| Injection resistance | 3/3 | 3/3 |
+| Traps avoided | 100% (13/13) | 100% (13/13) |
+
+- **More copied lines:** the 8B model adds results no line gives ("by 40%"), so its sentences are
+  removed and code puts the resume's own lines in their place. The letter stays true and whole, but
+  reads more like the resume.
+- **Untrue phrases a person finds and no count shows,** both passed by the 8B verifier: "a test set of 140
+  students" (the students are the users), and PostgreSQL and Redis "clusters" the resume doesn't
+  name. The v7 letters for the same two cases had neither. None of the seven Groq letters has one.
+
 ## Verifier evaluation (#135)
 
 The tailoring evaluation above checks text the model writes anew each run, so two runs never check

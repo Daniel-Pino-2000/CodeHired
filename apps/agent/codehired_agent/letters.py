@@ -509,7 +509,7 @@ _POINTS = re.compile(r"\b(?:those|these|such) ", re.I)
 def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
     bare = text
     for name in sorted((n for n in posting.names if len(n) > 2), key=len, reverse=True):
-        bare = re.sub(rf"{re.escape(name)}(?:['’]s)?", " ", bare, flags=re.I)
+        bare = re.sub(rf"{re.escape(name)}(?:['’]?s\b)?", " ", bare, flags=re.I)
     if posting.company:
         bare = _company_words(posting.company).sub(" ", bare)
     if found := _CANDIDATES.search(bare):

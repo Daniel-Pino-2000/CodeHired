@@ -787,3 +787,11 @@ def test_an_end_about_the_required_technologies_is_cut() -> None:
     said = "I finished a bootcamp in 2025, which gave me practice with the required technologies."
 
     assert letter_units(said, POSTING) == [Unit("I finished a bootcamp in 2025.", "own")]
+
+
+def test_a_reason_quotes_whole_words() -> None:
+    posting = read_posting("Backend Engineer", "Parcelpoint", "", "Java backend work.", ["java"])
+
+    check = check_job("Parcelpoint hires Backend Engineers for hospitals.", posting, ["java"])
+
+    assert check.reason == 'The posting doesn\'t say this: "hires for hospitals".'
