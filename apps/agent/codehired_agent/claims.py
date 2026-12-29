@@ -520,10 +520,13 @@ def right_measure(text: str, sources: Sequence[Source]) -> str:
 
 
 # ", demonstrating strong PostgreSQL skills" says what the work shows; ", ensuring data consistency"
-# and ", supporting hospital workflows" say what it was good for
+# and ", supporting hospital workflows" say what it was good for, and so does "to improve response
+# times" (#349)
 _TAIL = re.compile(
-    r",\s+(?:(?:and|thereby|thus)\s+)?(?:(?P<shows>demonstrat|showcas|highlight|reflect|underscor"
-    r"|illustrat)|ensur|support|enabl|facilitat|allow|automat|streamlin|enhanc|optimiz)ing\s+"
+    r"(?:,\s+(?:(?:and|thereby|thus)\s+)?(?:(?P<shows>demonstrat|showcas|highlight|reflect"
+    r"|underscor|illustrat)|ensur|support|enabl|facilitat|allow|automat|streamlin|enhanc|optimiz)ing"
+    r"|,?\s+(?:in order\s+)?to\s+(?:improve|enhance|ensure|support|enable|facilitate|streamline"
+    r"|optimize|boost|increase|reduce|speed up|manage))\s+"
     r"(?P<rest>[^,;:]*?)(?P<end>[.!?]?)$",
     re.I,
 )

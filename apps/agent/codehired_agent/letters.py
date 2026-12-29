@@ -165,8 +165,8 @@ _FRAME = frozenset(
     involve involves include includes including mean means cover covers revolve revolves rest rests
     depend depends turn turns hire hires hiring list lists key main part central heart core day
     work works working use uses using experience skill skills one two more other along together
-    behind here there how all each every expertise knowledge proficiency proficient background
-    familiarity familiar ability understanding
+    behind here there how all each every span spans down expertise knowledge proficiency proficient
+    background familiarity familiar ability understanding
     """.split()  # noqa: SIM905
     for s in _stems(word)
 )
@@ -463,7 +463,7 @@ _CANDIDATES = re.compile(r"\b(?:candidates?|applicants?|cover letters?|resumes?)
 _ASKS = re.compile(
     rf"^(?:(?:the|this|your)\s+(?:[\w,&/().+#-]+\s+){{0,8}}?(?:{_ROLE}|job|team)|you)\s+(?:\w+\s+)?"
     r"(?:is|asks?|calls?|needs?|wants?|requires?|centers?|centres?|focus(?:es)?|looks?|seeks?"
-    r"|involves?|includes?|covers?|lists?|works?|means|uses?|revolves?|rests?|are|combines?)\b",
+    r"|involves?|includes?|covers?|lists?|works?|means|uses?|revolves?|rests?|are|combines?|spans?)\b",
     re.I,
 )
 _STATEMENTS = re.compile(

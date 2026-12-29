@@ -469,9 +469,7 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    ([the letter](#a-letter-that-makes-a-case-349)).
 5. **Verify**: a second model call sees each remaining item with only its sources, and the role
    and company it is for, never the posting's description or a sentence about it (so the posting
-   can't talk to it), and
-   answers supported or not for each. Anything it
-   doesn't confirm, or skips, is removed. For a skills list it reads only the names the list
+   can't talk to it), and answers supported or not for each. Anything it doesn't confirm, or skips, is removed. For a skills list it reads only the names the list
    adds; if it doesn't confirm them, they go and the new order stays. A list that only reorders
    or drops names claims nothing new and isn't sent. A letter sentence that leans on the one
    before ("It cut load time by 30%", "My work there...") comes with that sentence and its
@@ -512,13 +510,22 @@ services, and at Hooli I built..."):
 - **Never in a letter** (`flaw`): how well the candidate fits, a feeling or motive, a stock phrase,
   an apology for a gap, unless the candidate's own lines use the words. A last clause that ties the
   work to the job (", the kind of services this role needs") and empty words ("scalable", "robust")
-  are cut and the sentence stays.
+  are cut and the sentence stays. Work the letter already told is not told again (`tells_again`).
+- **A number keeps what it counts** (`miscounted`). For a posting that wants "evaluation sets that
+  catch made-up answers", the model wrote "zero fabricated answers" of a line that says "0 made-up
+  quotes", and the verifier passed it. When the thing counted is the posting's word and no line
+  counts it, that clause is cut, or the sentence or resume change removed.
 
 **It stays a letter when something is removed** (`_whole_letter`). Code gives back what is missing,
 in words that claim nothing new: the opening ("I am applying for the X role at Y."), up to three of
-the resume's own lines as sentences when fewer than two about the candidate's work are left, "The
-role calls for X and Y." with technologies both the posting and the letter's work name, and the
-close. A sentence about the job goes too when the work it introduced was removed.
+the resume's own lines as sentences when fewer than two about the candidate's work are left, up to
+two of the next closest job or project when the letter tells of only one, "The role calls for X and
+Y." with technologies both the posting and the letter's work name, and the close. When the work a
+sentence about the job introduced is removed, what the company does moves before other work, and a
+need goes.
+
+**A long posting** keeps the sentence that says what the company does ("Acme builds...") when it is
+cut to fit the minute's tokens (`tools/posting.py`), so the letter has something to say of it.
 
 **When and where the work was done (#318).** A live letter said "I have been a tutor since..." of a
 job that had ended, put one employer's work under another's name, and left out the projects closest
@@ -585,8 +592,8 @@ it is ("Before that, ...", "It ...").
 The page says "No change to your resume passed the checks" only when the checks removed one, and
 "The AI suggested no change to your resume this time" when there was none.
 
-The answer holds the letter (code adds "Dear Hiring Manager," and "Sincerely,"; at most 400 words
-of body, about one page), the changes, every removed part with the check and the reason, and
+The answer holds the letter (code adds "Dear Hiring Manager," and "Sincerely,"; at most 330 words
+and the close, about one page), the changes, every removed part with the check and the reason, and
 the cited source lines (and the line each new line follows), which the page shows under each
 paragraph and change. **Nothing is stored**: the user edits, copies and downloads what they want. The resume's text and the answers are never logged; the
 only log line is the request's token count.
