@@ -8,6 +8,7 @@ import { runIngestion, type Logger } from '../src/ingest/runner.js'
 import { normalizeFixtureJob, type FixtureJob } from '../src/ingest/sources/fixture.js'
 import type { Source } from '../src/ingest/types.js'
 import { db } from '../src/db/database.js'
+import { createShortWriter } from '../src/db/short-writes.js'
 import { JobModel } from '../src/models/job.js'
 import type { Job, Paginated } from '../src/types.js'
 import { createTestApp } from './helpers.js'
@@ -121,6 +122,38 @@ describe('the same job from two sources', () => {
     const copy = await rowBySource('handover-aggregator', 'agg-2')
     assert.deepEqual((await listed('Handover Labs')).map((job) => job.id), [copy.id])
     assert.equal(copy.duplicate_of, null)
+  })
+
+  test('a run that changes nothing rewrites nothing, and job_sources follows what did change (#354)', async () => {
+    const wanted = `SELECT COALESCE(duplicate_of, id) AS job_id, source, source_id, source_url, publisher
+      FROM jobs WHERE closed_at IS NULL AND source_id IS NOT NULL ORDER BY source, source_id`
+    const stored = 'SELECT job_id, source, source_id, source_url, publisher FROM job_sources ORDER BY source, source_id'
+    const same = async () => assert.deepEqual((await db.execute(stored)).rows.map((row) => ({ ...row })), (await db.execute(wanted)).rows.map((row) => ({ ...row })))
+
+    const board = source('diff-board', SOURCE_PRIORITY.companyAts, [
+      posting({ id: 'diff-1', company: 'Diff Labs' }), posting({ id: 'diff-2', company: 'Diff Labs', title: 'Data Engineer' })
+    ])
+    const aggregator = source('diff-aggregator', SOURCE_PRIORITY.adzuna, [posting({ id: 'diff-3', company: 'Diff Labs' })])
+    await runIngestion([board, aggregator], { logger: silent })
+    await same()
+
+    let statements = 0
+    const writer = createShortWriter({ pauseMs: 0, write: async (batch) => { statements += batch.length; return await db.batch(batch, 'write') } })
+    const priorities = new Map([['diff-board', SOURCE_PRIORITY.companyAts], ['diff-aggregator', SOURCE_PRIORITY.adzuna]])
+    // Once with only these priorities, so the sources of the other tests settle; then again
+    await JobModel.rebuildDuplicates(priorities, SOURCE_PRIORITY.unknown, [], writer)
+    statements = 0
+    await JobModel.rebuildDuplicates(priorities, SOURCE_PRIORITY.unknown, [], writer)
+    assert.equal(statements, 0)
+
+    // The canonical job closes, a link moves and a job disappears
+    await db.execute({ sql: "UPDATE jobs SET closed_at = ? WHERE source_id = 'diff-1'", args: [new Date().toISOString()] })
+    await db.execute("UPDATE jobs SET source_url = 'https://jobs.example.com/moved' WHERE source_id = 'diff-3'")
+    await db.execute("DELETE FROM jobs WHERE source_id = 'diff-2'")
+    await JobModel.rebuildDuplicates(priorities, SOURCE_PRIORITY.unknown, [], writer)
+    await same()
+    assert.equal((await rowBySource('diff-aggregator', 'diff-3')).duplicate_of, null)
+    assert.ok(statements <= 5, `${statements} statements for four changed rows`)
   })
 
   test('two postings with the same title on one board both stay listed', async () => {

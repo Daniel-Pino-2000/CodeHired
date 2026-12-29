@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { InStatement, InValue, Row } from '@libsql/client'
 import { CONFIG } from '../config.js'
 import { db } from '../db/database.js'
+import { createShortWriter, type ShortWriter } from '../db/short-writes.js'
 import { REMOTE_PLACE } from '../ingest/dedupe.js'
 import type { NormalizedJob } from '../ingest/schema.js'
 import { getSource } from '../ingest/sources/index.js'
@@ -411,29 +412,29 @@ export class JobModel {
   // The open jobs of boards that could not be read this run (rate limited, down): their last
   // sighting moves to this run, so one failed read is not counted as a missed run. `prefixes` are
   // `source_id` prefixes ending in ":".
-  static async markUnread (source: string, prefixes: readonly string[], seenAt: string) {
-    if (prefixes.length === 0) return
-    await db.batch(prefixes.map((prefix) => ({
+  static async markUnread (source: string, prefixes: readonly string[], seenAt: string, writer: ShortWriter = createShortWriter()) {
+    await writer.write(prefixes.map((prefix) => ({
       // The range from "token:" up to "token;" (the next character), so the unique index on
       // (source, source_id) is used instead of reading every job of the source
       sql: 'UPDATE jobs SET last_seen_at = ? WHERE source = ? AND closed_at IS NULL AND source_id >= ? AND source_id < ?',
       args: [seenAt, source, prefix, prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)]
-    })), 'write')
+    })))
   }
 
   // Closes the open jobs of a source that its last `runs` successful runs (`runId` counts as one)
   // did not see, the ones whose application deadline has passed and, unless `maxPostedAt` is null,
-  // the ones posted before it. Returns how many.
+  // the ones posted before it. Returns how many. The reading, which goes through every job of the
+  // source, is done before anything is locked (#354).
   static async closeStale (source: string, { runId, runs, maxPostedAt, now }: {
     runId: number
     // Null: only the age rule applies (sources whose runs only see the newest postings)
     runs: number | null
     maxPostedAt: string | null
     now: string
-  }): Promise<number> {
-    const { rowsAffected } = await db.execute({
+  }, writer: ShortWriter = createShortWriter()): Promise<number> {
+    const { rows } = await db.execute({
       sql: `
-        UPDATE jobs SET closed_at = @now
+        SELECT id FROM jobs
         WHERE source = @source AND closed_at IS NULL AND (
           (@offset IS NOT NULL AND last_seen_at < (
             SELECT started_at FROM ingestion_runs
@@ -448,16 +449,21 @@ export class JobModel {
       // Fewer runs than `runs` so far: the subquery is NULL and only the age rule applies
       args: { source, runId, offset: runs === null ? null : runs - 1, maxPostedAt, now }
     })
-    return rowsAffected
+    await writer.write(rows.map((row) => ({
+      sql: 'UPDATE jobs SET closed_at = ? WHERE id = ?',
+      args: [now, row.id]
+    })))
+    return rows.length
   }
 
   // Deletes jobs closed before `closedBefore`. Jobs created here (the seed) are never deleted.
-  static async deleteClosed (closedBefore: string): Promise<number> {
-    const { rowsAffected } = await db.execute({
-      sql: "DELETE FROM jobs WHERE closed_at < ? AND source <> 'seed'",
+  static async deleteClosed (closedBefore: string, writer: ShortWriter = createShortWriter()): Promise<number> {
+    const { rows } = await db.execute({
+      sql: "SELECT id FROM jobs WHERE closed_at < ? AND source <> 'seed'",
       args: [closedBefore]
     })
-    return rowsAffected
+    await writer.write(rows.map((row) => ({ sql: 'DELETE FROM jobs WHERE id = ?', args: [row.id] })))
+    return rows.length
   }
 
   // Open jobs of `sources` (sources that list one remote opening once per place) whose copies of
@@ -498,7 +504,11 @@ export class JobModel {
   // `job_sources`. Everything is recomputed, so a canonical job that closes hands over to the next.
   // The exception is a remote job from a source that lists one remote opening once per place
   // (`perPlaceSources`): its copies are one opening (#266).
-  static async rebuildDuplicates (priorities: ReadonlyMap<string, number>, defaultPriority: number, perPlaceSources: readonly string[] = []) {
+  //
+  // Only the rows that change are written, in short transactions (#354): clearing and writing every
+  // row again held the database for seconds. An interrupted run leaves some rows as they were, and
+  // the next one compares again. Nothing else writes these columns, so the reads stay true.
+  static async rebuildDuplicates (priorities: ReadonlyMap<string, number>, defaultPriority: number, perPlaceSources: readonly string[] = [], writer: ShortWriter = createShortWriter()) {
     const cases = [...priorities].map(() => 'WHEN ? THEN ?').join(' ')
     const priority = cases ? `CASE source ${cases} ELSE ? END` : '?'
     const priorityArgs = [...[...priorities].flat(), defaultPriority]
@@ -507,33 +517,66 @@ export class JobModel {
       : ''
     const perPlaceArgs = perPlaceSources.length > 0 ? [...perPlaceSources, `%|${REMOTE_PLACE}`] : []
 
-    await db.batch([
-      'UPDATE jobs SET duplicate_of = NULL WHERE duplicate_of IS NOT NULL',
-      {
-        sql: `
-          WITH ranked AS (
-            SELECT id, source,
-                   first_value(id) OVER copies AS canonical_id,
-                   first_value(source) OVER copies AS canonical_source
-            FROM jobs
-            WHERE closed_at IS NULL AND fingerprint IS NOT NULL
-            WINDOW copies AS (PARTITION BY fingerprint ORDER BY ${priority}, created_at, id)
-          )
-          UPDATE jobs SET duplicate_of = ranked.canonical_id
-          FROM ranked
-          WHERE ranked.id = jobs.id AND ranked.id <> ranked.canonical_id
+    // What `duplicate_of` should be, compared with what it is, in a read
+    const { rows: changed } = await db.execute({
+      sql: `
+        WITH ranked AS (
+          SELECT id, source,
+                 first_value(id) OVER copies AS canonical_id,
+                 first_value(source) OVER copies AS canonical_source
+          FROM jobs
+          WHERE closed_at IS NULL AND fingerprint IS NOT NULL
+          WINDOW copies AS (PARTITION BY fingerprint ORDER BY ${priority}, created_at, id)
+        ),
+        copies AS (
+          SELECT ranked.id, ranked.canonical_id
+          FROM ranked JOIN jobs ON jobs.id = ranked.id
+          WHERE ranked.id <> ranked.canonical_id
             AND (ranked.source <> ranked.canonical_source ${perPlace})
-        `,
-        args: [...priorityArgs, ...perPlaceArgs]
-      },
-      'DELETE FROM job_sources',
-      `
-        INSERT INTO job_sources (job_id, source, source_id, source_url, publisher, last_seen_at)
-        SELECT COALESCE(duplicate_of, id), source, source_id, source_url, publisher, last_seen_at
-        FROM jobs
-        WHERE closed_at IS NULL AND source_id IS NOT NULL
-      `
-    ], 'write')
+        )
+        SELECT jobs.id, copies.canonical_id
+        FROM jobs LEFT JOIN copies ON copies.id = jobs.id
+        WHERE jobs.duplicate_of IS NOT copies.canonical_id
+        -- Jobs to list again first: an opening is then never without a listed job in between
+        ORDER BY copies.canonical_id IS NOT NULL
+      `,
+      args: [...priorityArgs, ...perPlaceArgs]
+    })
+    await writer.write(changed.map((row) => ({
+      sql: 'UPDATE jobs SET duplicate_of = ? WHERE id = ?',
+      args: [row.canonical_id, row.id]
+    })))
+
+    const WANTED_SOURCES = `
+      SELECT COALESCE(duplicate_of, id) AS job_id, source, source_id, source_url, publisher, last_seen_at
+      FROM jobs
+      WHERE closed_at IS NULL AND source_id IS NOT NULL
+    `
+    const { rows: gone } = await db.execute(`
+      SELECT source, source_id FROM job_sources
+      EXCEPT SELECT source, source_id FROM (${WANTED_SOURCES})
+    `)
+    // `last_seen_at` alone is no reason to write a row again: it moves on every run and nothing
+    // reads it here (`jobs` has the current one)
+    const { rows: stale } = await db.execute(`
+      SELECT wanted.source, wanted.source_id
+      FROM (${WANTED_SOURCES}) AS wanted
+      LEFT JOIN job_sources ON job_sources.source = wanted.source AND job_sources.source_id = wanted.source_id
+      WHERE job_sources.job_id IS NOT wanted.job_id
+         OR job_sources.source_url IS NOT wanted.source_url
+         OR job_sources.publisher IS NOT wanted.publisher
+    `)
+    await writer.write([
+      ...gone.map((row) => ({
+        sql: 'DELETE FROM job_sources WHERE source = ? AND source_id = ?',
+        args: [row.source, row.source_id]
+      })),
+      ...stale.map((row) => ({
+        sql: `INSERT OR REPLACE INTO job_sources (job_id, source, source_id, source_url, publisher, last_seen_at)
+              ${WANTED_SOURCES} AND source = ? AND source_id = ?`,
+        args: [row.source, row.source_id]
+      }))
+    ])
   }
 
   // What the database holds, to keep an eye on the hosting free tier and on each source's share

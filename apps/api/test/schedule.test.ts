@@ -142,8 +142,8 @@ describe('formatMarkdownReport', () => {
     assert.match(quiet, /No source was due, nothing fetched\./)
     assert.doesNotMatch(quiet, /Database/)
 
-    const full = formatMarkdownReport({ summaries: [summary({})], notDue: [], database: { ...stats, bytes: FREE_STORAGE_BYTES * 0.9 }, dryRun: false, durationMs: 10 })
-    assert.match(full, /> \[!WARNING\]\n> The database is above 80% of the free storage\./)
+    const full = formatMarkdownReport({ summaries: [summary({})], notDue: [], database: { ...stats, bytes: FREE_STORAGE_BYTES * 0.71 }, dryRun: false, durationMs: 10 })
+    assert.match(full, /> \[!WARNING\]\n> The database is above 70% of the free storage\./)
 
     const empty = formatMarkdownReport({ summaries: [], notDue: [], database: { ...stats, sources: [] }, dryRun: false, durationMs: 10 })
     assert.doesNotMatch(empty, /Jobs per source/, 'no per-source table for an empty database')

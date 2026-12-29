@@ -1,4 +1,4 @@
-import { db } from '../db/database.js'
+import { createShortWriter, type ShortWriter } from '../db/short-writes.js'
 import { EmbeddingModel } from '../models/embedding.js'
 import type { Embedder } from './embedder.js'
 
@@ -11,6 +11,8 @@ export interface SyncSummary {
   // Listed jobs with a vector from this model
   total: number
   durationMs: number
+  // The longest write transaction of the run: how long another write may have waited
+  longestWriteMs: number
 }
 
 // Brings the job vectors up to date (#233): deletes the vectors of jobs that are no longer listed,
@@ -19,15 +21,20 @@ export interface SyncSummary {
 // `maxMs` stops starting new batches after that long: every batch written is kept, and the next run
 // goes on from there (the first run had all ~16,000 listed jobs to embed, about 35 minutes on
 // GitHub's 4-core runner).
+//
+// The vectors are written in short transactions (#354): with the vector index of migration 027 each
+// one rewrites about 1.5 MB, so 200 in one transaction locked the production database for 40 to 55
+// seconds. One vector per transaction at first, then as many as fit half a second.
 export async function syncJobVectors (embedder: Embedder, {
   limit = Number.MAX_SAFE_INTEGER,
-  // Texts per embed() call (the model still reads them one at a time), and vectors written per
-  // database batch
+  // Texts per embed() call (the model still reads them one at a time), and jobs read, embedded and
+  // written before the clock is looked at again
   batchSize = 16,
   writeSize = 200,
   maxMs = Number.POSITIVE_INFINITY,
   logger = console,
-  now = Date.now
+  now = Date.now,
+  writer = createShortWriter({ startSize: 1 })
 }: {
   limit?: number
   batchSize?: number
@@ -35,9 +42,10 @@ export async function syncJobVectors (embedder: Embedder, {
   maxMs?: number
   logger?: Pick<Console, 'info'>
   now?: () => number
+  writer?: ShortWriter
 } = {}): Promise<SyncSummary> {
   const started = now()
-  const deleted = await EmbeddingModel.deleteStaleJobVectors(embedder.model)
+  const deleted = await EmbeddingModel.deleteStaleJobVectors(embedder.model, writer)
 
   let embedded = 0
   while (embedded < limit && now() - started < maxMs) {
@@ -49,7 +57,7 @@ export async function syncJobVectors (embedder: Embedder, {
       const embeddings = await embedder.embed(batch.map(({ text }) => text), 'document')
       batch.forEach(({ id, textHash }, index) => vectors.push({ id, textHash, vector: embeddings[index] }))
     }
-    await db.batch(EmbeddingModel.saveJobVectorStatements(embedder.model, vectors), 'write')
+    await writer.write(EmbeddingModel.saveJobVectorStatements(embedder.model, vectors))
     embedded += jobs.length
     logger.info(`Embedded ${embedded} jobs (${((now() - started) / 1000).toFixed(0)}s)`)
   }
@@ -60,6 +68,7 @@ export async function syncJobVectors (embedder: Embedder, {
     deleted,
     remaining: await EmbeddingModel.countJobsToEmbed(embedder.model),
     total: await EmbeddingModel.countJobVectors(embedder.model),
-    durationMs: now() - started
+    durationMs: now() - started,
+    longestWriteMs: writer.longestMs
   }
 }
