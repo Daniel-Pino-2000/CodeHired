@@ -7,7 +7,7 @@ import { createApp } from '../src/app.js'
 import { db } from '../src/db/database.js'
 import { runMigrations } from '../src/db/migrations.js'
 import { renderDigestEmail } from '../src/digest/email.js'
-import { prepareDigests, sendDigests } from '../src/digest/job.js'
+import { digestUrls, prepareDigests, sendDigests } from '../src/digest/job.js'
 import { createCallBudget } from '../src/ingest/budget.js'
 import type { DigestJob, DigestResponse, Level, Workplace } from '../src/types.js'
 import { NOT_READ, type Education } from '../src/utils/degrees.js'
@@ -74,7 +74,7 @@ const SITE = 'https://codehired.example'
 
 let users = 0
 
-interface ProfileInput { skills?: string[], desiredLevels?: Level[], desiredWorkplaces?: Workplace[] }
+interface ProfileInput { skills?: string[], desiredLevels?: Level[], desiredWorkplaces?: Workplace[], location?: string, yearsOfExperience?: number, otherSkills?: string[] }
 
 async function signUp (profile: ProfileInput = { skills: ['python', 'django'], desiredLevels: ['senior'], desiredWorkplaces: ['remote'] }) {
   const email = `digest${++users}@example.com`
@@ -435,11 +435,47 @@ describe('the digest job', () => {
   })
 
   // GET /me/today reads the real clock, so these run the job at the real time too
-  async function subscriberNow (at: Date) {
-    const user = await subscriber()
+  async function subscriberNow (at: Date, profile?: ProfileInput) {
+    const user = await subscriber(profile)
     await setLastSent(user.id, new Date(at.getTime() - 24 * HOUR))
     return user
   }
+
+  test('the email and the Today view say the same, from the whole profile (#375)', async () => {
+    const now = new Date()
+    const user = await subscriberNow(now, {
+      skills: ['python', 'django'],
+      desiredLevels: ['senior'],
+      desiredWorkplaces: ['remote', 'hybrid'],
+      location: 'Denver, CO',
+      yearsOfExperience: 3,
+      otherSkills: ['Figma']
+    })
+    // Each is decided by one of the three: without it, all of them look worth applying to and
+    // Figma is still to check
+    const readings = {
+      years: requirement('experience', '6+ years of Python experience', 'You have 6+ years of Python experience.', 6),
+      location: requirement('location', 'Based in Texas', 'You must be based in Texas.'),
+      other: requirement('required_skill', 'Figma', 'You know Figma well.')
+    }
+    for (const [id, reading] of Object.entries(readings)) {
+      await addJob(id, { firstSeen: new Date(now.getTime() - HOUR), title: `Engineer ${id}` })
+      await addReading(id, [reading], now)
+    }
+
+    await prepareDigests({ now })
+    const { mailer, sent } = fakeMailer()
+    assert.equal((await sendDigests({ mailer, siteUrl: SITE, budget: unlimited(), now })).sent, 1)
+    const today = (await request(app).get('/me/today').set('Cookie', user.cookie)).body as DigestResponse
+
+    assert.deepEqual(ids(today.worthApplying), ['other'])
+    assert.deepEqual(today.worthApplying[0].toCheck, [])
+    assert.deepEqual(ids(today.ruledOut).sort(), ['location', 'years'])
+    // The Today view's answer, written as an email, is the email that was sent
+    const { rows } = await db.execute({ sql: 'SELECT unsubscribe_token FROM digest_subscriptions WHERE user_id = ?', args: [user.id] })
+    const { unsubscribeUrl } = digestUrls(SITE, String(rows[0].unsubscribe_token))
+    assert.equal(sent[0].text, renderDigestEmail({ name: 'Ana <Smith>', digest: today, siteUrl: SITE, unsubscribeUrl }).text)
+  })
 
   test('suggests saving the jobs worth applying to, and saves nothing itself', async () => {
     const now = new Date()
