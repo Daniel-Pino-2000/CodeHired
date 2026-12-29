@@ -61,7 +61,7 @@ interface JobRow {
   company_logo_url: string | null
 }
 
-export type NewJob = Omit<Job, 'id' | 'createdAt' | 'postedAt' | 'closesAt' | 'source' | 'descriptionIsSnippet' | 'companyProfile'>
+export type NewJob = Omit<Job, 'id' | 'createdAt' | 'postedAt' | 'closesAt' | 'source' | 'descriptionIsSnippet' | 'reportsClosing' | 'companyProfile'>
 
 // Every job column plus its company's. `companies` shares only `id` with `jobs`, so columns
 // of `jobs` can stay unqualified in WHERE clauses, but `id` cannot.
@@ -132,6 +132,7 @@ export function toJob (row: Row): Job {
     technologies: JSON.parse(job.technologies) as string[],
     description: job.description_text,
     descriptionIsSnippet: getSource(job.source)?.snippetOnly ?? false,
+    reportsClosing: !getSource(job.source)?.seesOnlyRecentJobs,
     createdAt: job.created_at,
     postedAt: job.posted_at,
     closesAt: job.closes_at ?? null,
@@ -426,13 +427,16 @@ export class JobModel {
 
   // Closes the open jobs of a source that its last `runs` successful runs (`runId` counts as one)
   // did not see, the ones whose application deadline has passed and, unless `maxPostedAt` is null,
-  // the ones posted before it. Returns how many. The reading, which goes through every job of the
-  // source, is done before anything is locked (#354).
-  static async closeStale (source: string, { runId, runs, maxPostedAt, now }: {
+  // the ones posted before it. With `maxSeenAt` (sources that never report a closing, #364), a
+  // job's age counts from its posting or its last sighting, whichever is later, and the limit is
+  // `maxSeenAt`, or `maxPostedAt` for a job that states its own closing date. Returns how many. The
+  // reading, which goes through every job of the source, is done before anything is locked (#354).
+  static async closeStale (source: string, { runId, runs, maxPostedAt, maxSeenAt = null, now }: {
     runId: number
     // Null: only the age rule applies (sources whose runs only see the newest postings)
     runs: number | null
     maxPostedAt: string | null
+    maxSeenAt?: string | null
     now: string
   }, writer: ShortWriter = createShortWriter()): Promise<number> {
     const { rows } = await db.execute({
@@ -445,12 +449,14 @@ export class JobModel {
             ORDER BY started_at DESC, id DESC
             LIMIT 1 OFFSET COALESCE(@offset, 0)
           ))
-          OR COALESCE(posted_at, created_at) < @maxPostedAt
+          OR (@maxSeenAt IS NULL AND COALESCE(posted_at, created_at) < @maxPostedAt)
+          OR MAX(COALESCE(posted_at, created_at), last_seen_at)
+             < CASE WHEN closes_at IS NULL THEN @maxSeenAt ELSE @maxPostedAt END
           OR closes_at <= @now
         )
       `,
       // Fewer runs than `runs` so far: the subquery is NULL and only the age rule applies
-      args: { source, runId, offset: runs === null ? null : runs - 1, maxPostedAt, now }
+      args: { source, runId, offset: runs === null ? null : runs - 1, maxPostedAt, maxSeenAt, now }
     })
     await writer.write(rows.map((row) => ({
       sql: 'UPDATE jobs SET closed_at = ? WHERE id = ?',

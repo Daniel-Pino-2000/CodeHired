@@ -176,6 +176,7 @@ describe('GET /jobs/:id', () => {
       credit: null
     })
     assert.equal(detail.body.descriptionIsSnippet, false)
+    assert.equal(detail.body.reportsClosing, true)
     assert.equal(detail.body.postedAt, job.postedAt)
   })
 

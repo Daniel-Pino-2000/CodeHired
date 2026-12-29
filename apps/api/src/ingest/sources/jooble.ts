@@ -177,6 +177,7 @@ export function createJoobleSource ({
     },
     priority: SOURCE_PRIORITY.jooble,
     snippetOnly: true,
+    // No `closeAfterDays` yet: how long its postings last has not been measured (#364)
     seesOnlyRecentJobs: true,
     requiredEnv: JOOBLE_ENV,
     minHoursBetweenRuns: JOOBLE_MIN_HOURS_BETWEEN_RUNS,

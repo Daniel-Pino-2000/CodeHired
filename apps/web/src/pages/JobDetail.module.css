@@ -276,6 +276,17 @@
 }
 
 /* Under the fit check: opens the assistant with an editable draft about this job (#184) */
+.mayHaveClosed {
+  margin: -12px 0 28px;
+  color: var(--color-text-muted);
+  font-size: 15px;
+}
+
+.mayHaveClosed a {
+  color: var(--color-brand);
+  font-weight: 600;
+}
+
 .askAssistant {
   margin: -16px 0 28px;
   font-size: 15px;

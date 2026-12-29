@@ -20,12 +20,15 @@ const DAY_MS = 24 * 60 * 60 * 1000
 // A job that the last 3 successful runs of its source did not see is closed...
 export const CLOSE_AFTER_MISSED_RUNS = 3
 // ...and so is a job posted more than 45 days ago, still listed or not, unless its source only
-// lists open jobs (company boards keep long-running openings with their first posting date)
+// lists open jobs (company boards keep long-running openings with their first posting date) or
+// sets a shorter limit of its own (`Source.closeAfterDays`)
 export const MAX_JOB_AGE_DAYS = 45
 // Closed jobs are deleted 60 days after closing
 export const DELETE_CLOSED_AFTER_DAYS = 60
 
 const MAX_TECHNOLOGIES = 15
+
+const daysBefore = (now: Date, days: number) => toIsoSeconds(new Date(now.getTime() - days * DAY_MS))
 
 export interface IngestOptions {
   // Fetch, normalize and compare with the database, but write nothing (not even the run)
@@ -172,7 +175,8 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
         runs: source.seesOnlyRecentJobs ? null : CLOSE_AFTER_MISSED_RUNS,
         maxPostedAt: source.devOnly || source.listsOnlyOpenJobs
           ? null
-          : toIsoSeconds(new Date(now.getTime() - MAX_JOB_AGE_DAYS * DAY_MS)),
+          : daysBefore(now, MAX_JOB_AGE_DAYS),
+        maxSeenAt: source.closeAfterDays === undefined ? null : daysBefore(now, source.closeAfterDays),
         now: seenAt
       }, writer)
     }
@@ -202,7 +206,7 @@ export async function runIngestion (sources: readonly Source[], options: IngestO
   }
   if (dryRun) return summaries
 
-  const deleted = await JobModel.deleteClosed(toIsoSeconds(new Date(now.getTime() - DELETE_CLOSED_AFTER_DAYS * DAY_MS)), writer)
+  const deleted = await JobModel.deleteClosed(daysBefore(now, DELETE_CLOSED_AFTER_DAYS), writer)
   if (deleted > 0) logger.info(`Deleted ${deleted} jobs closed more than ${DELETE_CLOSED_AFTER_DAYS} days ago`)
 
   // Every known source, so jobs of sources that did not run this time are ranked too

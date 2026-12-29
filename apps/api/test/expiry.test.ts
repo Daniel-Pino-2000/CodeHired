@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { before, describe, test } from 'node:test'
 import { ingestSource, runIngestion, type Logger } from '../src/ingest/runner.js'
 import { normalizeFixtureJob, type FixtureJob } from '../src/ingest/sources/fixture.js'
+import { SOURCES } from '../src/ingest/sources/index.js'
 import type { Source } from '../src/ingest/types.js'
 import { db } from '../src/db/database.js'
 import { runMigrations } from '../src/db/migrations.js'
@@ -25,7 +26,7 @@ function posting (id: string, publishedAt = START.toISOString()): FixtureJob {
 }
 
 // A source whose jobs are whatever `current` holds at the time of the run
-function source (id: string, current: { jobs: FixtureJob[] }, flags: Pick<Source, 'devOnly' | 'listsOnlyOpenJobs'> = {}): Source<FixtureJob> {
+function source (id: string, current: { jobs: FixtureJob[] }, flags: Pick<Source, 'devOnly' | 'listsOnlyOpenJobs' | 'seesOnlyRecentJobs' | 'closeAfterDays'> = {}): Source<FixtureJob> {
   return {
     id,
     name: id,
@@ -97,6 +98,53 @@ describe('expiry', () => {
     const sample = await ingestSource(source('expiry-sample', { jobs: [posting('old', old)] }, { devOnly: true }), { logger: silent, now: day(0) })
 
     assert.deepEqual([board.closed, sample.closed], [0, 0])
+  })
+
+  test('a source that never reports closings closes its jobs after its own number of days', async () => {
+    const posted = (days: number) => new Date(day(0).getTime() - days * DAY_MS).toISOString()
+    const current = { jobs: [posting('old', posted(10)), posting('recent', posted(1))] }
+    const search = source('expiry-search', current, { seesOnlyRecentJobs: true, closeAfterDays: 14 })
+    await ingestSource(search, { logger: silent, now: day(0) })
+
+    // Later runs see only newer postings. Both were last seen on day 0, which counts from then.
+    current.jobs = [posting('newer', day(13).toISOString())]
+    const before = await ingestSource(search, { logger: silent, now: day(14) })
+    assert.equal(before.closed, 0)
+    const after = await ingestSource(search, { logger: silent, now: day(15) })
+    assert.equal(after.closed, 2)
+    assert.deepEqual(await closedAt('expiry-search'), { newer: null, old: '2026-10-16T12:00:00Z', recent: '2026-10-16T12:00:00Z' })
+
+    // Closing only hides them: one that is seen again is listed again, for 14 more days
+    current.jobs = [posting('old', posted(10))]
+    assert.equal((await ingestSource(search, { logger: silent, now: day(20) })).closed, 0)
+    current.jobs = []
+    assert.equal((await ingestSource(search, { logger: silent, now: day(33) })).closed, 1, 'newer')
+    assert.equal((await closedAt('expiry-search')).old, null)
+    assert.equal((await ingestSource(search, { logger: silent, now: day(35) })).closed, 1, 'old')
+  })
+
+  test('a closing date the source gives wins over its number of days', async () => {
+    const current = { jobs: [posting('dated'), posting('over'), posting('undated')] }
+    const search = source('expiry-dated', current, { seesOnlyRecentJobs: true, closeAfterDays: 14 })
+    await ingestSource(search, { logger: silent, now: day(0) })
+    await db.execute({ sql: "UPDATE jobs SET closes_at = ? WHERE source = 'expiry-dated' AND source_id = 'dated'", args: [day(90).toISOString()] })
+    await db.execute({ sql: "UPDATE jobs SET closes_at = ? WHERE source = 'expiry-dated' AND source_id = 'over'", args: [day(5).toISOString()] })
+
+    current.jobs = []
+    await ingestSource(search, { logger: silent, now: day(6) })
+    assert.deepEqual(await closedAt('expiry-dated'), { dated: null, over: '2026-10-07T12:00:00Z', undated: null })
+    await ingestSource(search, { logger: silent, now: day(20) })
+    assert.deepEqual(await closedAt('expiry-dated'), { dated: null, over: '2026-10-07T12:00:00Z', undated: '2026-10-21T12:00:00Z' })
+    // The general limit still holds for a date far away
+    await ingestSource(search, { logger: silent, now: day(46) })
+    assert.equal((await closedAt('expiry-dated')).dated, '2026-11-16T12:00:00Z')
+  })
+
+  test('only the sources that were measured close their jobs early', () => {
+    assert.deepEqual(
+      SOURCES.filter((one) => one.closeAfterDays !== undefined).map((one) => [one.id, one.closeAfterDays, one.seesOnlyRecentJobs]).sort(),
+      [['adzuna', 14, true], ['jsearch', 14, true]]
+    )
   })
 
   test('deletes jobs closed more than 60 days ago, but never the seed jobs', async () => {

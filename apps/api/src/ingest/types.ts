@@ -62,6 +62,11 @@ export interface Source<RawJob = unknown> {
   // A run fetches only the newest postings (a quota-limited search API), so a job a run did not
   // see may well still be open: such jobs are closed for their age only, never for missed runs
   seesOnlyRecentJobs?: boolean
+  // How many days a job of such a source stays listed after it was posted or last seen, whichever
+  // is later: nobody tells us when one closes, so this is how long its postings were found to last
+  // (docs/data-sources.md). A job with a closing date of its own keeps the general limit
+  // (`MAX_JOB_AGE_DAYS`) instead, and so do the jobs of a source that sets no number.
+  closeAfterDays?: number
   // The source lists one remote opening once per place, each copy under its own id and city
   // (Adzuna, #266). Its remote copies of a job are then one opening, and copies of a job spread
   // over many states (`MIN_STATES_FOR_REMOTE`) are taken for one remote job.

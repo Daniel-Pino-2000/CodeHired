@@ -53,6 +53,10 @@ export const ADZUNA_RESULTS_PER_PAGE = 50
 // The schedule runs every 6 hours, so 4 runs a day of up to 20 calls each fit the daily budget
 export const ADZUNA_MAX_PAGES = 20
 
+// Of 28 jobs opened by hand on 2026-12-29, 3 of 14 were gone within 10 days of posting, 3 of 6 at 11
+// to 14 days and 6 of 8 at 16 to 24 days. Adzuna's terms ask for closed jobs to be removed (#364).
+export const ADZUNA_CLOSE_AFTER_DAYS = 14
+
 export function adzunaUrl (page: number, { appId, appKey }: { appId: string, appKey: string }) {
   const params = new URLSearchParams({
     app_id: appId,
@@ -169,6 +173,7 @@ export function createAdzunaSource ({
     priority: SOURCE_PRIORITY.adzuna,
     snippetOnly: true,
     seesOnlyRecentJobs: true,
+    closeAfterDays: ADZUNA_CLOSE_AFTER_DAYS,
     copiesRemoteJobsPerPlace: true,
     requiredEnv: ADZUNA_ENV,
     async * fetchJobs ({ logger }) {
