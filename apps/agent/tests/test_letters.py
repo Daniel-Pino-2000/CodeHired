@@ -16,6 +16,7 @@ from codehired_agent.letters import (
     flaw,
     letter_units,
     read_posting,
+    unknown_words,
     without_empty_words,
 )
 from codehired_agent.models import JobDetail
@@ -120,6 +121,31 @@ def test_a_plus_is_no_requirement() -> None:
     check = check_job("The role requires Redis caching.", POSTING, SHOWN)
 
     assert (check.reason, check.text) == ("", "The role also looks for Redis caching.")
+
+
+def test_a_wrong_need_doesnt_cost_what_the_company_does() -> None:
+    check = check_job(
+        "Quillon Labs builds payment infrastructure for marketplaces, and the role calls for Java.",
+        POSTING,
+        SHOWN,
+    )
+
+    assert (check.reason, check.text) == (
+        "",
+        "Quillon Labs builds payment infrastructure for marketplaces.",
+    )
+
+
+@pytest.mark.parametrize(
+    ("said", "unknown"),
+    [
+        ("discuss your payment infrastructure and the optimizations I implemented.", []),
+        ("discuss Quillon Labs' global expansion and my work.", ["global", "expansion"]),
+    ],
+)
+def test_a_close_names_only_the_postings_facts(said: str, unknown: list[str]) -> None:
+    text = f"I would welcome the chance to {said}"
+    assert unknown_words(text, POSTING, []) == unknown
 
 
 # --- The halves of a sentence ------------------------------------------------------------------
@@ -395,6 +421,21 @@ async def test_a_letter_that_lost_its_work_tells_the_closest_lines() -> None:
     assert text.endswith("Thank you for considering my application.")
     # Only lines of the resume: every added claim has its source
     assert all(p.sources for p in result.cover_letter[:-1])
+
+
+async def test_the_first_work_says_where_it_was_done() -> None:
+    result, _ = await write(
+        (
+            "I am applying for the Backend Engineer, Payments role at Quillon Labs. I moved "
+            "nightly reports from cron jobs to Celery workers on AWS.",
+            ["L4"],
+        ),
+        *GOOD[2:],
+    )
+
+    assert "Quillon Labs. At Brightline Logistics, I moved nightly reports" in (
+        result.cover_letter[0].text.replace("The role calls for AWS. ", "")
+    )
 
 
 async def test_a_letter_with_nothing_left_is_the_resumes_own_lines() -> None:

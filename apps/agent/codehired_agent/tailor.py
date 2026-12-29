@@ -1749,9 +1749,11 @@ def _in_its_place(
     if not named and not leans and (main := entries.main(sentence)) is not None:
         about = [main]
         same = any(e in entries.same_employer(main) for e in speaking_of)
-        if speaking_of and not same and main.kind != "education":
+        if not same and main.kind != "education":
+            # The first work of a letter too: after "the X role at Acme", "I moved..." reads as
+            # work done at Acme (#349)
             put = placed(sentence, main)
-            apart = put is None
+            apart = put is None and bool(speaking_of)
             sentence = put or sentence
     # With one role at the employer still held, "at Initech since 2019" may be true
     roles = [e for e in about or entries.titled(sentence) if e.kind == "role"]

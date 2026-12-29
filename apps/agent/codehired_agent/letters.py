@@ -163,7 +163,8 @@ _FRAME = frozenset(
     involve involves include includes including mean means cover covers revolve revolves rest rests
     depend depends turn turns hire hires hiring list lists key main part central heart core day
     work works working use uses using experience skill skills one two more other along together
-    behind here there how all each every
+    behind here there how all each every expertise knowledge proficiency proficient background
+    familiarity familiar ability understanding
     """.split()  # noqa: SIM905
     for s in _stems(word)
 )
@@ -450,8 +451,19 @@ _DEMANDS = re.compile(
 
 def check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
     """A statement about the job against the posting. `shown`: the technologies the candidate's
-    resume and answers show."""
+    resume and answers show. Of "Acme builds X, and the role needs Y", X stays when only Y is
+    wrong."""
     text = plain_characters(text)
+    check = _check_job(text, posting, shown)
+    more = _STATEMENTS.search(text)
+    if check.reason and more:
+        first = _check_job(_sentence(text[: more.start()]), posting, shown)
+        if first.specific:
+            return first
+    return check
+
+
+def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
     bare = text
     for name in sorted((n for n in posting.names if len(n) > 2), key=len, reverse=True):
         bare = re.sub(rf"{re.escape(name)}(?:['’]s)?", " ", bare, flags=re.I)
@@ -509,9 +521,15 @@ def _line_naming(skill: str, posting: Posting) -> PostingLine | None:
     return min(lines, key=lambda line: line.plus, default=None)
 
 
+_OF_THE_CANDIDATE = re.compile(r",\s+|\s+and\s+(?=(?:the|my|how|what|with)\b)")
+
+
 def unknown_words(text: str, posting: Posting, own: Sequence[str]) -> list[str]:
     """The words of a sentence about the candidate and the job together that neither the posting
-    nor the candidate's lines have: a close that names "Quillon's global expansion"."""
+    nor the candidate's lines have: a close that names "Quillon's global expansion". What it says
+    of the candidate alone ("and the indexes I added") is the verifier's to read."""
+    parts = _OF_THE_CANDIDATE.split(text)
+    text = " ".join(p for p in parts if mentions_job(p, posting)) or text
     known = {s for line in posting.lines for s in line.stems}
     known |= {s for t in (*own, *posting.names) for s in _stems(t)}
     words = _TOKEN.findall(re.sub(r"['’]s\b", "", plain_characters(text)))
