@@ -2,7 +2,7 @@ import type { ResumeItem, StructuredResume } from '@codehired/shared/api'
 import type { TailorSuggestion } from '../services/agent.ts'
 import type { DocumentParagraph } from './documents.ts'
 import { resumeOrder } from './resumeStructure.ts'
-import type { ResumeLine } from './tailorExport.ts'
+import { nameInLine, type ResumeLine } from './tailorExport.ts'
 
 // The full rewritten resume of "Tailor my application" (#135): the resume the result was written
 // from, with every checked change in place, that the user edits before downloading it. Built here
@@ -307,6 +307,15 @@ export function draftParagraphs (draft: ResumeDraft): DocumentParagraph[] {
     if (block.length > 0) blocks.push(section.title ? [{ text: section.title, kind: 'section' }, ...block] : block)
   }
   return blocks.flatMap((block, index) => (index > 0 ? ['', ...block] : block))
+}
+
+// The candidate's name as the resume says it now, for the cover letter (#346): the reviewed resume's
+// name, or the file's first line when it is clearly a name. '' when there is none, or it was removed
+export function draftName (draft: ResumeDraft): string {
+  const lines = draft.sections.flatMap((s) => s.entries.flatMap((e) => e.lines)).filter(inResume)
+  const name = lines.find((l) => l.key === 'name')
+  if (name) return name.text.trim()
+  return nameInLine(lines.find((l) => l.key === 'L1')?.text ?? '')
 }
 
 // --- Word diff ---------------------------------------------------------------------------------

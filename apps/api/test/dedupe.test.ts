@@ -114,7 +114,8 @@ describe('the same job from two sources', () => {
     await runIngestion([aggregator, board], { logger: silent })
     assert.equal((await listed('Handover Labs')).length, 1)
 
-    await db.execute("UPDATE jobs SET closed_at = '2026-10-30T00:00:00Z' WHERE source = 'handover-board'")
+    // Closed yesterday: a run deletes jobs closed long ago
+    await db.execute({ sql: "UPDATE jobs SET closed_at = ? WHERE source = 'handover-board'", args: [new Date(Date.now() - 86_400_000).toISOString()] })
     await runIngestion([], { logger: silent })
 
     const copy = await rowBySource('handover-aggregator', 'agg-2')

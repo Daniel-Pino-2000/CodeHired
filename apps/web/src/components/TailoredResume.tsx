@@ -1,13 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
+import { useResumeDraft, type DraftState } from '../hooks/useResumeDraft.ts'
 import type { GapQuestion, ResumeChanges, TailorSource } from '../services/agent.ts'
-import { ApiError } from '../services/api.ts'
 import { recordOutcomes, resumeOutcomes, type FeedbackTarget } from '../services/feedback.ts'
-import { getResumeText, getReviewedResume } from '../services/resume.ts'
-import { signOutOn401 } from '../store/authStore.ts'
 import { buildDocument, saveFile, type DocumentFormat, type PlainDocument } from '../utils/documents.ts'
-import { draftParagraphs, linesDraft, structuredDraft, type ResumeDraft } from '../utils/resumeDraft.ts'
-import { contactLines, joinWrapped, matchesReviewed, matchesSources, resumeLines, sourceMap } from '../utils/tailorExport.ts'
+import { draftParagraphs, type ResumeDraft } from '../utils/resumeDraft.ts'
+import { sourceMap } from '../utils/tailorExport.ts'
 import { ResumeEditor } from './ResumeEditor.tsx'
 import styles from './TailorApplication.module.css'
 
@@ -93,8 +91,8 @@ export function Sources ({ ids, sources }: { ids: string[], sources: Map<string,
 const FORMATS: DocumentFormat[] = ['docx', 'pdf']
 
 // "DOCX" and "PDF" buttons that build a file and download it. `make` gives the document, or
-// throws an Error whose message is shown.
-export function Downloads ({ label, fileName, make }: { label: string, fileName: string, make: () => Promise<PlainDocument> }) {
+// throws an Error whose message is shown. `waiting`: what it needs is still loading.
+export function Downloads ({ label, fileName, make, waiting = false }: { label: string, fileName: string, make: () => Promise<PlainDocument>, waiting?: boolean }) {
   const [busy, setBusy] = useState<DocumentFormat | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -119,7 +117,7 @@ export function Downloads ({ label, fileName, make }: { label: string, fileName:
           type='button'
           className='button button-secondary'
           onClick={() => download(format)}
-          disabled={busy !== null}
+          disabled={waiting || busy !== null}
           aria-label={`${label} as ${format.toUpperCase()}`}
         >
           {busy === format ? 'Making…' : format.toUpperCase()}
@@ -130,53 +128,6 @@ export function Downloads ({ label, fileName, make }: { label: string, fileName:
   )
 }
 
-// A resume or its review that is gone (404) means it changed since the result was written
-async function unlessGone<T> (read: Promise<T>, changed: string): Promise<T> {
-  try {
-    return await read
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) throw new Error(changed, { cause: error })
-    throw error
-  }
-}
-
-// The full rewritten resume: the resume the result was written from (the structured one the user
-// reviewed, or the file's stored text), checked against what the result cites, with every change
-// in place
-async function loadDraft (result: ResumeChanges, changed: string): Promise<ResumeDraft> {
-  if (result.resume_reviewed_at !== null) {
-    const [reviewed, file] = await Promise.all([unlessGone(getReviewedResume(), changed), unlessGone(getResumeText(), changed)])
-    if (!matchesReviewed(reviewed, result)) throw new Error(changed)
-    return structuredDraft(reviewed.resume, contactLines(file.text, reviewed.resume.name), result.suggestions)
-  }
-  const resume = await unlessGone(getResumeText(), changed)
-  const lines = resumeLines(resume.text)
-  if (!matchesSources(lines, result.sources)) throw new Error(changed)
-  return linesDraft(joinWrapped(lines, result), result.suggestions)
-}
-
-type DraftState = { status: 'loading' } | { status: 'ready', draft: ResumeDraft } | { status: 'error', message: string }
-
-// `ready`: a draft the page has already (the sample demo, #230): nothing is loaded
-function useResumeDraft (result: ResumeChanges, changed: string, ready?: ResumeDraft) {
-  const [state, setState] = useState<DraftState>(ready ? { status: 'ready', draft: ready } : { status: 'loading' })
-  const given = ready !== undefined
-  useEffect(() => {
-    if (given) return
-    let current = true
-    loadDraft(result, changed)
-      .then((draft) => { if (current) setState({ status: 'ready', draft }) })
-      .catch((error: unknown) => {
-        if (!current) return
-        if (signOutOn401(error)) return
-        setState({ status: 'error', message: error instanceof Error && error.message ? error.message : "Couldn't load your resume. Try again." })
-      })
-    return () => { current = false }
-  }, [result, changed, given])
-  const setDraft = (draft: ResumeDraft) => setState({ status: 'ready', draft })
-  return [state, setDraft] as const
-}
-
 interface TailoredResumeProps {
   result: ResumeChanges
   title: string
@@ -184,17 +135,17 @@ interface TailoredResumeProps {
   fileName: string
   // Shown when the resume changed since the result was written: what to do again
   changed: string
+  // The full resume as it stands, with the user's edits (hooks/useResumeDraft.ts)
+  draft: DraftState
+  onDraftChange: (draft: ResumeDraft) => void
   // What the changed side of the editor is called
   label?: string
-  // The draft, when the page has it already; otherwise it's loaded from the user's resume
-  draft?: ResumeDraft
   // Where a download records what the user did with each suggestion (#234); none in the sample demo
   feedback?: FeedbackTarget
 }
 
 // The full rewritten resume, to edit and download
-export function TailoredResume ({ result, title, fileName, changed, label, draft: ready, feedback }: TailoredResumeProps) {
-  const [draft, setDraft] = useResumeDraft(result, changed, ready)
+export function TailoredResume ({ result, title, fileName, changed, draft, onDraftChange, label, feedback }: TailoredResumeProps) {
   const sources = sourceMap(result)
 
   const resume = async (): Promise<PlainDocument> => {
@@ -225,12 +176,18 @@ export function TailoredResume ({ result, title, fileName, changed, label, draft
       {draft.status === 'error' && <p role='alert' className={styles.error}>{draft.message}</p>}
       {draft.status === 'ready' && (
         <>
-          <ResumeEditor draft={draft.draft} onChange={setDraft} renderSources={renderSources} label={label} />
+          <ResumeEditor draft={draft.draft} onChange={onDraftChange} renderSources={renderSources} label={label} />
           <Downloads label='Download this resume' fileName={fileName} make={resume} />
         </>
       )}
     </section>
   )
+}
+
+// The same for a page that shows nothing else from the resume: it loads the draft itself
+export function LoadedTailoredResume (props: Omit<TailoredResumeProps, 'draft' | 'onDraftChange'>) {
+  const [draft, setDraft] = useResumeDraft(props.result, props.changed)
+  return <TailoredResume {...props} draft={draft} onDraftChange={setDraft} />
 }
 
 // What the checks took out, and why

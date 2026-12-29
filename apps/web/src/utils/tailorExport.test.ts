@@ -7,7 +7,9 @@ import {
   letterParagraphs,
   matchesReviewed,
   matchesSources,
-  resumeLines
+  nameInLine,
+  resumeLines,
+  signedClosing
 } from './tailorExport.ts'
 
 const RESUME = [
@@ -112,6 +114,44 @@ test('letterParagraphs: greeting, paragraphs and closing, empty parts left out',
     closing: 'Sincerely,\nAda'
   }
   expect(letterParagraphs(result)).toEqual(['Dear Hiring Manager,', 'First.', 'Sincerely,\nAda'])
+})
+
+test('signedClosing: the name on the next line, and nothing added without one (#346)', () => {
+  expect(signedClosing('Sincerely,', 'Ada Lovelace')).toBe('Sincerely,\nAda Lovelace')
+  expect(signedClosing('Sincerely,', '')).toBe('Sincerely,')
+  expect(signedClosing('Sincerely,', '  ')).toBe('Sincerely,')
+})
+
+describe("nameInLine: the name on a file's first line (#346)", () => {
+  test.each([
+    ['Ada Lovelace', 'Ada Lovelace'],
+    ['ADA LOVELACE', 'ADA LOVELACE'],
+    ['Ada B. Lovelace', 'Ada B. Lovelace'],
+    ['J.R. Hartwell', 'J.R. Hartwell'],
+    ["Siobhán O'Fictional-Smythe", "Siobhán O'Fictional-Smythe"],
+    ['Joana de la Torre', 'Joana de la Torre'],
+    ['Lars van der Berg', 'Lars van der Berg'],
+    ['Ada Lovelace, PhD', 'Ada Lovelace'],
+    ['Ada Lovelace | ada@example.com | +1 555 123 4567', 'Ada Lovelace'],
+    ['Ada Lovelace ada@example.com', 'Ada Lovelace'],
+    ['Ada Lovelace (555) 123-4567', 'Ada Lovelace'],
+    ['Ada Lovelace linkedin.com/in/ada', 'Ada Lovelace'],
+    ['Ada Lovelace – Backend Engineer', 'Ada Lovelace'],
+    ['Ada Lovelace, Backend Engineer', 'Ada Lovelace'],
+    ['Ada Lovelace | Austin, TX', 'Ada Lovelace']
+  ])('%s', (line, name) => {
+    expect(nameInLine(line)).toBe(name)
+  })
+
+  test.each([
+    '', 'Resume', 'RESUME', 'Curriculum Vitae', 'Résumé of Ada Lovelace', 'Professional Summary', 'Work Experience',
+    'Backend Engineer', 'Senior Software Developer', 'Full-Stack Developer', 'Frontend Lead', 'Data Scientist | Python', 'Machine Learning',
+    'ada@example.com', 'Ada', 'ada lovelace', '+1 555 123 4567', 'linkedin.com/in/ada', 'https://example.com/Ada',
+    'Austin, TX', 'New York, NY', 'New York', 'Cedar Rapids, IA 52401', 'State University', 'Initech Inc.',
+    'Backend Engineer, Initech, 2020 - 2024', '- Built Python APIs on AWS', '• Ada Lovelace', 'I build APIs for a living'
+  ])('no clear name: %s', (line) => {
+    expect(nameInLine(line)).toBe('')
+  })
 })
 
 const REVIEWED: ReviewedResume = {

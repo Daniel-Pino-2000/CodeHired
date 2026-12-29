@@ -3,11 +3,12 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import type { Tailoring } from '../services/agent.ts'
 import type { TailorState } from '../hooks/useFromState.ts'
 import { feedbackTarget, letterOutcomes, recordOutcomes, recordRegenerated, type FeedbackTarget } from '../services/feedback.ts'
+import { useResumeDraft } from '../hooks/useResumeDraft.ts'
 import { useTailoring } from '../hooks/useTailoring.ts'
 import { useAuthStore } from '../store/authStore.ts'
 import { loginPath } from '../utils/auth.ts'
-import type { ResumeDraft } from '../utils/resumeDraft.ts'
-import { letterParagraphs, sourceMap } from '../utils/tailorExport.ts'
+import { draftName, type ResumeDraft } from '../utils/resumeDraft.ts'
+import { letterParagraphs, signedClosing, sourceMap } from '../utils/tailorExport.ts'
 import { RateResult } from './RateResult.tsx'
 import { Downloads, GapQuestionsForm, RemovedByChecks, Sources, TailoredResume } from './TailoredResume.tsx'
 import styles from './TailorApplication.module.css'
@@ -33,14 +34,19 @@ interface TailoringResultProps {
 }
 
 // The cover letter, the tailored resume and what the checks removed
-export function TailoringResult ({ result, onEdit, draft, feedback }: TailoringResultProps) {
+export function TailoringResult ({ result, onEdit, draft: ready, feedback }: TailoringResultProps) {
+  const [draft, setDraft] = useResumeDraft(result, RESUME_CHANGED, ready)
   const sources = sourceMap(result)
   const [copied, setCopied] = useState(false)
   const [paragraphs, setParagraphs] = useState<LetterPart[]>(() =>
     result.cover_letter.map((p) => ({ text: p.text, original: p.text, sources: p.sources })))
   const [editingLetter, setEditingLetter] = useState(false)
 
-  const letterText = () => letterParagraphs({ ...result, cover_letter: paragraphs })
+  // The model never gets the name: the letter is signed here, with the tailored resume's (#346).
+  // It isn't copied or downloaded before the resume is in, or it would go out unsigned.
+  const closing = signedClosing(result.closing, draft.status === 'ready' ? draftName(draft.draft) : '')
+  const loading = draft.status === 'loading'
+  const letterText = () => letterParagraphs({ ...result, cover_letter: paragraphs, closing })
   const editedParagraphs = paragraphs.filter((p) => p.text.trim() !== p.original.trim()).length
 
   // The letter's paragraphs as the user takes them, anonymously; never waited for
@@ -72,7 +78,7 @@ export function TailoringResult ({ result, onEdit, draft, feedback }: TailoringR
               <button type='button' className='button button-secondary' onClick={() => setEditingLetter(!editingLetter)}>
                 {editingLetter ? 'Done editing' : 'Edit the letter'}
               </button>
-              <button type='button' className='button button-secondary' onClick={copy}>
+              <button type='button' className='button button-secondary' onClick={copy} disabled={loading}>
                 {copied ? 'Copied' : 'Copy letter'}
               </button>
             </div>
@@ -106,7 +112,7 @@ export function TailoringResult ({ result, onEdit, draft, feedback }: TailoringR
                   </div>
                 )
               })}
-              <p>{result.closing}</p>
+              <p className={styles.closing}>{closing}</p>
             </div>
             )}
         {result.cover_letter.length > 0 && (
@@ -114,11 +120,12 @@ export function TailoringResult ({ result, onEdit, draft, feedback }: TailoringR
             label={editedParagraphs > 0 ? 'Download the letter with your edits' : 'Download the letter'}
             fileName='cover-letter'
             make={letter}
+            waiting={loading}
           />
         )}
       </section>
 
-      <TailoredResume result={result} title='Your tailored resume' fileName='resume-tailored' changed={RESUME_CHANGED} draft={draft} feedback={feedback} />
+      <TailoredResume result={result} title='Your tailored resume' fileName='resume-tailored' changed={RESUME_CHANGED} draft={draft} onDraftChange={setDraft} feedback={feedback} />
 
       <RemovedByChecks result={result} />
 

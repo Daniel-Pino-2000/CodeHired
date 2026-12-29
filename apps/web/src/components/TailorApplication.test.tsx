@@ -219,9 +219,58 @@ describe('TailorApplication', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Download the letter as DOCX' }))
     await userEvent.click(screen.getByRole('button', { name: 'Download the letter as PDF' }))
 
-    const letter = { title: 'Cover letter', paragraphs: ['Dear Hiring Manager,', 'At Initech I built Python APIs on AWS.', 'Sincerely,'] }
+    const letter = { title: 'Cover letter', paragraphs: ['Dear Hiring Manager,', 'At Initech I built Python APIs on AWS.', 'Sincerely,\nAda Lovelace'] }
     expect(vi.mocked(buildDocument).mock.calls).toEqual([['docx', letter], ['pdf', letter]])
     expect(vi.mocked(saveFile).mock.calls.map(([, name]) => name)).toEqual(['cover-letter.docx', 'cover-letter.pdf'])
+  })
+
+  // #346: the model never gets the name, so the page signs the letter with the tailored resume's
+  const letterEnd = async () => {
+    const button = screen.getByRole('button', { name: 'Copy letter' })
+    await waitFor(() => { expect(button).toBeEnabled() })
+    const writeText = vi.fn<Clipboard['writeText']>(async () => {})
+    vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }))
+    await userEvent.click(button)
+    const copied = String(writeText.mock.calls.at(-1)?.[0])
+    expect(screen.getByText(/^Sincerely,/).textContent).toBe(copied.split('\n\n').at(-1))
+    return copied.split('\n\n').at(-1)
+  }
+
+  test.each([
+    ["the file's first line", 'Ada Lovelace | ada@example.com', RESULT, null, 'Sincerely,\nAda Lovelace'],
+    ['a first line that is a job title', 'Backend Engineer', RESULT, null, 'Sincerely,'],
+    ['the reviewed name', 'Backend Engineer', STRUCTURED_RESULT, REVIEWED, 'Sincerely,\nAda Lovelace'],
+    ['a reviewed resume with no name', 'Ada Lovelace', STRUCTURED_RESULT, { ...REVIEWED, resume: { ...REVIEWED.resume, name: '' } }, 'Sincerely,']
+  ])('signs the letter on the page and in the copy: %s', async (_name, first, result, reviewed, end) => {
+    const fetch = await showResult(RESUME_TEXT.replace('Ada Lovelace', first), result, reviewed)
+    expect(await letterEnd()).toBe(end)
+    // The name goes nowhere: not to the agent, not with the feedback
+    const sent = fetch.mock.calls.map((call) => JSON.stringify(call))
+    expect(sent.join()).not.toContain('Lovelace')
+  })
+
+  test('a letter whose resume changed since is not signed, and can still be copied', async () => {
+    await showResult(null)
+    expect(await letterEnd()).toBe('Sincerely,')
+  })
+
+  test("the letter isn't taken before the resume that signs it is in", async () => {
+    let arrive = () => {}
+    const waiting = new Promise<void>((resolve) => { arrive = resolve })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/agent/tailor/questions')) return json({ ...QUESTIONS, questions: [] })
+      if (url.endsWith('/agent/tailor')) return json(RESULT)
+      await waiting
+      return json({ fileName: 'cv.pdf', uploadedAt: 'x', text: RESUME_TEXT, truncated: false })
+    }))
+    renderPanel()
+    await userEvent.click(screen.getByRole('button', { name: 'Tailor my application' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Write my cover letter' }))
+    expect(await screen.findByRole('button', { name: 'Copy letter' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Download the letter as PDF' })).toBeDisabled()
+
+    arrive()
+    expect(await letterEnd()).toBe('Sincerely,\nAda Lovelace')
   })
 
   test('shows the full tailored resume with every change in place, and downloads what it shows', async () => {
@@ -316,7 +365,7 @@ describe('TailorApplication', () => {
 
     expect(screen.getByText('Your edit, not checked.')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Download the letter with your edits as PDF' }))
-    expect(buildDocument).toHaveBeenCalledWith('pdf', { title: 'Cover letter', paragraphs: ['Dear Hiring Manager,', 'At Initech I built APIs.', 'Sincerely,'] })
+    expect(buildDocument).toHaveBeenCalledWith('pdf', { title: 'Cover letter', paragraphs: ['Dear Hiring Manager,', 'At Initech I built APIs.', 'Sincerely,\nAda Lovelace'] })
 
     await userEvent.click(screen.getByRole('button', { name: 'Undo my edit' }))
     expect(screen.getByText('At Initech I built Python APIs on AWS.')).toBeInTheDocument()
