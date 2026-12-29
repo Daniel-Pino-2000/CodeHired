@@ -79,10 +79,10 @@ describe('pnpm companies:check', () => {
   })
 
   test('adds boards grouped by platform and sorted by name, in the hand-written format', async () => {
-    const merged = mergeCompanies(COMPANIES, [company('workable', 'zeta', 'Zeta'), company('greenhouse', 'aaa', 'AAA Labs')])
+    const merged = mergeCompanies(COMPANIES, [company('workable', 'zeta', 'Zeta'), company('greenhouse', '000', '000 Labs')])
 
     assert.equal(merged.length, COMPANIES.length + 2)
-    assert.equal(merged[0].name, 'AAA Labs')
+    assert.equal(merged[0].name, '000 Labs')
     assert.equal(merged.at(-1)!.name, 'Zeta')
     const platforms = merged.map((entry) => ATS_PLATFORMS.indexOf(entry.ats))
     assert.deepEqual(platforms, [...platforms].sort((a, b) => a - b))
