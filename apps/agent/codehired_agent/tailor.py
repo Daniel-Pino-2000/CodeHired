@@ -2068,8 +2068,7 @@ def _whole_letter(
         body = [[apply], *body]
 
     # A line the letter cites but tells little of can still be told
-    said = content_words(" ".join(s.text for g in body for s in g if not s.claims_nothing))
-    spare = [s for s in lines if s is not None and _is_new(s.text, said)]
+    spare = _untold(body, lines)
     missing = LEAST_WORK - sum(_is_work(s) for g in body for s in g)
     told = {s.about.id for g in body for s in g if _is_work(s) and s.about}
     if missing > 0:
@@ -2091,6 +2090,10 @@ def _whole_letter(
     if not any(s.job for g in body for s in g):
         body = _with_the_need(body, posting, company)
     body = _with_more_work(body, posting, lines)
+    # What the job needs stands with the work that answers it, not in a paragraph of its own
+    for n in range(len(body) - 2, 0, -1):
+        if all(s.job for s in body[n]):
+            body[n : n + 2] = [[*body[n], *body[n + 1]]]
 
     if not any(calls_to_action(s.text) for s in close):
         about = next((s.about for g in body for s in g if _is_work(s) and s.about), None)
@@ -2109,6 +2112,19 @@ def _is_new(text: str, said: Set[str]) -> bool:
     return len(words & said) < len(words) / 2
 
 
+def _untold(
+    body: Sequence[Sequence[_Sentence]], lines: Sequence[_Sentence | None]
+) -> list[_Sentence]:
+    """The resume's lines that would tell the letter's reader something new."""
+    told = [s.text for g in body for s in g if not s.claims_nothing]
+    said = content_words(" ".join(told))
+    return [
+        s
+        for s in lines
+        if s is not None and _is_new(s.text, said) and not tells_again(s.text, told)
+    ]
+
+
 def _with_more_work(
     body: list[list[_Sentence]], posting: Posting, lines: Sequence[_Sentence | None]
 ) -> list[list[_Sentence]]:
@@ -2121,8 +2137,7 @@ def _with_more_work(
         text = " ".join(s.text for g in body for s in g)
         if len(text.split()) >= LEAST_LETTER_WORDS:
             break
-        said = content_words(" ".join(s.text for g in body for s in g if not s.claims_nothing))
-        spare = [s for s in known if _is_new(s.text, said)]
+        spare = _untold(body, known)
         shown = set(named_skills(text))
         # One that shows a technology the letter hasn't named says more than another of the same
         close = [s for s in spare if asks_for(posting, s.text)]

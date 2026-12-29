@@ -738,3 +738,29 @@ async def test_a_short_resume_isnt_told_whole() -> None:
     text = " ".join(p.text for p in result.cover_letter)
 
     assert "also calls for" not in text
+
+
+async def test_a_need_stands_with_the_work_that_answers_it() -> None:
+    result, _ = await write(
+        *SHORT[:2],
+        ("The role calls for Django services.", ["L3"]),
+        ("I rewrote Mars rovers.", ["L3"]),
+        ("I built the Django REST APIs of the tracking team.", ["L3"]),
+        ("At Pinecrest Health, I maintained a Flask service for appointment reminders.", ["L7"]),
+        SHORT[-1],
+        wrong=["Mars"],
+    )
+
+    alone = [p.text for p in result.cover_letter if p.text == "The role calls for Django services."]
+    assert alone == []
+
+
+async def test_a_line_code_adds_doesnt_repeat_a_result() -> None:
+    result, _ = await write(
+        SHORT[0],
+        ("At Brightline Logistics, I sped a report up from 6 hours to 50 minutes.", ["L4"]),
+        SHORT[-1],
+    )
+    text = " ".join(p.text for p in result.cover_letter)
+
+    assert text.count("50 minutes") == 1

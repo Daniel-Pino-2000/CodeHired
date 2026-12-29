@@ -515,6 +515,8 @@ services, and at Hooli I built..."):
   catch made-up answers", the model wrote "zero fabricated answers" of a line that says "0 made-up
   quotes", and the verifier passed it. When the thing counted is the posting's word and no line
   counts it, that clause is cut, or the sentence or resume change removed.
+- **A resume line keeps its verb.** A change that turns "Wrote Cypress tests" into "Cypress tests were
+  written" is removed: it hides who did the work.
 
 **It stays a letter when something is removed** (`_whole_letter`). Code gives back what is missing,
 in words that claim nothing new: the opening ("I am applying for the X role at Y."), up to three of
@@ -522,7 +524,9 @@ the resume's own lines as sentences when fewer than two about the candidate's wo
 two of the next closest job or project when the letter tells of only one, "The role calls for X and
 Y." with technologies both the posting and the letter's work name, and the close. When the work a
 sentence about the job introduced is removed, what the company does moves before other work, and a
-need goes.
+need goes. A letter under 200 words, of a resume that has plenty left, gets up to three more lines
+that show a technology the posting asks for (`_with_more_work`); at least half of the resume's lines
+always stay out. A short resume gives a short letter.
 
 **A long posting** keeps the sentence that says what the company does ("Acme builds...") when it is
 cut to fit the minute's tokens (`tools/posting.py`), so the letter has something to say of it.
