@@ -109,6 +109,24 @@ test('a line break inside a paragraph is one in the PDF', async () => {
   expect(await pdfLines({ title: 'Resume', paragraphs: ['● Built A\n  ● Built B'] })).toEqual(['• Built A', '• Built B'])
 })
 
+// #347: the agent gives plain hyphens. The Word file adds none of its own, puts a change in the place
+// of a line that has an odd one, and leaves the user's other lines as they wrote them
+test('a keyword is found in the text of the Word file', async () => {
+  const lines = resumeLines('- Built event\u2011driven APIs\n- Wrote tool\u2011calling agents')
+  const draft = linesDraft(lines, [
+    { id: 'S1', kind: 'replace', sources: ['L1'], replaces: 'L1', after: '', text: 'Built Python APIs, event-driven', skills: [], why: '' }
+  ])
+  const textOf = async (paragraphs: PlainDocument['paragraphs']) => {
+    const xml = strFromU8(unzipSync(await bytesOf(await toDocx({ title: 'Resume', paragraphs })))['word/document.xml'] ?? new Uint8Array())
+    return Array.from(xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g), (m) => m[1])
+  }
+  expect(await textOf(draftParagraphs(draft))).toEqual(['- Built Python APIs, event-driven', '- Wrote tool\u2011calling agents'])
+  const letter = letterParagraphs({
+    greeting: 'Dear Hiring Manager,', cover_letter: [{ text: 'I build tool-calling agents.', sources: [] }], closing: 'Sincerely,'
+  })
+  expect(await textOf(letter)).toContain('I build tool-calling agents.')
+})
+
 // #346
 test.each([['Ada Lovelace', ['Sincerely,', 'Ada Lovelace']], ['', ['Sincerely,']]])('the letter signed "%s" in the Word file and the PDF', async (name, end) => {
   const paragraphs = letterParagraphs({

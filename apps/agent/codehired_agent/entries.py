@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from codehired_agent.claims import Problem, Source, content_words, plain_hyphens, problems
+from codehired_agent.claims import Problem, Source, content_words, plain_characters, problems
 from codehired_agent.models import StructuredResume
 from codehired_agent.periods import RANGE
 from codehired_agent.resume_parse import (
@@ -120,7 +120,7 @@ _GENERIC = re.compile(
 
 
 def _pattern(names: Sequence[str]) -> re.Pattern[str] | None:
-    names = [plain_hyphens(n) for n in names if n]
+    names = [plain_characters(n) for n in names if n]
     if not names:
         return None
     # A one-word name keeps its capital: "Square" the employer isn't "square"
@@ -300,7 +300,7 @@ def _school(line: Line) -> Entry | None:
     """The school a line gives by itself: "Full-Stack Bootcamp, CodeForge Academy, 2025". Not one
     that gives a job there too."""
     text = line.text.partition(":")[2] if _labelled(line.text) else line.text
-    parts = [p.strip(" ()|,–—-") for p in _PARTS.split(plain_hyphens(text))]
+    parts = [p.strip(" ()|,–—-") for p in _PARTS.split(plain_characters(text))]
     named = [p for p in parts if SCHOOL.search(p) and p[:1].isupper() and len(p.split()) <= 8]
     if not named or JOB_WORD.search(text):
         return None
@@ -359,7 +359,7 @@ def _file_entry(
     header: list[Line], body: list[Line], section: str, above: Entry | None
 ) -> Entry | None:
     ids = frozenset(line.id for line in [*header, *body])
-    texts = [plain_hyphens(line.text) for line in header]
+    texts = [plain_characters(line.text) for line in header]
     # The line with the dates speaks for the entry; without dates, the first
     main = next((line for line in header if RANGE.search(line.text)), header[0])
     others = tuple(line.id for line in header if line.id != main.id)
@@ -429,7 +429,7 @@ class Entries:
         """The entries a sentence names, by employer, school or project; of an employer with
         several roles, the one whose title it gives too. Without one of those, by a role's title,
         only in "As a Programming Tutor, I...": "I am a software engineer" is about no one role."""
-        text = plain_hyphens(text)
+        text = plain_characters(text)
         by_name = [e for e in self.all if (p := self._names[e.id]) and p.search(text)]
         by_title = self.titled(text)
         both = [e for e in by_name if e in by_title]
@@ -443,7 +443,7 @@ class Entries:
 
     def titled(self, text: str) -> list[Entry]:
         """The roles whose title a sentence gives."""
-        text = plain_hyphens(text)
+        text = plain_characters(text)
         return [e for e in self.all if (p := self._titles.get(e.id)) and p.search(text)]
 
     def _as_a(self, entry: Entry, text: str) -> bool:
@@ -452,9 +452,9 @@ class Entries:
 
     def schools_not_jobs(self, answers: Sequence[Source] = ()) -> list[Entry]:
         """The schools nothing in the resume or the answers says the candidate worked at."""
-        texts = [plain_hyphens(s.text) for s in (*self._sources.values(), *answers)]
+        texts = [plain_characters(s.text) for s in (*self._sources.values(), *answers)]
         roles = [
-            plain_hyphens(s.text) for e in self.all if e.kind == "role" for s in self.sources(e)
+            plain_characters(s.text) for e in self.all if e.kind == "role" for s in self.sources(e)
         ]
         found: list[Entry] = []
         for entry in self.all:
@@ -490,7 +490,7 @@ class Entries:
         texts += [
             s.text
             for s in self._sources.values()
-            if any(p.search(plain_hyphens(s.text)) for p in patterns)
+            if any(p.search(plain_characters(s.text)) for p in patterns)
         ]
         missing = problems(text, [*texts, *(s.text for s in also)], extra)
         # A role with no clear employer may be one of these homes' own
@@ -510,13 +510,13 @@ class Entries:
     def main(self, text: str) -> Entry | None:
         """The one entry whose line a sentence retells: the one it shares the most words with, by
         a clear margin; None when it isn't clear."""
-        words = content_words(plain_hyphens(text))
+        words = content_words(plain_characters(text))
         best: list[tuple[int, Entry]] = []
         for entry in self.all:
             lines = [s for s in self.sources(entry)]
             best.append(
                 (
-                    max(len(words & content_words(plain_hyphens(s.text))) for s in lines),
+                    max(len(words & content_words(plain_characters(s.text))) for s in lines),
                     entry,
                 )
             )

@@ -1504,3 +1504,116 @@ async def test_a_city_is_no_employer() -> None:
     assert [p.text for p in result.cover_letter] == [
         "I am a Junior Software Engineer in Tampa, FL."
     ]
+
+
+# --- Lookalike characters (#347) ---------------------------------------------------------------
+
+_ODD = re.compile("[\u00a0\u00ad\u200b-\u200f\u2010\u2011\u202f\u2060\u2212\ufeff]")
+
+
+def _odd_resume() -> ReviewedResume:
+    """A reviewed resume whose user wrote such characters in their own lines."""
+    reviewed = REVIEWED.model_copy(deep=True)
+    role = reviewed.resume.experience[0]
+    role.company = "Hooli\u2011Labs"
+    role.bullets[0].text = "Built event\u2011driven Python APIs on Kuber\u00adnetes for 40 teams"
+    return reviewed
+
+
+async def test_what_the_model_wrote_has_plain_characters_everywhere() -> None:
+    provider = ScriptedProvider(
+        [
+            letter(
+                ("At Initech I built low\u2011latency Python REST\u00a0APIs on A\u200bWS.", ["b2"]),
+                ("I led 9 multi\u2011region launches.", ["b2"]),
+                suggestions=[
+                    {
+                        "sources": ["b2"],
+                        "text": "Built Python REST\u202fAPIs \u2013 on AWS Lam\u00adbda \u2014 "
+                        "serving 3 million requests a day, end\u2010to\u2010end",
+                        "why": "Event\u2011driven work",
+                    },
+                    {"sources": ["b3"], "text": "Cut Postgres query time by 35%, well\u2011tuned"},
+                ],
+            ),
+            verdicts(("C1", True, ""), ("S1", True, ""), ("S2", False, "well\u2011tuned")),
+        ]
+    )
+
+    result = await tailor(provider, JOB, RESUME, reviewed=REVIEWED, token_budget=50_000)
+
+    assert [p.text for p in result.cover_letter] == [
+        "At Initech I built low-latency Python REST APIs on AWS."
+    ]
+    # The dashes of a sentence stay
+    assert [(s.text, s.why) for s in result.suggestions] == [
+        (
+            "Built Python REST APIs \u2013 on AWS Lambda \u2014 serving 3 million requests a day, "
+            "end-to-end",
+            "Event-driven work",
+        )
+    ]
+    assert [r.text for r in result.removed] == [
+        "I led 9 multi-region launches.",
+        "Cut Postgres query time by 35%, well-tuned",
+    ]
+    assert not _ODD.search(result.model_dump_json())
+    # The verifier read the text that is shown
+    assert not _ODD.search(provider.requests[-1].messages[-1].content)
+
+
+async def test_a_line_the_user_wrote_with_odd_characters_still_backs_its_new_wording() -> None:
+    reviewed = _odd_resume()
+    line = reviewed.resume.experience[0].bullets[0].text
+    result = await written(
+        "At Hooli-Labs, I built event-driven Python APIs on Kubernetes for 40 teams.",
+        suggestions=[
+            {
+                "sources": ["b2"],
+                "text": "Built Python APIs, event\u2011driven, on Kubernetes for 40 teams",
+                "why": "Python first",
+            }
+        ],
+        reviewed=reviewed,
+    )
+
+    assert result.removed == []
+    assert [p.text for p in result.cover_letter] == [
+        "At Hooli-Labs, I built event-driven Python APIs on Kubernetes for 40 teams."
+    ]
+    assert [(s.replaces, s.text) for s in result.suggestions] == [
+        ("b2", "Built Python APIs, event-driven, on Kubernetes for 40 teams")
+    ]
+    # The line it came from is shown as the user wrote it
+    assert line in [s.text for s in result.sources]
+
+
+async def test_the_users_own_line_with_only_its_characters_changed_is_no_change() -> None:
+    result = await written(
+        "I build software.",
+        suggestions=[
+            {
+                "sources": ["b2"],
+                "text": "Built event-driven Python APIs on Kubernetes for 40 teams",
+                "why": "x",
+            }
+        ],
+        reviewed=_odd_resume(),
+    )
+    assert result.suggestions == []
+    assert [r for r in result.removed if r.part == "suggestion"] == []
+
+
+async def test_a_place_code_writes_into_the_letter_has_plain_characters() -> None:
+    reviewed = _odd_resume()
+    [role] = reviewed.resume.experience
+    other = role.model_copy(update={"id": "r2", "company": "Initech"}, deep=True)
+    other.bullets = [role.bullets[1].model_copy(update={"id": "b9", "text": "Tuned SQL queries"})]
+    reviewed.resume.experience.append(other)
+    result = await written(
+        "At Initech, I tuned SQL queries.",
+        "I built event-driven Python APIs on Kubernetes for 40 teams.",
+        reviewed=reviewed,
+    )
+    assert not _ODD.search(" ".join(p.text for p in result.cover_letter))
+    assert any("Hooli-Labs" in p.text for p in result.cover_letter)
