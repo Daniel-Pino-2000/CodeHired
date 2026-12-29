@@ -28,7 +28,10 @@ export interface DatabaseStats {
   listed: number
   duplicates: number
   closed: number
+  // The database file
   bytes: number | null
+  // The part of it that holds nothing and is filled again before the file grows; null when unknown
+  freeBytes: number | null
   sources: SourceStats[]
 }
 
@@ -595,12 +598,20 @@ export class JobModel {
     } catch {
       // Not every libSQL server exposes the pragmas
     }
+    let freeBytes: number | null = null
+    try {
+      const { rows: [free] } = await db.execute('SELECT freelist_count * page_size AS bytes FROM pragma_freelist_count(), pragma_page_size()')
+      freeBytes = Number(free.bytes)
+    } catch {
+      // As above
+    }
     return {
       total: Number(counts.total),
       listed: Number(counts.listed),
       duplicates: Number(counts.duplicates),
       closed: Number(counts.closed),
       bytes,
+      freeBytes,
       sources: await JobModel.statsBySource(toIsoSeconds(new Date(now.getTime() - DAY_MS)))
     }
   }

@@ -40,7 +40,9 @@ export function formatNotDueLine ({ source, dueAt }: NotDue) {
 
 function describeDatabase (stats: DatabaseStats) {
   const size = stats.bytes === null ? 'size unknown' : `${formatBytes(stats.bytes)} of the ${formatBytes(FREE_STORAGE_BYTES)} free tier`
-  return `${stats.listed} jobs listed, ${stats.duplicates} duplicates, ${stats.closed} closed (${stats.total} rows), ${size}`
+  // Deleting data leaves room inside the file, which does not shrink (#354)
+  const reusable = stats.bytes !== null && stats.freeBytes ? ` (${formatBytes(stats.freeBytes)} of it empty, reused first)` : ''
+  return `${stats.listed} jobs listed, ${stats.duplicates} duplicates, ${stats.closed} closed (${stats.total} rows), ${size}${reusable}`
 }
 
 // Early enough to act before the database is full: it grew 55 MB a day when this was set (#354)

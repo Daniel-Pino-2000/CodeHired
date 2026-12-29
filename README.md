@@ -301,12 +301,13 @@ pnpm ingest --due              # only the sources whose terms allow another run 
 
 ### Embeddings
 
-Search by meaning and resume matching (#233) compare vectors, not words. A small open sentence model, `all-MiniLM-L6-v2` (8-bit ONNX, 384 numbers per text), turns each job's title, skills and the start of its description into a vector; `pnpm embed` stores them in Turso as `F32_BLOB(384)` with a cosine vector index (`libsql_vector_idx`, migration `027_embeddings.sql`), and a query finds the nearest jobs with `vector_top_k` before the filters apply. A job is embedded again only when its content changes. A resume is embedded in pieces of up to 254 tokens, averaged, and stored until it changes.
+Search by meaning and resume matching (#233) compare vectors, not words. A small open sentence model, `all-MiniLM-L6-v2` (8-bit ONNX, 384 numbers per text), turns each job's title, skills and the start of its description into a vector; `pnpm embed` stores them in Turso as `F32_BLOB(384)` (migration `027_embeddings.sql`), and a query is compared with every vector (`vector_distance_cos`) to find the nearest jobs before the filters apply. A job is embedded again only when its content changes. A resume is embedded in pieces of up to 254 tokens, averaged, and stored until it changes.
 
 - **Search by meaning** (`GET /jobs?mode=semantic&text=...`) fuses the jobs closest to the text with the keyword matches (reciprocal rank fusion): meaning finds "protect government networks" in a posting that never says it, the keywords keep exact names like "Kubernetes" on top. Keyword search stays the default.
 - **Matches my resume** (`GET /me/matches`) ranks by how close each job is to the resume. `ranking=combined` fuses that with the fit score; it tied in the [eval](docs/agent_eval.md#embeddings-and-semantic-matching-evaluation-233), so it is not the default. The fit score's rules don't change.
 - The model runs in the API on the CPU, with no outside service. Where it runs and what it costs (function size, cold start) is in [docs/deploy.md](docs/deploy.md#the-embedding-model).
-- Local development: `pnpm models:fetch` once, then `pnpm embed` after seeding or ingesting. Tests use a small fake embedder and `:memory:` (libSQL's vector index works there too); one test runs the real model when its files are there.
+- **No vector index (#354).** The approximate index of migration 027 took 80 KB per job (1.9 GB of Turso's free 5 GB for 23,000 jobs) and rewrote 1.5 MB for each vector saved. One pass over the vectors (45 MB) gives the exact answer, about 0.1 s locally. `pnpm embed` removes the old index a few rows at a time ([`remove-index.ts`](apps/api/src/embeddings/remove-index.ts)): a `DROP INDEX` in a migration would lock the database while it frees 1.9 GB. The file doesn't shrink; the run's summary says how much of it is empty and will be used again.
+- Local development: `pnpm models:fetch` once, then `pnpm embed` after seeding or ingesting. Tests use a small fake embedder and `:memory:` (libSQL's vector functions work there too); one test runs the real model when its files are there.
 
 ### Scheduled ingestion
 

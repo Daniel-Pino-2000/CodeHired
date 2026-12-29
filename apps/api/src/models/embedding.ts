@@ -8,12 +8,8 @@ import { LISTED } from './listed.js'
 
 // The vectors of jobs and resumes (#233, migration 027) and the searches over them.
 
-// The vector index (migration 027)
-export const JOB_VECTOR_INDEX = 'job_embeddings_vector'
-
-// How many nearest jobs the index returns before the filters apply. The index is approximate and
-// knows nothing of filters, so it is asked for more than a page; a narrow filter can then leave
-// fewer than this, which the responses say (`total`).
+// How many nearest jobs are kept before the filters apply: more than a page, since a narrow filter
+// can leave fewer than this, which the responses say (`total`).
 export const NEAREST_K = 300
 
 export interface JobToEmbed {
@@ -108,8 +104,11 @@ export class EmbeddingModel {
   }
 
   // The listed jobs nearest to `vector` that pass the filters, nearest first, at most NEAREST_K.
-  // `vector_top_k` reads the vector index (approximate nearest neighbours); the filters then apply
-  // to what it found.
+  // Compares the query with every vector, with no vector index (#354): the exact answer, from one
+  // pass over a table of 45 MB for 23,000 jobs. The approximate index that migration 027 made took
+  // 80 KB per job (1.9 GB) and rewrote 1.5 MB for every vector saved. A pass reads as many rows as
+  // there are listed jobs, like the count of GET /jobs; the filters apply to the nearest ones only,
+  // so no other job is read.
   static async nearestJobs (model: string, vector: Float32Array, filters: RankFilters = {}, k = NEAREST_K, now = new Date()): Promise<NearJob[]> {
     const { sql, args } = EmbeddingModel.nearestJobsQuery(model, vector, filters, k, now)
     const { rows } = await db.execute({ sql, args })
@@ -123,12 +122,15 @@ export class EmbeddingModel {
     const allArgs: Record<string, InValue> = { ...args, query: toBlob(vector), k, model }
     return {
       sql: `
-        SELECT jobs.id, 1 - vector_distance_cos(job_embeddings.embedding, @query) AS similarity
-        FROM vector_top_k('${JOB_VECTOR_INDEX}', @query, @k) AS nearest
-        JOIN job_embeddings ON job_embeddings.rowid = nearest.id
-        JOIN jobs ON jobs.id = job_embeddings.job_id
+        SELECT jobs.id, 1 - nearest.distance AS similarity
+        FROM (
+          SELECT job_id, vector_distance_cos(embedding, @query) AS distance
+          FROM job_embeddings WHERE model = @model
+          ORDER BY distance LIMIT @k
+        ) AS nearest
+        JOIN jobs ON jobs.id = nearest.job_id
         LEFT JOIN companies ON companies.id = jobs.company_id
-        WHERE job_embeddings.model = @model AND ${where.join(' AND ')}
+        WHERE ${where.join(' AND ')}
         ORDER BY similarity DESC, jobs.id
       `,
       args: allArgs

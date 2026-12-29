@@ -44,6 +44,7 @@ const stats: DatabaseStats = {
   duplicates: 60,
   closed: 40,
   bytes: 12 * 1024 ** 2,
+  freeBytes: 0,
   sources: [
     { source: 'greenhouse', listed: 700, duplicates: 0, newToday: 10 },
     { source: 'adzuna', listed: 100, duplicates: 60, newToday: 25 }
@@ -144,6 +145,10 @@ describe('formatMarkdownReport', () => {
 
     const full = formatMarkdownReport({ summaries: [summary({})], notDue: [], database: { ...stats, bytes: FREE_STORAGE_BYTES * 0.71 }, dryRun: false, durationMs: 10 })
     assert.match(full, /> \[!WARNING\]\n> The database is above 70% of the free storage\./)
+
+    // What deleted data left inside the file (#354)
+    const reusable = formatMarkdownReport({ summaries: [summary({})], notDue: [], database: { ...stats, freeBytes: 3 * 1024 ** 2 }, dryRun: false, durationMs: 10 })
+    assert.match(reusable, /12\.0 MB of the 5120\.0 MB free tier \(3\.0 MB of it empty, reused first\)/)
 
     const empty = formatMarkdownReport({ summaries: [], notDue: [], database: { ...stats, sources: [] }, dryRun: false, durationMs: 10 })
     assert.doesNotMatch(empty, /Jobs per source/, 'no per-source table for an empty database')

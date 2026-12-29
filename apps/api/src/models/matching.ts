@@ -47,7 +47,7 @@ export interface RankedByVector {
 }
 
 // Ranks the listed jobs that pass the filters for one vector:
-// - `embedding`: nearest first, from the vector index (at most NEAREST_K);
+// - `embedding`: nearest first (at most NEAREST_K);
 // - `combined`: those jobs and every job the fit score ranks (they share a skill with the
 //   profile), fused from two rankings: by similarity to the vector and by fit.
 // With no skills in the profile there is no fit ranking, so `combined` is `embedding`.

@@ -2588,7 +2588,8 @@ For resumes:
 
 - **keyword:** an FTS5 OR query of the profile's skills, bm25 with the search page's weights.
 - **fit:** "Recommended for you" as it is (#133).
-- **embedding:** the jobs nearest the resume vector (`vector_top_k` on the libSQL vector index).
+- **embedding:** the jobs nearest the resume vector (`vector_top_k` on the libSQL vector index; since
+  #354 an exact comparison with every vector, see the end of this section).
   A resume is embedded in pieces of up to 254 tokens, averaged and renormalized.
 - **combined:** reciprocal rank fusion (k = 60) of the embedding ranking and the fit ranking.
 
@@ -2655,6 +2656,22 @@ run). `q-entry-frontend` has no relevant job in the sample: no method can score 
   queries (0.55 against 0.52): differences of 0.04 or less flip with that much change. The model
   now reads one text per run (no slower on the CPU), so a job gets the same vector wherever it is
   embedded, and these tables are from that code.
+
+### Without the vector index (#354, 2026-12-29)
+
+The index was dropped for its size (80 KB per job) and for the locks its writes held. Same eval,
+same vectors, before and after:
+
+| Precision@10 | With the index | Exact comparison |
+|---|---:|---:|
+| Resumes, embedding | 0.71 | 0.71 |
+| Resumes, combined | 0.71 | 0.74 |
+| Queries, semantic | 0.54 | 0.54 |
+| Queries, hybrid | 0.56 | 0.56 |
+
+The exact answer can't miss a near job, and the index did: on generated vectors made from these
+postings it returned 67% of the true 300 nearest (all of the first 10). Two resumes gained one
+relevant job each in the combined ranking, which is within the noise above, so the default stays.
 
 ### Where the model runs, and what it costs
 
