@@ -1,0 +1,56 @@
+# Version updates once a week, grouped so they arrive as a few pull requests and not one per
+# package (#356). CI runs on each one; nothing is merged by itself. A release waits a week before it
+# is proposed, so a bad or malicious one has time to be noticed.
+version: 2
+updates:
+  # The whole pnpm workspace shares the lockfile at the root
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '08:00'
+      timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+    # One for the group; the rest for major versions, which come one by one because they can break
+    open-pull-requests-limit: 3
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  # api/uv.lock must hold the same versions as apps/agent/uv.lock (tests/test_hosted.py), so they
+  # are updated together
+  - package-ecosystem: uv
+    directories:
+      - /apps/agent
+      - /api
+      - /analytics
+    schedule:
+      interval: weekly
+      day: monday
+      time: '08:00'
+      timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    groups:
+      python:
+        patterns: ['*']
+
+  - package-ecosystem: github-actions
+    # `/` covers .github/workflows only
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+      day: monday
+      time: '08:00'
+      timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns: ['*']

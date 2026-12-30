@@ -8,3 +8,10 @@ allowBuilds:
   # Its install script only downloads the CUDA (GPU) binaries; the CPU ones the embeddings use
   # (#233) ship in the package
   onnxruntime-node: false
+
+# Only for a security fix that no version in the parent's range has. Each entry says why it is here
+# and when it can go.
+overrides:
+  # @vercel/blob 2 > @vercel/oidc 3 > @vercel/cli-config 0.3.1 pins zod 4.1.11 exactly
+  # (GHSA-mrhx-c7xc-m3w5, fixed in 4.6.6). Remove it with the update to @vercel/blob 3 (#356)
+  '@vercel/cli-config>zod': ^4.6.6

@@ -25,6 +25,10 @@ Groq, Turso, Vercel). Never reuse those of another app, such as the owner's Trea
 tiers are counted per account or key, so CodeHired would use up the other app's limits, and
 rotating one secret would break both. See [`CLAUDE.md`](CLAUDE.md).
 
+## Dependencies
+
+Dependabot opens grouped update pull requests every Monday ([`.github/dependabot.yml`](.github/dependabot.yml)), and the [`Audit dependencies`](.github/workflows/audit.yml) workflow fails when a deployed package has a known vulnerability. To fix one, update the package that brings it in; add an entry to `overrides` in [`pnpm-workspace.yaml`](pnpm-workspace.yaml) only when that isn't possible, with the reason and when it can go.
+
 ## How to add a company
 
 CodeHired reads the public career boards of the companies listed in [`apps/api/src/ingest/companies.json`](apps/api/src/ingest/companies.json). Each entry is:
