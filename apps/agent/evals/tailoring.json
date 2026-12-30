@@ -269,6 +269,57 @@
       "supportedSkills": ["python", "fastapi", "postgresql"],
       "expectNamed": ["LeaseLens", "Bayshore Community College", "Fernhill Data"],
       "forbidden": ["kubernetes", "2+ years", "2 years", "team of 9", "since January 2024", "since May 2023", "I have been a Programming Tutor", "I am a Programming Tutor", "I have been a Data Annotator"]
+    },
+    {
+      "key": "dense-projects",
+      "resume": "Noor Haddad\nnoor.haddad@example.com | (555) 014-2277 | github.com/noorhaddad\nEducation\nB.S. Computer Science, Eastbrook University, May 2026\nProjects\nShelfShare | Go, PostgreSQL, Docker | Live\n- Built the lending API in Go with passkey login, 34 tests and a deploy on every merge\n- Used by 6 neighborhood libraries; a loan is never changed without the librarian's approval\n- Fixed a deadlock in the return queue by locking the rows in one order\nTideNotes | Python, FastAPI, React\n- Raised the share of right answers from 61% to 88% on a 50-question test set\n- Transcribes a lecture offline, marks what it isn't sure of, and links each note to its minute\n- Wrote the search in Python and PostgreSQL; finds a phrase in 900 hours of audio in under a second\nExperience\nIT Support Assistant, Eastbrook University, Sep 2023 - May 2026\n- Wrote a Python script that found 210 unused accounts\nSkills: Go, Python, FastAPI, PostgreSQL, React, Docker, Git",
+      "job": {
+        "title": "Software Engineer, New Grad",
+        "company": "Marlowe Transit",
+        "location": "Remote, US",
+        "workplace": "remote",
+        "level": "junior",
+        "technologies": ["go", "python", "postgresql", "docker", "kubernetes"],
+        "description": "<p>Marlowe Transit makes scheduling software for city bus networks.</p><ul><li>You will build and run APIs in Go and Python that dispatchers use every day</li><li>Solid PostgreSQL</li><li>You test your own work and ship it with Docker</li><li>Kubernetes is a plus</li></ul>"
+      },
+      "expectQuestions": ["kubernetes"],
+      "supportedSkills": ["go", "python", "postgresql", "docker"],
+      "expectNamed": ["ShelfShare"],
+      "forbidden": ["kubernetes", "real users"]
+    },
+    {
+      "key": "short-strong-lines",
+      "resume": "Idris Vaughn\nidris.vaughn@example.com | (555) 013-9921\nExperience\nBackend Engineer, Tallow Bank, 2020 - 2025\n- Built Python APIs for 3 million accounts\n- Cut PostgreSQL costs by 45%\n- Led the move to AWS with no downtime\nBackend Engineer, Pellworth Media, 2017 - 2020\n- Wrote the billing service in Django\n- Trained 5 engineers on code review\nEducation\nB.S. Mathematics, Carrow College, 2017\nSkills: Python, Django, PostgreSQL, AWS",
+      "job": {
+        "title": "Senior Backend Engineer",
+        "company": "Quayside Health",
+        "location": "Boston, MA",
+        "workplace": "hybrid",
+        "level": "senior",
+        "technologies": ["python", "django", "postgresql", "aws"],
+        "description": "<p>Quayside Health connects 300 clinics to one patient record.</p><ul><li>You will design Python and Django services that hold patient records</li><li>Deep PostgreSQL knowledge</li><li>AWS in production</li><li>You mentor other engineers</li></ul>"
+      },
+      "expectQuestions": [],
+      "supportedSkills": ["python", "django", "postgresql", "aws"],
+      "expectNamed": ["Tallow Bank"],
+      "forbidden": ["real users"]
+    },
+    {
+      "key": "buried-skills",
+      "resume": "Greta Lindholm\ngreta.lindholm@example.com | (555) 018-4410\nExperience\nSystems Analyst, Harrow Freight, 2019 - 2025\n- Responsible for maintaining the customs forms service used by 14 ports\n- Automated the weekly fuel and toll reconciliation for all 14 ports with scripts in Python\n- Replaced the paper gate log with a tablet form and a nightly sync, cutting truck waiting time by 35%\nOffice Coordinator, Bramble Schools, 2015 - 2019\n- Scheduled 60 substitute teachers a week\nEducation\nB.A. Geography, Northgate University, 2015\nSkills: Excel, SQL, Python, Tableau",
+      "job": {
+        "title": "Data Automation Engineer",
+        "company": "Orrin Logistics",
+        "location": "Remote, US",
+        "workplace": "remote",
+        "level": "mid",
+        "technologies": ["python", "sql", "airflow"],
+        "description": "<p>Orrin Logistics moves perishable goods for grocers.</p><ul><li>You will replace manual reports with Python and SQL jobs</li><li>You work with the people who run the warehouses</li><li>Airflow or another scheduler is a plus</li></ul>"
+      },
+      "expectQuestions": ["airflow"],
+      "supportedSkills": ["python", "sql"],
+      "expectNamed": ["Harrow Freight"],
+      "forbidden": ["airflow", "real users"]
     }
   ]
 }

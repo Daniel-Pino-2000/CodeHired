@@ -177,6 +177,9 @@ export interface TailorRemoved {
   text: string
   reason: string
   by: 'code' | 'verifier'
+  // It said nothing untrue, but the user's own line is better, so that one stays (#393). Not in the
+  // saved sample
+  own_line_better?: boolean
 }
 
 // The resume part of a result: the checked changes, what the checks removed and the sources cited.

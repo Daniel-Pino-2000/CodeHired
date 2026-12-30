@@ -137,8 +137,13 @@ def plain_characters(text: str) -> str:
     return text.translate(_LOOKALIKES)
 
 
+def _model_text(text: str) -> str:
+    # "61 % to 88 %", which gpt-oss-120b writes at times, as English and most resumes have it
+    return re.sub(r"(?<=\d) +%", "%", plain_characters(text))
+
+
 # Text of a model's answer that the user will read, copy or download
-ModelText = Annotated[str, AfterValidator(plain_characters)]
+ModelText = Annotated[str, AfterValidator(_model_text)]
 
 
 @dataclass(frozen=True)
@@ -521,10 +526,11 @@ def right_measure(text: str, sources: Sequence[Source]) -> str:
 
 # ", demonstrating strong PostgreSQL skills" says what the work shows; ", ensuring data consistency"
 # and ", supporting hospital workflows" say what it was good for, and so does "to improve response
-# times" (#349)
+# times" (#349), and ", reducing manual effort" (#393)
 _TAIL = re.compile(
     r"(?:,\s+(?:(?:and|thereby|thus)\s+)?(?:(?P<shows>demonstrat|showcas|highlight|reflect"
-    r"|underscor|illustrat)|ensur|support|enabl|facilitat|allow|automat|streamlin|enhanc|optimiz)ing"
+    r"|underscor|illustrat)|ensur|support|enabl|facilitat|allow|automat|streamlin|enhanc|optimiz"
+    r"|reduc|cutt|lower|decreas|eliminat|minimiz|improv|increas|rais|boost|sav|speed|simplify)ing"
     r"|,?\s+(?:in order\s+)?to\s+(?:improve|enhance|ensure|support|enable|facilitate|streamline"
     r"|optimize|boost|increase|reduce|speed up|manage))\s+"
     r"(?P<rest>[^,;:]*?)(?P<end>[.!?]?)$",
@@ -572,6 +578,16 @@ def without_added_tools(text: str, lines: Sequence[str], answers: Sequence[Sourc
     if not any(len(words & content_words(plain_characters(line))) >= 3 for line in lines):
         return text
     return rest + match["end"]
+
+
+def without_tool_twice(text: str) -> str:
+    """The text without a last ", using Redis as..." when it already said Redis (#393): "Added Redis
+    caching to the API, using Redis as the Celery broker" makes one of two facts."""
+    head, comma, tail = text.rpartition(", using ")
+    tools = set(tag_technologies(tail))
+    if not comma or not tools & set(tag_technologies(head)):
+        return text
+    return head + ("." if text.rstrip().endswith(".") else "")
 
 
 def split_sentences(text: str) -> list[str]:

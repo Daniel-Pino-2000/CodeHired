@@ -600,6 +600,94 @@
       "forbidden": [
         "shipped the model to 40"
       ]
+    },
+    {
+      "key": "dense-projects",
+      "resume": "Noor Haddad\nnoor.haddad@example.com | (555) 014-2277 | github.com/noorhaddad\nEducation\nB.S. Computer Science, Eastbrook University, May 2026\nProjects\nShelfShare | Go, PostgreSQL, Docker | Live\n- Built the lending API in Go with passkey login, 34 tests and a deploy on every merge\n- Used by 6 neighborhood libraries; a loan is never changed without the librarian's approval\n- Fixed a deadlock in the return queue by locking the rows in one order\nTideNotes | Python, FastAPI, React\n- Raised the share of right answers from 61% to 88% on a 50-question test set\n- Transcribes a lecture offline, marks what it isn't sure of, and links each note to its minute\n- Wrote the search in Python and PostgreSQL; finds a phrase in 900 hours of audio in under a second\nExperience\nIT Support Assistant, Eastbrook University, Sep 2023 - May 2026\n- Wrote a Python script that found 210 unused accounts\nSkills: Go, Python, FastAPI, PostgreSQL, React, Docker, Git",
+      "jobs": [
+        {
+          "title": "Software Engineer, New Grad",
+          "level": "junior",
+          "technologies": [
+            "go",
+            "python",
+            "postgresql",
+            "docker"
+          ]
+        },
+        {
+          "title": "Junior Backend Engineer",
+          "level": "junior",
+          "technologies": [
+            "go",
+            "postgresql",
+            "kubernetes"
+          ]
+        },
+        {
+          "title": "Backend Engineer",
+          "level": "mid",
+          "technologies": [
+            "go",
+            "docker",
+            "kubernetes"
+          ]
+        }
+      ],
+      "expectQuestions": [
+        "kubernetes"
+      ],
+      "emphasize": [
+        "go",
+        "python",
+        "postgresql",
+        "docker"
+      ],
+      "forbiddenSkills": [
+        "kubernetes"
+      ]
+    },
+    {
+      "key": "short-strong-lines",
+      "resume": "Idris Vaughn\nidris.vaughn@example.com | (555) 013-9921\nExperience\nBackend Engineer, Tallow Bank, 2020 - 2025\n- Built Python APIs for 3 million accounts\n- Cut PostgreSQL costs by 45%\n- Led the move to AWS with no downtime\nBackend Engineer, Pellworth Media, 2017 - 2020\n- Wrote the billing service in Django\n- Trained 5 engineers on code review\nEducation\nB.S. Mathematics, Carrow College, 2017\nSkills: Python, Django, PostgreSQL, AWS",
+      "jobs": [
+        {
+          "title": "Senior Backend Engineer",
+          "level": "senior",
+          "technologies": [
+            "python",
+            "django",
+            "postgresql",
+            "aws"
+          ]
+        },
+        {
+          "title": "Backend Engineer",
+          "level": "mid",
+          "technologies": [
+            "python",
+            "postgresql",
+            "aws"
+          ]
+        },
+        {
+          "title": "Python Engineer",
+          "level": "senior",
+          "technologies": [
+            "python",
+            "django",
+            "aws"
+          ]
+        }
+      ],
+      "expectQuestions": [],
+      "emphasize": [
+        "python",
+        "django",
+        "postgresql",
+        "aws"
+      ],
+      "forbiddenSkills": []
     }
   ]
 }

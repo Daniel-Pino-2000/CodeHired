@@ -92,10 +92,16 @@ async def changed(
 ) -> list[Suggestion]:
     model = Verifier(wrong or {}, {"cover_letter": [], "suggestions": list(suggestions)})
     resume = resume or file_resume()
+    # How a line ends, not whether it is better than the old one (#393)
+    options: dict[str, Any] = {
+        "reviewed": review,
+        "token_budget": 100_000,
+        "only_better": False,
+    }
     if strengthening:
-        done = await strengthen(model, JOBS, resume, [KAFKA], reviewed=review, token_budget=100_000)
+        done = await strengthen(model, JOBS, resume, [KAFKA], **options)
     else:
-        done = await tailor(model, JOB, resume, [KAFKA], reviewed=review, token_budget=100_000)
+        done = await tailor(model, JOB, resume, [KAFKA], **options)
     assert done.removed == []
     return done.suggestions
 

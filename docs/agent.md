@@ -538,8 +538,8 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    three kinds (`kind`): a new wording of a line (`replace`; its first cited line is the one it
    replaces, `replaces` in the answer), a new line (`add`, placed `after` a line, or last under a
    role, education entry or section), and, from a reviewed resume only, the skills list as it
-   should read (`skills`, at most one: reordered, trimmed, or with a skill a line or an answer
-   shows). The letter is asked for as a case for this candidate and this job (prompt v8,
+   should read (`skills`, at most one: reordered, or with a skill a line or an answer
+   shows; a skill the model leaves out goes back at the end, #393). The letter is asked for as a case for this candidate and this job (prompt v9 since #393,
    [#349](https://github.com/Daniel-Pino-2000/CodeHired/issues/349)): see [the letter](#a-letter-that-makes-a-case-349).
    Still no "demonstrating..." tail, no adjective the line doesn't use, no years added up (#282).
 4. **Code checks** (`codehired_agent/claims.py`), per letter sentence and per suggestion: every
@@ -566,6 +566,35 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    before ("It cut load time by 30%", "My work there...") comes with that sentence and its
    sources ([below](#what-a-line-claims-beyond-its-sources-135)). If its answer can't be read
    after one retry, the request fails and nothing is shown: the check fails closed.
+
+#### Only a change that is better (#393)
+
+A change could pass every check above and still be worse than the user's own line: "Built the
+booking API in Go" of "Built the booking API in Go with token login, 18 tests and CI". The model
+gives such changes whatever its prompt says, so code decides, after it answers and before the
+verifier (`rewrites.py`, the same for tailoring and [Strengthen](#strengthen-my-resume-for-my-target-roles-135)).
+The user's own line stays unless the new one passes all of these:
+
+| Rule | What it stops |
+| --- | --- |
+| It is a complete phrase (`unfinished`) | "... from 52% to 91% data", a line that ends on "with" or a comma |
+| It says everything the line says (`left_out`): every word that means something, not only numbers and names. Synonyms count ("cut" and "reduced", "a day" and "daily") | A lost "18 tests", "every write waits for the user's confirmation" |
+| It reads as well (`reads_worse`): no technologies side by side, no article gone, still a line that says what was done | "Developed Python FastAPI with MySQL REST API", "Fixed race condition in sync" |
+| It takes nothing from another line of the resume | The same fact twice |
+| It gains something (`gains`) | "Developed" for "Built", "using" for "with" |
+
+What counts as a gain is a short list on purpose: a technology the job asks for, or a fact, from
+one of the user's **answers**; a technology the job asks for, or the result, near the start where the
+line has it near its end; "Responsible for maintaining X" as "Maintained X". In doubt the line
+stays. A new line needs an answer behind it, since the resume's own lines are already there. A skills list
+must put a skill the job asks for sooner, or add one, and never drops any.
+
+So most reviewed resumes get few changes, and a strong one gets none. The page then says "Your
+resume needs no changes for this job: no new wording was clearly better than your own lines", and
+lists each change that was turned down with what it would have lost (`own_line_better` in
+`removed`). "No change to your resume passed the checks" is left for changes that all said something
+untrue. The prompts ask for the same, and point at the lines where a gain is possible
+(`late_lines`), which also saves tokens; code never relies on them.
 
 #### A letter that makes a case (#349)
 
@@ -619,6 +648,14 @@ need goes. A letter under 200 words, of a resume that has plenty left, gets up t
 that show a technology the posting asks for (`_with_more_work`); at least half of the resume's lines
 always stay out. A short resume gives a short letter.
 
+**Every sentence is a full one (#393, `sentences.py`).** Resume shorthand after a clause is cut ("I
+built the booking API in Go; token login, 18 tests, CI." keeps its first half), a list that belongs
+there gets its "and", "Built the API." gets its "I", and what has no subject and verb is removed.
+The page lists what was cut, and `_whole_letter` gives the letter back what it needs. The job's own title is never cut
+("Software Engineer II - Payments"). "Real users", "in production" and the like need a line that says so
+(`claims_an_audience`): a line that says "used by 30 teachers" says it better. A posting's own voice
+("You mentor other engineers") is removed too.
+
 **A long posting** keeps the sentence that says what the company does ("Acme builds...") when it is
 cut to fit the minute's tokens (`tools/posting.py`), so the letter has something to say of it.
 
@@ -657,7 +694,7 @@ to the posting. Most of this is now code's to check, before the verifier:
   says "45% to 85% on the held-out set" loses the last words (`right_measure`).
 - **No tail, no added tool** (`without_tail`, `without_added_tools` in `claims.py`). A last clause
   no line says (", ensuring data consistency for analytics teams", ", demonstrating strong SQL
-  skills", or the posting's own ", supporting hospital workflows") is cut and the sentence stays,
+  skills", ", reducing manual effort", or the posting's own ", supporting hospital workflows") is cut and the sentence stays,
   where the verifier passed it or removed the whole sentence. So is a closing "using Python" when
   only the skills list names Python: it doesn't say what Python was used for.
 
@@ -683,9 +720,6 @@ Now code (`verbs.py`) also writes such a sentence, or resume change, with the ve
 When the checks still remove the whole paragraph a letter led with, the paragraph about the work
 closest to the job moves to its place (`_closest_first`), unless one of them only makes sense where
 it is ("Before that, ...", "It ...").
-
-The page says "No change to your resume passed the checks" only when the checks removed one, and
-"The AI suggested no change to your resume this time" when there was none.
 
 The answer holds the letter (code adds "Dear Hiring Manager," and "Sincerely,"; at most 330 words
 and the close, about one page), the changes, every removed part with the check and the reason, and
@@ -720,7 +754,7 @@ issue asks for a structured workflow, not free chat. Its code is `codehired_agen
    most asked first, at most 8. An answer is saved under the technology's slug, the same topic
    tailoring for one job uses, so one answer serves both modes. The page shows the counts as soon
    as it opens.
-2. **Generate** (`POST /agent/strengthen`): one model call (prompt `strengthen.md`, v5) reads the
+2. **Generate** (`POST /agent/strengthen`): one model call (prompt `strengthen.md`, v7) reads the
    resume and the answers as tailoring's does, and instead of a posting, the jobs' titles and the
    counts, each marked "the resume names it", "answer A2 speaks to it" or "a gap: leave it out".
    **No posting's description reaches the model**: the tags are what the jobs ask for, and ten
@@ -737,7 +771,8 @@ issue asks for a structured workflow, not free chat. Its code is `codehired_agen
    search" names Go as "Go services" does, #297, though postings are tagged by the dictionary alone;
    "used by 300
    merchants" gone from the checkout line) is removed, so the user's own line stays
-   (`claims.lost_facts`). A tailored change may still drop one: it is written for one job.
+   (`claims.lost_facts`). Since #393 every change, tailored ones too, must also be
+   [better than the line](#only-a-change-that-is-better-393), here for what the target jobs ask for.
    Last, also for strengthening only: without a reviewed resume, the file's skills line ("Skills:
    React, CSS, Jest", "Tools: Docker, Git") is a line like any other to the model, so a new
    wording that is no longer that list ("Used Jest for testing; also skilled in React...") or that

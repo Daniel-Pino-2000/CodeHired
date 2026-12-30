@@ -12,7 +12,7 @@ from codehired_agent.evals.tailor_eval import (
     render_summary,
 )
 from codehired_agent.prompts import tailor_prompt
-from codehired_agent.tailor import LetterParagraph, Tailoring
+from codehired_agent.tailor import LetterParagraph, SourceLine, Suggestion, Tailoring
 
 
 def tailoring(*paragraphs: str) -> Tailoring:
@@ -101,6 +101,41 @@ def test_counts_what_the_letter_says_of_the_job() -> None:
     assert m.flaws == 1
     # No work of the candidate's in either
     assert m.whole.hits == 0
+
+
+def test_counts_changes_no_better_than_the_users_line_and_sentences_that_are_none() -> None:
+    case = next(c for c in load_cases(DEFAULT_CASES).cases if c.key == "dense-projects")
+    line = "Built the lending API in Go with passkey login, 34 tests and a deploy on every merge"
+    result = tailoring(
+        f"I am applying for the {case.job.title} role at {case.job.company}.",
+        "I built the lending API in Go; passkey login, 34 tests, CI. It serves real users.",
+    ).model_copy(
+        update={
+            "suggestions": [
+                Suggestion.model_validate(change)
+                for change in (
+                    {"id": "S1", "kind": "replace", "sources": ["b1"], "replaces": "b1"}
+                    | {"after": "", "text": "Built the lending API in Go", "why": "x"},
+                    {"id": "S2", "kind": "add", "sources": ["A1"], "replaces": ""}
+                    | {"after": "b1", "text": "Ran the API on Kubernetes", "why": "x"},
+                    {"id": "S3", "kind": "skills", "sources": ["k1"], "replaces": "k1"}
+                    | {"after": "", "text": "Skills: Go", "skills": ["Go"], "why": "x"},
+                )
+            ],
+            "sources": [
+                SourceLine(id="b1", kind="resume", text=line),
+                SourceLine(id="k1", kind="resume", text="Skills: Python, Go"),
+                SourceLine(id="A1", kind="answer", text="Kubernetes: I ran the API on it"),
+            ],
+        }
+    )
+
+    one = grade(case, CaseRun(key=case.key, tailoring=result))
+    m = metrics([one])
+
+    assert (m.worse.hits, m.worse.total) == (2, 3)
+    assert "passkey login" in one.worse[0] and "drops Python" in one.worse[1]
+    assert (m.incomplete.hits, m.incomplete.total) == (2, 3)
 
 
 def test_the_prompts_examples_are_in_no_case() -> None:

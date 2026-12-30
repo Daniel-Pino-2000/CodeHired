@@ -1,6 +1,7 @@
 """How good a kept cover letter is (#349), counted by code: whether it says something of this job
 that the posting backs, how much of it is the resume again, how its sentences open, what no letter
-should say, its length, and whether it has an opening, a body and a close.
+should say, its length, and whether it has an opening, a body and a close, all in full sentences
+(#393).
 
 A count is no reader: `docs/agent_eval.md` also keeps what a person found in the letters. It can be
 run on letters written before these rules, which is how "before" and "after" are compared."""
@@ -25,6 +26,7 @@ from codehired_agent.letters import (
     flaw,
     letter_units,
 )
+from codehired_agent.sentences import Whole, claims_an_audience, whole_sentence
 
 # The length to aim for, when the resume has that much to say
 SHORTEST, LONGEST = 200, 350
@@ -48,6 +50,9 @@ class LetterQuality:
     same_opening: int
     # Claims of fit, feelings, stock phrases, apologies, and about the job, praise and gaps
     flaws: tuple[str, ...]
+    # No full sentences ("I built the API in Go; token login, 18 tests, CI."), and those that say
+    # "real users" where no line does (#393)
+    incomplete: tuple[str, ...]
     # It names the job in its first paragraph, tells work, and ends with a call to action
     whole: bool
 
@@ -82,9 +87,17 @@ def letter_quality(
     about_job, about_work, copied = 0, 0, 0
     invented: list[str] = []
     flaws: list[str] = []
+    incomplete: list[str] = []
     for sentence in sentences:
         if found := flaw(sentence, lines):
             flaws.append(found[1])
+        sentence = " ".join(sentence.split())
+        # "AWS in production" of the job is the posting's to say
+        own = [u.text for u in letter_units(sentence, posting) if u.kind == "own"]
+        if whole_sentence(sentence, lines, posting.names) != Whole(sentence) or any(
+            claims_an_audience(text, lines) != (text, "") for text in own
+        ):
+            incomplete.append(sentence)
         for unit in letter_units(sentence, posting):
             if unit.kind == "job":
                 check = check_job(unit.text, posting, shown)
@@ -108,6 +121,7 @@ def letter_quality(
         copied=copied,
         same_opening=sum(a == b for a, b in zip(opens, opens[1:], strict=False)),
         flaws=tuple(flaws),
+        incomplete=tuple(incomplete),
         whole=any(names_only_the_job(s, names, [posting.location]) for s in first)
         and about_work > 0
         and any(calls_to_action(s) for s in split_sentences(letter[-1])),

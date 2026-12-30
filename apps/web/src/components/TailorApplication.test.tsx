@@ -203,13 +203,22 @@ describe('TailorApplication', () => {
     return fetch
   }
 
-  test('says whether no change was suggested or the checks removed them all (#318)', async () => {
+  test('says whether nothing needs changing or the checks removed every change (#318, #393)', async () => {
+    const needsNone = /Your resume needs no changes for this job: no new wording was clearly better than your own lines/
     await showResult(RESUME_TEXT, { ...RESULT, suggestions: [], removed: [] })
-    expect(screen.getByText(/The AI suggested no change to your resume this time/)).toBeInTheDocument()
+    expect(screen.getByText(needsNone)).toBeInTheDocument()
     cleanup()
 
-    const removed: Tailoring['removed'] = [{ part: 'suggestion', text: 'Led the platform team', reason: 'x', by: 'code' }]
-    await showResult(RESUME_TEXT, { ...RESULT, suggestions: [], removed })
+    // A change that says less than the user's own line: the line stays, and the page shows both
+    const worse: Tailoring['removed'][number] = { part: 'suggestion', text: 'Built Python APIs', reason: 'It leaves out "on AWS". Your own line stays.', by: 'code', own_line_better: true }
+    await showResult(RESUME_TEXT, { ...RESULT, suggestions: [], removed: [worse] })
+    expect(screen.getByText(needsNone)).toBeInTheDocument()
+    expect(screen.getByText('Built Python APIs')).toBeInTheDocument()
+    expect(screen.getByText(worse.reason)).toBeInTheDocument()
+    cleanup()
+
+    const untrue: Tailoring['removed'] = [{ part: 'suggestion', text: 'Led the platform team', reason: 'x', by: 'code' }]
+    await showResult(RESUME_TEXT, { ...RESULT, suggestions: [], removed: untrue })
     expect(screen.getByText(/No change to your resume passed the checks/)).toBeInTheDocument()
   })
 

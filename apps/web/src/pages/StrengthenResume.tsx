@@ -165,7 +165,7 @@ export default function StrengthenResumePage () {
         {step === 'done' && result && (
           <div className={tailorStyles.result}>
             <WorthLearning targets={result.targets} />
-            <LoadedTailoredResume result={result} title='Your strengthened resume' fileName='resume-strengthened' changed={RESUME_CHANGED} label='Strengthened' feedback={feedback} />
+            <LoadedTailoredResume result={result} title='Your strengthened resume' fileName='resume-strengthened' changed={RESUME_CHANGED} goal='your target jobs' label='Strengthened' feedback={feedback} />
             <RemovedByChecks result={result} />
             {feedback && <RateResult target={feedback} />}
             <p className={tailorStyles.hint}>

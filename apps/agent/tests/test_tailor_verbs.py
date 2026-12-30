@@ -97,7 +97,14 @@ async def run(
     verifier = Verifier(wrong or {}, generated)
     # Only what the checks leave of the model's text (#349)
     result = await tailor(
-        verifier, JOB, resume, facts, token_budget=50_000, now=now, complete=False
+        verifier,
+        JOB,
+        resume,
+        facts,
+        token_budget=50_000,
+        now=now,
+        complete=False,
+        only_better=False,
     )
     return result, verifier
 
@@ -279,7 +286,7 @@ async def test_strengthening_corrects_its_changes_too() -> None:
         ]
     }
     verifier = Verifier({"built": "Built"}, generated)
-    result = await strengthen(verifier, JOBS, resume, token_budget=100_000)
+    result = await strengthen(verifier, JOBS, resume, token_budget=100_000, only_better=False)
     assert [s.text for s in result.suggestions] == ["Shipped Python internal tools for 12 clinics"]
 
 

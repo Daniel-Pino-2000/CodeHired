@@ -138,6 +138,13 @@ export function Downloads ({ label, fileName, make, waiting = false }: { label: 
   )
 }
 
+// With no change to show: whether the user's own lines are the best ones, or the changes said
+// something untrue (#393)
+function nothingToChange ({ removed }: ResumeChanges): boolean {
+  const changes = removed.filter((r) => r.part === 'suggestion')
+  return changes.length === 0 || changes.some((r) => r.own_line_better)
+}
+
 interface TailoredResumeProps {
   result: ResumeChanges
   title: string
@@ -148,6 +155,8 @@ interface TailoredResumeProps {
   // The full resume as it stands, with the user's edits (hooks/useResumeDraft.ts)
   draft: DraftState
   onDraftChange: (draft: ResumeDraft) => void
+  // What the changes are for
+  goal?: 'this job' | 'your target jobs'
   // What the changed side of the editor is called
   label?: string
   // Where a download records what the user did with each suggestion (#234); none in the sample demo
@@ -155,7 +164,7 @@ interface TailoredResumeProps {
 }
 
 // The full rewritten resume, to edit and download
-export function TailoredResume ({ result, title, fileName, changed, draft, onDraftChange, label, feedback }: TailoredResumeProps) {
+export function TailoredResume ({ result, title, fileName, changed, draft, onDraftChange, goal = 'this job', label, feedback }: TailoredResumeProps) {
   const sources = sourceMap(result)
 
   const resume = async (): Promise<PlainDocument> => {
@@ -172,9 +181,9 @@ export function TailoredResume ({ result, title, fileName, changed, draft, onDra
       <p className={styles.hint}>
         {result.suggestions.length > 0
           ? 'Your resume with every checked change in place, next to the original. Undo any change, edit any line, or add your own, then download it. Lines you write or edit are yours: they are downloaded as you wrote them, but not checked.'
-          : `${result.removed.some((r) => r.part === 'suggestion')
-            ? 'No change to your resume passed the checks.'
-            : 'The AI suggested no change to your resume this time.'} Your resume is below as it is: edit it or add lines of your own, then download it.`}
+          : `${nothingToChange(result)
+            ? `Your resume needs no changes for ${goal}: no new wording was clearly better than your own lines.`
+            : 'No change to your resume passed the checks.'} Your resume is below as it is: edit it or add lines of your own, then download it.`}
       </p>
       {result.resume_reviewed_at === null && (
         <p className={styles.hint}>
@@ -206,7 +215,7 @@ export function RemovedByChecks ({ result }: { result: ResumeChanges }) {
   return (
     <details className={styles.removed}>
       <summary>Removed by the checks ({result.removed.length})</summary>
-      <p className={styles.hint}>These parts said something your resume and answers don't, or had no place in your resume, so they were taken out. Each says why.</p>
+      <p className={styles.hint}>These parts said something your resume and answers don't, read worse than your own line, or had no place in your resume or letter, so they were taken out. Each says why.</p>
       <ul>
         {result.removed.map((removed, index) => (
           <li key={index}>
