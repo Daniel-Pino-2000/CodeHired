@@ -24,21 +24,21 @@
     "test": "node --import tsx --import ./test/setup.ts --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/file-failures-reporter.mjs --test-reporter-destination=stderr \"test/**/*.test.ts\""
   },
   "dependencies": {
-    "@ai-sdk/openai-compatible": "3.0.96",
+    "@ai-sdk/openai-compatible": "3.0.111",
     "@codehired/shared": "workspace:*",
-    "@huggingface/tokenizers": "^0.2.0",
+    "@huggingface/tokenizers": "^0.3.0",
     "@libsql/client": "^0.18.0",
     "@node-rs/argon2": "^2.2.2",
-    "@sentry/node": "^11.23.0",
+    "@sentry/node": "^11.29.0",
     "@vercel/blob": "^2.9.0",
-    "ai": "7.0.183",
+    "ai": "7.1.18",
     "express": "^5.3.0",
-    "express-rate-limit": "^8.7.4",
+    "express-rate-limit": "^8.7.6",
     "fflate": "^0.8.4",
-    "jose": "^6.2.18",
-    "onnxruntime-node": "1.30.0",
-    "sanitize-html": "2.18.2",
-    "unpdf": "^3.0.0",
+    "jose": "^6.3.1",
+    "onnxruntime-node": "1.31.1",
+    "sanitize-html": "2.19.0",
+    "unpdf": "^3.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -47,8 +47,8 @@
     "@types/sanitize-html": "2.16.2",
     "@types/supertest": "^7.2.1",
     "esbuild": "^0.28.2",
-    "supertest": "^7.3.1",
-    "tsx": "^4.23.15",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   }
 }
