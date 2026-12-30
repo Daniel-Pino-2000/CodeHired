@@ -66,6 +66,26 @@ describe('a bullet the file wraps (#318)', () => {
     expect(matchesSources(lines, [{ ...source, lines: ['L2', 'L9'] }])).toBe(false)
   })
 
+  test('is joined with no space inside a word split at its hyphen (#394)', () => {
+    const join = (above: string, below: string) => {
+      const source = { id: 'L1', kind: 'resume' as const, text: '', lines: ['L1', 'L2'] }
+      return joinWrapped(resumeLines(`${above}\n${below}`), { sources: [source], suggestions: [suggestion('S1', ['L1'], 'New')] })[0]?.text
+    }
+    expect(join('• Designed and co-', 'developed the planner')).toBe('• Designed and co-developed the planner')
+    expect(join('• A 24-', 'hour rota')).toBe('• A 24-hour rota')
+    expect(join('• Built the front-', 'and back-end')).toBe('• Built the front- and back-end')
+    expect(join('• A new tool -', 'used daily')).toBe('• A new tool - used daily')
+    expect(join('• Led it 2019-', 'present')).toBe('• Led it 2019- present')
+  })
+
+  test('matches a result made before and after the space went (#394)', () => {
+    const split = resumeLines('• Designed and co-\ndeveloped the planner')
+    const from = (text: string) => [{ id: 'L1', kind: 'resume' as const, text, lines: ['L1', 'L2'] }]
+    expect(matchesSources(split, from('• Designed and co-developed the planner'))).toBe(true)
+    expect(matchesSources(split, from('• Designed and co- developed the planner'))).toBe(true)
+    expect(matchesSources(split, from('• Designed and codeveloped the planner'))).toBe(false)
+  })
+
   test('is one line when a change replaces it or follows it, and stays wrapped otherwise', () => {
     const joined = [
       { id: 'L1', text: 'LeaseLens | Python' },

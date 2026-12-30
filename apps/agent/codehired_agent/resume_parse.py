@@ -24,6 +24,8 @@ One model call, under the same rule as tailoring: nothing that isn't in the resu
 
    A degree that is its whole line ("BS Computer Engineering, Great Lakes Institute of Technology,
    2017") is split into degree, school and dates when it is clear which part is which (#333).
+   One date on a degree is when it ended or will end, so it is saved as its end even when the model
+   gives it as the start, unless the header says more follows ("since 2025", "2025 -", #394).
 
 4. A line the model cites nowhere goes to the role, degree or section it stands in, when its
    position makes that clear (`with_missed_lines`, #328): a model often cites only the title line
@@ -34,6 +36,7 @@ One model call, under the same rule as tailoring: nothing that isn't in the resu
 
 Before the model reads them, a bullet or summary line the file wraps over two lines is joined back
 into one when that is clear (`join_wrapped`): a model lost count of the line ids after a few.
+A word split at its hyphen, "co-" and "developed", gets no space there (`join_lines`, #394).
 
 A model often gives a whole project (its title line and every bullet) as one item. Where one item
 ends and the next starts is read from the lines themselves (`with_layout`, #317), so each comes
@@ -58,6 +61,7 @@ from codehired_agent.claims import (
     MAX_LINE_CHARS,
     MAX_SKILL_CHARS,
     Source,
+    join_lines,
     open_brackets,
     plain_characters,
     resume_sources,
@@ -217,16 +221,35 @@ _CITY = re.compile(r"[^\W\d_][^\d,]*")
 _STATE = re.compile(r"(?!BS|BA|MS|AS|AA)[A-Z]{2}")
 _COMMAS = re.compile(r"\s*,\s*(?![^()]*\))")
 _LOOSE_DASH = re.compile(r"(?:^|\s)[-‐-―−](?:\s|$)")
-_POINT = (
-    r"(?:(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec|january|february|march|april|"
-    r"august|september|october|november|december|spring|summer|fall|autumn|winter)\.?,?\s+|"
-    r"\d{1,2}/)?(?:19|20)\d\d"
+_MONTH = (
+    r"(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec|january|february|march|april|"
+    r"august|september|october|november|december|spring|summer|fall|autumn|winter)\.?,?"
 )
+_POINT = rf"(?:{_MONTH}\s+|\d{{1,2}}/)?(?:19|20)\d\d"
 _DATES_AT_END = re.compile(
     rf"[\s,|•·]+(?P<bracket>\()?(?:(?P<start>{_POINT})\s*(?:[-‐-―−]|\bto\b)\s*)?"
     rf"(?P<end>(?:expected\s+)?{_POINT}|(?<=[\s\-‐-―−])(?:present|current|now))(?(bracket)\))\.?$",
     re.IGNORECASE,
 )
+
+# Whether the one date a model gave a degree, as its start, is one (#394). Read on normalize()'s
+# text. What stands before a date that opens a period ("since 2025", "start date: Sept 2025")...
+_STARTS = r"(?:since|from|start(?:s|ed|ing)?|beg(?:a|i|u)n(?:s|ning)?|commenc(?:ed|ing)|enrolled)"
+_STARTS_BEFORE = re.compile(rf"\b{_STARTS}(?:\s+(?:date|in|on))?\s*:?\s*$")
+# ... or after it: "- present", "to 2028", "- expected may 2027", "-24", a dash and nothing more,
+# "(ongoing)", or a second date with nothing in between. A dash before anything else only parts the
+# date from the school or the degree. A few words may stand before the second date, whatever they
+# are: "- 15 juin 2024", "- expected graduation may 2027"
+_STILL = (
+    r"(?:present|current|now|today|ongoing|in progress|to date|onwards?|presente|actual(?:idad)?|"
+    r"présent|aujourd['’]hui|heute|oggi)\b"
+)
+_NEXT_DATE = rf"(?:(?:[^\W\d_]+\.?|\d{{1,2}})\s+){{0,3}}(?:{_POINT}|['’]\d\d)\b"
+_GOES_ON_AFTER = re.compile(
+    rf"\s*(?:[-/]+|\b(?:to|until|till|through)\b)\s*(?:\(?(?:{_STILL}|{_NEXT_DATE})|$)"
+    rf"|[-/]\d\d\b(?![.%])|[\s,|·•(]*{_STILL}(?!\s+\w)|\s+{_POINT}\b"
+)
+_GOES_ON_BELOW = re.compile(rf"(?:-\s*)?(?:{_STILL}|{_NEXT_DATE})")
 
 # A role with no employer line may be one with no employer at all: never given the group's (#305)
 NO_EMPLOYER = re.compile(
@@ -515,7 +538,7 @@ def _dangling(text: str) -> bool:
 def join_wrapped(lines: Sequence[Source]) -> list[Line]:
     """The lines with a wrapped bullet or summary line made one again, and numbered anew (#304)."""
     return [
-        Line(f"L{n}", "resume", " ".join(line.text for line in group), group[0].goes_on)
+        Line(f"L{n}", "resume", join_lines(line.text for line in group), group[0].goes_on)
         for n, group in enumerate(wrapped_groups(lines), 1)
     ]
 
@@ -545,7 +568,7 @@ def wrapped_groups(lines: Sequence[Source]) -> list[list[Line]]:
             and not gives_instructions(joined)
         ):
             groups[-1].append(line)
-            joined += f" {text}"
+            joined = join_lines([joined, text])
         else:
             in_summary = bool(groups) and normalize(joined).rstrip(" :") in _SUMMARY_HEADINGS
             open_text = has_bullet(text) or in_summary
@@ -896,7 +919,7 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
     for above, below in zip(lines, lines[1:], strict=False):
         halves = text_of[above.id], text_of[below.id]
         if all(halves) and all(map(open_brackets, halves)):
-            both = " ".join(halves)
+            both = join_lines(halves)
             if not open_brackets(both):
                 skills_text[above.id] = skills_text[below.id] = both
     named_skills = _skill_names(generated.skills)
@@ -1062,7 +1085,7 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
                     break
                 text = ""
                 for i in item_ids:
-                    longer = f"{text} {item_text(by_id[i].text)}".strip()
+                    longer = join_lines([text, item_text(by_id[i].text)]).strip()
                     if len(longer) > MAX_ITEM_CHARS:
                         break
                     text = longer
@@ -1239,6 +1262,17 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
             end=copied(school.end, f"{where}: end", own),
             details=[],
         )
+        if entry.start and not entry.end:
+            chosen = [order[i] for i in [*headers[id(school)], *near[id(school)]]]
+            # The degree's own line says most: a model may name a role's line as a header too, with
+            # the same year in its dates
+            names = _normalized([entry.school, entry.degree])
+            named = [n for n in chosen if any(name in haystack[n] for name in names)]
+            dated = [n for n in named if normalize(entry.start) in haystack[n]]
+            chosen = dated or chosen
+            below = {n: haystack[n + 1] if n + 1 < len(lines) else "" for n in chosen}
+            if _is_end(entry.start, [(haystack[n], below[n]) for n in chosen]):
+                entry.start, entry.end = "", entry.start
         entry.details = [
             *honours(school, entry),
             *items(school.details, "work", ("education", number - 1)),
@@ -1581,6 +1615,28 @@ def _with_split_degree(entry: ModelEducation, lines: Sequence[str]) -> ModelEduc
         start = entry.start or (start if entry.end else "")
         end = entry.end or (end if normalize(end) != normalize(entry.start) else "")
     return entry.model_copy(update={"degree": name, "school": school, "start": start, "end": end})
+
+
+def _is_end(start: str, header: Sequence[tuple[str, str]]) -> bool:
+    """Whether the only date a model gave a degree, as its start, is when it ended or will end
+    (#394): "State University, BSc Computer Science, May 2024". It is, unless the header says that
+    something follows it ("2025 - Present", "since 2025", "2025 -"). `header` has each (normalized)
+    header line and the one below it."""
+    date = normalize(start)
+    if len(_YEAR.findall(date)) != 1 or date.endswith("-") or re.match(rf"{_STARTS}\b", date):
+        return False
+    found = False
+    for line, below in header:
+        for match in re.finditer(rf"(?<!\w){re.escape(date)}(?!\w)", line):
+            found = True
+            before, after = line[: match.start()], line[match.end() :]
+            # "since September 2025", of which the model gave the year
+            before = re.sub(rf"\b{_MONTH}\s*$", "", before)
+            if _STARTS_BEFORE.search(before) or _GOES_ON_AFTER.match(after):
+                return False
+            if not after.strip() and _GOES_ON_BELOW.fullmatch(below):
+                return False
+    return found
 
 
 def _degree_and_school(text: str) -> tuple[str, str] | None:

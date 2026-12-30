@@ -218,6 +218,26 @@ def without_bullet(text: str) -> str:
     return _LINE_BULLET.sub("", text)
 
 
+# A word the file splits at its hyphen, over two lines (#394): "co-" and "developed". Not a dash,
+# which has a space or another dash before it, nor a year, which starts a range ("2019-" and
+# "present"), nor a hyphen that waits for a later word's end ("front-" and "and back-end")
+_SPLIT_WORD = re.compile(r"(?:[^\W\d_]|(?<!\d)\d{1,3})[-\u2010\u2011]$")
+_REST_OF_WORD = re.compile(
+    r"(?!(?:and|or|nor|to|but|through|versus|vs|und|oder|bis|y|o|e|et|ou)(?![\w-]))[^\W\d_]", re.I
+)
+
+
+def join_lines(texts: Iterable[str]) -> str:
+    """Lines of the resume as one: with a space, but none inside a word split at its hyphen. The
+    hyphen stays, since nothing says whether it is the word's own ("co-developed") or the file's
+    ("devel-oped"). apps/web/src/utils/tailorExport.ts joins them the same way."""
+    joined = ""
+    for text in texts:
+        whole = _SPLIT_WORD.search(joined) and _REST_OF_WORD.match(text)
+        joined += text if whole or not joined else f" {text}"
+    return joined
+
+
 # The longest skill in a skills list, a bracketed list in it counted: "LLM evals (blind grading,
 # held-out sets, release gates)". The API and the review page have the same limit
 MAX_SKILL_CHARS = 120
