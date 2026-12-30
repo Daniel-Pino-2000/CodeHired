@@ -77,6 +77,13 @@ def test_go_is_tagged_at_the_end_of_a_sentence_and_not_as_a_word() -> None:
         assert "go" not in tag_technologies(text), text
 
 
+def test_dotnet_is_tagged_in_any_case_and_web_addresses_are_not() -> None:
+    for text in (".Net Senior Architect", "ASP.Net", "asp.net", "C#/.Net", "Java, .net, Python"):
+        assert ".net" in tag_technologies(text), text
+    for text in ("example.net", "https://jobs.example.net/en", "jobs@example.net", "net revenue"):
+        assert ".net" not in tag_technologies(text), text
+
+
 def test_missing_skill_is_listed_and_matched_ones_too() -> None:
     result = score(job(), candidate())
     assert result.matched_skills == ["python", "django", "postgresql", "docker"]

@@ -41,6 +41,15 @@ describe('tagTechnologies', () => {
       assert.ok(!tagTechnologies(text).includes('go'), text)
     }
   })
+
+  test('.NET is tagged in any case (#372), and web addresses and the word "net" are not', () => {
+    for (const text of ['.Net Senior Architect', 'ASP.Net', 'asp.net', 'C#/.Net', 'Java, .net, Python', '(.Net and React)', 'DotNet pipelines', '.NET 8']) {
+      assert.ok(tagTechnologies(text).includes('.net'), text)
+    }
+    for (const text of ['example.net', 'https://jobs.example.net/en_US/careers', 'jobs@example.net', 'EXAMPLE.NET', 'net revenue', 'high net worth', 'a net 30 invoice', '.network', '.netrc']) {
+      assert.ok(!tagTechnologies(text).includes('.net'), text)
+    }
+  })
 })
 
 describe('analyst tools (#228)', () => {

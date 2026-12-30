@@ -338,7 +338,7 @@ each framework is written in (Spring: Java and Kotlin; Django: Python; .NET: C#)
 "Python (Django)" and "Python, Django or Flask" are gaps for someone with the language alone; only
 "or" right between the two makes them a choice ("C# or .NET"). In a skill requirement, a framework is
 also read in words the job tagger leaves alone because they mean other things elsewhere: "Java
-Spring", ".Net", "Ruby on rails". And "JavaScript framework" asks for one of the frameworks in its
+Spring", "Ruby on rails". And "JavaScript framework" asks for one of the frameworks in its
 quote. Knowing one framework never meets another: Vue is met by React only where the posting offers
 the choice.
 
