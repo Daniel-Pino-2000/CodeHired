@@ -191,6 +191,12 @@ def test_a_certification_to_earn_once_hired(text: str, quote: str, later: bool) 
     assert (found.after_hire, found.deal_breaker) == (later, not later)
 
 
+@pytest.mark.parametrize("case", VECTORS["afterHire"], ids=lambda c: f"{c['text']}: {c['quote']}")
+def test_a_named_course_or_training_to_earn_once_hired(case: dict[str, Any]) -> None:
+    (found,) = check(ask(case["text"], case["quote"], category="experience"))
+    assert (found.after_hire, found.deal_breaker) == (case["later"], not case["later"])
+
+
 def test_a_clearance_is_never_taken_for_a_certification() -> None:
     quote = "Certified Secret clearance within 6 months of hire"
     (found,) = check(ask("Secret clearance", quote, category="clearance"))

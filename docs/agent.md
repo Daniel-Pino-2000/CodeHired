@@ -368,7 +368,8 @@ the model, the logs or the call rows.
   instead of guessing from the file's text. When the resume can't be read, the degree is to check.
 - **What was compared** is in `compared`: "Your resume: BS in Computer Science".
 - **A certification to earn once hired** ("within the first year of employment") has `after_hire`: it
-  is listed apart, and is neither a deal-breaker nor something to check.
+  is listed apart, and is neither a deal-breaker nor something to check. So has a course named
+  "... Fundamentals", or a training to obtain or complete, within a time after hiring (#395).
 
 **Location (#358).** A requirement that names no state but is about the job's own place ("Hybrid, in
 our downtown office", or the job's city alone) is read with the job's structured location. That is not
