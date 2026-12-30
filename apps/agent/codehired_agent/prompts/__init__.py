@@ -21,7 +21,7 @@ def fit_check_prompt() -> str:
 
 # Tailoring (#135): the generation prompt and the verifier's, versioned together. Evaluation reports
 # name the version they ran with
-TAILOR_PROMPT_VERSION = "8"
+TAILOR_PROMPT_VERSION = "9"
 
 # The ids the prompt's rules and example use: the structured resume's (#135) or the file's lines
 _TAILOR_IDS = {
@@ -36,9 +36,8 @@ _TAILOR_IDS = {
         " last under (r1)",
         "$ADD_EXAMPLE": "r1",
         "$SKILLS_KIND": '\n- "skills": the skills list (k1) as it should read for this posting, at'
-        " most one: the posting's skills first, others dropped if they don't matter here, and a"
-        ' new skill only when a line or an answer shows it (cite them). `text`: "Skills: " and'
-        " the list.",
+        " most one: the posting's skills first, every other one after them, and a new skill only"
+        ' when a line or an answer shows it (cite them). `text`: "Skills: " and the whole list.',
     },
     False: {
         "$RESUME_IDS": "its lines, L1, L2...",
@@ -48,7 +47,7 @@ _TAILOR_IDS = {
         "$SUGGESTION_IDS": '"L7"',
         "$ADD_AFTER": "the line it goes after (L7)",
         "$ADD_EXAMPLE": "L7",
-        "$SKILLS_KIND": "\n- No other kind: change lines only, not a skills list.",
+        "$SKILLS_KIND": "\n- Never the skills list: change and add other lines only.",
     },
 }
 
@@ -63,13 +62,13 @@ def tailor_prompt(structured: bool = False) -> str:
 
 # Strengthen my resume for my target roles (#135): the generation prompt, versioned on its own. Its
 # changes go through the same code checks and the same verifier (TAILOR_PROMPT_VERSION)
-STRENGTHEN_PROMPT_VERSION = "6"
+STRENGTHEN_PROMPT_VERSION = "7"
 
 _STRENGTHEN_SKILLS = {
     True: '\n- "skills": the skills list (k1) as it should read for these jobs, at most one: what'
-    " most of them ask for first, and a new skill only when a line or an answer shows it (cite"
-    ' them). `text`: "Skills: " and the list.',
-    False: "\n- No other kind: change lines only, not a skills list.",
+    " most of them ask for first, every other skill after it, and a new skill only when a line or"
+    ' an answer shows it (cite them). `text`: "Skills: " and the whole list.',
+    False: "\n- Never the skills list: change and add other lines only.",
 }
 
 

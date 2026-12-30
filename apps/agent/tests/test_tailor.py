@@ -51,8 +51,9 @@ Backend Engineer, Initech, 2020 - 2024
 Education: BSc Computer Science, State University
 """
 TODAY = date(2026, 12, 26)
-# What the checks leave of the model's text, without the sentences code adds to a letter (#349)
-checked_only = partial(tailor, complete=False)
+# What the checks leave of the model's text, without the sentences code adds to a letter (#349), and
+# with the changes that are true but no better than their line (#393, test_rewrites.py)
+checked_only = partial(tailor, complete=False, only_better=False)
 JOB = JobDetail.model_validate(
     job_detail_json(
         title="Senior Python Engineer",
@@ -688,8 +689,8 @@ async def test_from_the_file_lines_a_line_can_be_added_but_there_is_no_skills_li
     assert [r.reason for r in result.removed] == [SKILLS_NEED_REVIEW]
 
 
-async def test_tailoring_keeps_a_new_line_from_one_line_but_not_a_technology_label() -> None:
-    # #281: only strengthening removes a new line from one line; a label goes in both
+async def test_a_technology_label_is_removed_whatever_the_line_is_worth() -> None:
+    # #281. The new line from one line goes too since #393, but not in this check of the checks
     provider = ScriptedProvider(
         [
             letter(

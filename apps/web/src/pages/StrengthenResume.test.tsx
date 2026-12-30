@@ -141,6 +141,21 @@ describe('StrengthenResumePage', () => {
     expect(screen.getByRole('group', { name: 'Was this useful?' })).toBeInTheDocument()
   })
 
+  test('says plainly that nothing needs changing (#393)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/agent/strengthen/questions')) return json(QUESTIONS)
+      if (url.endsWith('/agent/strengthen')) return json({ ...RESULT, suggestions: [], removed: [] })
+      if (url.endsWith('/me/resume/structured')) return json(REVIEWED)
+      if (url.endsWith('/me/resume/text')) return json({ fileName: 'cv.pdf', uploadedAt: 'x', text: RESUME_TEXT, truncated: false })
+      return json(null, 404)
+    }))
+    renderPage()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Strengthen my resume' }))
+
+    expect(await screen.findByText(/Your resume needs no changes for your target jobs: no new wording was clearly better than your own lines/)).toBeInTheDocument()
+  })
+
   test("shows the agent's message with a way to fix it when the profile has no skills", async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ detail: 'Add your skills to your profile first.' }, 422)))
     renderPage()

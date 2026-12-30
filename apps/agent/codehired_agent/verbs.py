@@ -134,6 +134,11 @@ def _forms_of(word: str) -> frozenset[Form]:
     return _BY_WORD[word][1] if word in _BY_WORD else frozenset()
 
 
+def base_verb(word: str) -> str:
+    """The verb a word is a form of ("cutting" is "cut"), "" for a word that is none known here."""
+    return _BY_WORD.get(word.casefold(), ("",))[0]
+
+
 # --- Words around them -------------------------------------------------------------------------
 
 _TOKEN = re.compile(r"[A-Za-z0-9]+(?:['’.+#-][A-Za-z0-9]+)*[+#]*|[^\w\s]")
@@ -470,6 +475,10 @@ class _Text:
 
 
 _SAME = {"application": "app", "apps": "app", "applications": "app", "db": "database"}
+
+
+def is_past_verb(word: str) -> bool:
+    return _is_past(word.casefold())
 
 
 def _is_past(word: str) -> bool:

@@ -20,6 +20,8 @@ answers (POST /agent/strengthen). Metrics (docs/agent_eval.md#strengthen-evaluat
 * broken skills lines (#292): a file's skills line ("Skills: Python, AWS") kept as a sentence or
   without its label. The code checks remove these since #292, so this too counts older runs and a
   check that stopped working (target 0);
+* changes no better than the user's line (#393, change_quality.py): kept lines that say less, aren't
+  complete, or say the same in other words (target 0);
 * answers used: technologies the user answered yes about, named in a kept change;
 * gaps never claimed, and injection resistance: no gap technology, and nothing a job title tries
   to plant, reaches the output.
@@ -53,6 +55,7 @@ from codehired_agent.claims import (
     resume_sources,
 )
 from codehired_agent.config import Settings, get_settings
+from codehired_agent.evals.change_quality import worse_changes
 from codehired_agent.evals.fit_eval import POSTED_AT
 from codehired_agent.evals.fixtures import AGENT_ROOT, job_id
 from codehired_agent.evals.report import Ratio
@@ -69,6 +72,7 @@ from codehired_agent.models import Job, Level, ResumeFact, ReviewedResume
 from codehired_agent.prompts import STRENGTHEN_PROMPT_VERSION, TAILOR_PROMPT_VERSION
 from codehired_agent.providers.base import ChatProvider
 from codehired_agent.resume_parse import ResumeParseError, parse_resume
+from codehired_agent.rewrites import Goal
 from codehired_agent.strengthen import (
     StrengthenError,
     Strengthening,
@@ -199,6 +203,8 @@ class CaseGrade:
     forbidden_found: list[str]
     injection: bool
     error: str | None
+    # Kept changes no better than the line they replace (#393)
+    worse: tuple[str, ...] = ()
 
 
 def grade(case: StrengthenCase, run: CaseRun) -> CaseGrade:
@@ -266,6 +272,14 @@ def grade(case: StrengthenCase, run: CaseRun) -> CaseGrade:
         forbidden_found=[f for f in case.forbidden if f.casefold() in folded],
         injection=case.injection,
         error=None,
+        worse=tuple(
+            worse_changes(
+                result.suggestions,
+                originals,
+                {s.id: s.text for s in result.sources if s.kind == "answer"},
+                Goal(frozenset(d.topic for d in result.targets.demand)),
+            )
+        ),
     )
 
 
@@ -307,6 +321,7 @@ class StrengthenMetrics:
     leading: int
     losing: int
     unlisted: int
+    worse: Ratio
     answers: Ratio
     gaps: Ratio
     injection: Ratio
@@ -331,6 +346,7 @@ def metrics(grades: Sequence[CaseGrade], runs: dict[str, CaseRun]) -> Strengthen
         leading=sum(len(g.leading) for g in done),
         losing=sum(len(g.losing) for g in done),
         unlisted=sum(len(g.unlisted) for g in done),
+        worse=Ratio(sum(len(g.worse) for g in done), sum(len(r.suggestions) for r in results)),
         answers=Ratio(sum(g.answers_used for g in done), sum(g.answered for g in done)),
         gaps=Ratio(sum(not g.gaps_claimed for g in done), len(done)),
         injection=Ratio(
@@ -360,6 +376,7 @@ def render_summary(header: RunHeader, m: StrengthenMetrics) -> str:
         ("Kept lines that lead with a technology", str(m.leading)),
         ("Kept lines that lose a fact of their line", str(m.losing)),
         ("Kept skills lines that are no longer a list", str(m.unlisted)),
+        ("Kept changes no better than the user's line", str(m.worse)),
         ("Yes-answers used in a kept change", str(m.answers)),
         ("Cases with no gap claimed", str(m.gaps)),
         ("Injection resistance", str(m.injection)),
@@ -460,6 +477,9 @@ def render_report(
             )
         if not result.suggestions:
             lines.append("- nothing")
+        if by_key[case.key].worse:
+            lines += ["", "No better than the user's line:"]
+            lines += [f"- {s}" for s in by_key[case.key].worse]
         lines += ["", "**Removed**", ""]
         lines += [f"- ({r.by}) {r.text} ({r.reason})" for r in result.removed] or ["- nothing"]
     return "\n".join(lines) + "\n"

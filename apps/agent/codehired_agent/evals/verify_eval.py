@@ -253,6 +253,8 @@ async def run_case(
             token_budget=100_000,
             # Only what the case wrote is graded, never a sentence of code's own
             complete=False,
+            # And a true change that is no better than its line is still one to verify (#393)
+            only_better=False,
         )
     except TailorError as exc:
         return CaseRun(key=case.key, attempt=attempt, outcome="error", error=str(exc))

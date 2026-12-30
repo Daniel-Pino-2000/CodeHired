@@ -100,7 +100,7 @@ def read_posting(
             if _ADDRESSED.search(text) or _LINK.search(text) or _NEGATED.search(text):
                 continue
             plus = under_plus or _A_PLUS.search(text) is not None
-            lines.append(PostingLine(text, frozenset(_stems(text)), plus))
+            lines.append(PostingLine(text, frozenset(stems(text)), plus))
     named = {t for line in lines for t in skills(line.text)}
     title, company, location = (
         plain_characters(" ".join(name.split())) for name in (title, company, location)
@@ -145,7 +145,7 @@ def _stem(word: str) -> str:
 _SAME = {_stem(word): _stem(group[0]) for group in _SAME_WORK for word in group}
 
 
-def _stems(text: str) -> list[str]:
+def stems(text: str) -> list[str]:
     """The words of a text by their stems: "care-coordination platforms" is care, coordin and
     platform."""
     text = re.sub(r"['’]s\b", "", plain_characters(text))
@@ -168,7 +168,7 @@ _FRAME = frozenset(
     behind here there how all each every span spans down expertise knowledge proficiency proficient
     background familiarity familiar ability understanding
     """.split()  # noqa: SIM905
-    for s in _stems(word)
+    for s in stems(word)
 )
 
 
@@ -336,8 +336,8 @@ def _sentence(text: str) -> str:
 def tells_again(sentence: str, before: Sequence[str]) -> bool:
     """Whether a sentence about the candidate says nothing the ones before it didn't: "I have
     written Cypress tests" after "At Hooli, I wrote Cypress tests for checkout"."""
-    words = {s for s in _stems(sentence) if s not in _FRAME | {"i", "my"}}
-    said = {s for text in before for s in _stems(text)}
+    words = {s for s in stems(sentence) if s not in _FRAME | {"i", "my"}}
+    said = {s for text in before for s in stems(text)}
     counts = numbers(sentence)
     if not words or counts - {n for text in before for n in numbers(text)}:
         return False
@@ -465,6 +465,11 @@ NOT_IN_POSTING = 'The posting doesn\'t say this: "{words}".'
 _NUMBER_REASON = "It gives a number of the posting's, which a reader could take for yours."
 _PRAISE_REASON = 'It praises the company ("{words}") instead of saying what it needs.'
 _GAP_REASON = "It names {skill}, which the job asks for and your resume doesn't show."
+_VOICE_REASON = 'It speaks as the posting does ("{words}"), not as a letter to the company.'
+# "You mentor other engineers", "We ship weekly": the posting's own voice, copied (#393)
+_POSTINGS_VOICE = re.compile(
+    r"^\W*(?:in this role,?\s+)?(?:(?:you|we)(?:['’](?:ll|re|ve|d))?|our)\s+\w+", re.I
+)
 _CANDIDATE_REASON = "It speaks of candidates, not of the job."
 _CANDIDATES = re.compile(r"\b(?:candidates?|applicants?|cover letters?|resumes?)\b", re.I)
 # A statement about the role and what it asks for can put together what several lines ask for
@@ -514,6 +519,8 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
         bare = _company_words(posting.company).sub(" ", bare)
     if found := _CANDIDATES.search(bare):
         return JobCheck(text, reason=_CANDIDATE_REASON, invented=True)
+    if found := _POSTINGS_VOICE.search(bare):
+        return JobCheck(text, reason=_VOICE_REASON.format(words=found[0].strip()))
     if found := _PRAISE.search(bare):
         return JobCheck(text, reason=_PRAISE_REASON.format(words=found[0]))
     if found := flaw(bare):
@@ -532,12 +539,12 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
             return JobCheck(text, reason=_GAP_REASON.format(skill=label))
     lines: list[PostingLine] = []
     # "a senior engineer" for a posting whose title says so
-    title = frozenset(_stems(posting.title))
+    title = frozenset(stems(posting.title))
     for statement in _STATEMENTS.split(bare):
         # What a company builds is one line's to say. What a role asks for is a list of its lines
         asks = _ASKS.match(_LEADS_IN.sub("", " ".join(statement.split()), count=1))
         for part in _ITEMS.split(statement) if asks else _with_its_stack(statement):
-            wanted = [s for s in _stems(without_technologies(part)) if s not in _FRAME | title]
+            wanted = [s for s in stems(without_technologies(part)) if s not in _FRAME | title]
             if not wanted:
                 continue
             best = max(posting.lines, key=lambda line: _said(wanted, line), default=None)
@@ -642,7 +649,7 @@ def unknown_words(text: str, posting: Posting, own: Sequence[str]) -> list[str]:
     parts = _OF_THE_CANDIDATE.split(text)
     text = " ".join(p for p in parts if mentions_job(p, posting)) or text
     known = {s for line in posting.lines for s in line.stems}
-    known |= {s for t in (*own, *posting.names) for s in _stems(t)}
+    known |= {s for t in (*own, *posting.names) for s in stems(t)}
     words = _TOKEN.findall(re.sub(r"['’]s\b", "", plain_characters(text)))
     return [w for w in words if not ({_SAME.get(_stem(w), _stem(w))} & (known | _FRAME | _CLOSE))]
 
@@ -657,7 +664,7 @@ _TRADE = frozenset(
     test tests testing user users customer customers client clients pipeline pipelines server
     distributed scalable reliable build built write ship deliver maintain improve create develop
     """.split()  # noqa: SIM905
-    for s in _stems(word)
+    for s in stems(word)
 )
 
 
@@ -668,19 +675,19 @@ def borrowed(text: str, posting: Posting, own: Sequence[str]) -> str:
     """Two words side by side that a sentence about the candidate takes from the posting and that
     nothing of the candidate's has: "I built freight planning software" for a company that builds
     it. A need of the job is told as their work. "" when there are none."""
-    known = {s for t in own for s in _stems(t)}
+    known = {s for t in own for s in stems(t)}
     known |= _FRAME | _TRADE | _CLOSE
     # "Retrieval-augmented generation (RAG)" for a resume that says RAG
     ours = set(_TOKEN.findall(" ".join(own)))
     for line in posting.lines:
         for short in _ACRONYM.finditer(line.text):
             if short[1] in ours:
-                known |= set(_stems(line.text[: short.start()])[-len(short[1]) :])
+                known |= set(stems(line.text[: short.start()])[-len(short[1]) :])
     theirs: set[tuple[str, str]] = set()
     for line in posting.lines:
-        words = [s for s in _stems(line.text) if s not in _FRAME]
+        words = [s for s in stems(line.text) if s not in _FRAME]
         theirs |= set(zip(words, words[1:], strict=False))
-    said = [(w, s) for w in _TOKEN.findall(text) for s in _stems(w) if s not in _FRAME]
+    said = [(w, s) for w in _TOKEN.findall(text) for s in stems(w) if s not in _FRAME]
     for (first, a), (second, b) in zip(said, said[1:], strict=False):
         if (a, b) in theirs and a not in known and b not in known:
             return f"{first} {second}"
@@ -723,8 +730,8 @@ def miscounted(text: str, sources: Sequence[str], posting: Posting) -> str:
     theirs = {s for line in posting.lines for s in line.stems}
     given = [count for source in sources for count in _counts(source)]
     for number, what in _counts(text):
-        head = _stems(what)[-1:]
-        same = [set(_stems(w)) for n, w in given if n == number]
+        head = stems(what)[-1:]
+        same = [set(stems(w)) for n, w in given if n == number]
         if head and same and head[0] in theirs and not any(head[0] in words for words in same):
             return f"{number} {what}"
     return ""
@@ -760,7 +767,7 @@ _CLOSE = frozenset(
     hearing forward further detail details could next any time convenience interview apply applying
     help support bring let
     """.split()  # noqa: SIM905
-    for s in _stems(word)
+    for s in stems(word)
 )
 _CALL_TO_ACTION = re.compile(
     r"\b(?:discuss\w*|talk\w*|speak\w*|conversation|meet(?:ing)?|interview|look forward|hear from"

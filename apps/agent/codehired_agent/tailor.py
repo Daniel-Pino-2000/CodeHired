@@ -75,7 +75,9 @@ from codehired_agent.claims import (
     without_added_tools,
     without_bullet,
     without_tail,
+    without_tool_twice,
 )
+from codehired_agent.claims import problems as fact_problems
 from codehired_agent.claims import skills as named_skills
 from codehired_agent.degrees import asked_by
 from codehired_agent.entries import (
@@ -129,7 +131,23 @@ from codehired_agent.prompts import TAILOR_PROMPT_VERSION, tailor_prompt, tailor
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
 from codehired_agent.providers.room import estimated_tokens
 from codehired_agent.resume_parse import Line, is_heading, wrapped_groups
+from codehired_agent.rewrites import (
+    SAYS_TWICE,
+    UNFINISHED,
+    Goal,
+    could_gain,
+    left_out,
+    unfinished,
+    worse,
+)
 from codehired_agent.schools import says_job_at, titled_line, without_job_at
+from codehired_agent.sentences import (
+    NO_ONE_SAYS,
+    SHORTHAND,
+    claims_an_audience,
+    starts_with_work,
+    whole_sentence,
+)
 from codehired_agent.structured import ask_json
 from codehired_agent.tools.job import format_job, untrusted_text
 from codehired_agent.tools.posting import work_and_requirements
@@ -203,6 +221,9 @@ TECHNOLOGY_LABEL = (
 REPEATS_A_LINE = (
     "It says again what one line of your resume already says, so it would only repeat that line."
 )
+REPEATS_LINES = "It says again what your resume's own lines already say."
+# A skills list in another order that puts nothing the job asks for sooner (#393)
+SAME_SKILLS = "It only reorders your skills, no better {goal}. Your own order stays."
 # A new wording that drops a number, a name or a technology of the line it replaces (#286)
 LOSES_FACTS = (
     "It leaves out {facts}, which your line has, so it would say less than your line does. Your "
@@ -678,6 +699,8 @@ class Removed(BaseModel):
     reason: str
     # Which check removed it: code (numbers, dates, skills, names, links) or the verifier model
     by: Literal["code", "verifier"]
+    # It said nothing untrue: the user's own line is better, so it stays (#393)
+    own_line_better: bool = False
 
 
 class Tailoring(BaseModel):
@@ -1079,10 +1102,12 @@ def _skills_change(
     cited: Sequence[Source],
     every: Sequence[Source],
     removed: list[Removed],
+    goal: Goal | None = None,
 ) -> _Change | None:
     """The skills list a change gives: the reviewed list's names as the user wrote them, and each
     name it adds only when a line or an answer states it (the cited ones first). A name nothing
-    states is removed by itself; the rest of the list stays. None when the list doesn't change."""
+    states is removed by itself; the rest of the list stays. With a `goal`, it drops no skill and
+    has to put one the job asks for sooner (#393). None when the list doesn't change."""
     linked = [s for s in every if s.id == "k1"]
     names: list[str] = []
     added: list[str] = []
@@ -1111,7 +1136,20 @@ def _skills_change(
         added.append(name)
         if support not in linked:
             linked.append(support)
+    if goal is not None and names:
+        names += [name for name in original if name not in names]
     if not names or _same_names(names, original):
+        return None
+    if goal is not None and not added and not _asked_sooner(names, original, goal):
+        removed.append(
+            Removed(
+                part="suggestion",
+                text=_skills_text(names),
+                reason=SAME_SKILLS.format(goal=goal.called),
+                by="code",
+                own_line_better=True,
+            )
+        )
         return None
     return _Change(
         "skills",
@@ -1123,6 +1161,15 @@ def _skills_change(
         original=list(original),
         added=added,
     )
+
+
+def _asked_sooner(names: Sequence[str], original: Sequence[str], goal: Goal) -> bool:
+    """Whether a new order of the skills puts those the job asks for sooner than the old one."""
+
+    def places(order: Sequence[str]) -> int:
+        return sum(n for n, name in enumerate(order) if set(named_skills(name)) & goal.technologies)
+
+    return places(names) < places(original)
 
 
 # --- 2 to 4: generate, check, verify -----------------------------------------------------------
@@ -1139,11 +1186,13 @@ async def tailor(
     token_budget: int,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     complete: bool = True,
+    only_better: bool = True,
 ) -> Tailoring:
     """Tailors from the structured resume when the user reviewed one (`reviewed`), else from the
     file's lines. `profile_skills` (names, as the profile shows them) are background only: never
     a source. `complete`: False leaves a letter as the checks left it, for the evaluation of the
-    checks. Raises `TailorError`, or the provider's `ProviderError`."""
+    checks. `only_better`: False keeps a true change that is no better than the line it replaces
+    (#393), also for that evaluation. Raises `TailorError`, or the provider's `ProviderError`."""
     today = now().date()
     view = resume_view(resume_text, reviewed, today)
     answers = answer_sources((fact_label(f), f.answer) for f in facts)
@@ -1180,6 +1229,7 @@ async def tailor(
     # The role and the company only, never the description: naming them is not a claim about the
     # candidate, and the posting's text never reaches the verifier
     role = " ".join(f"{job.title} at {job.company}".split())[:200]
+    read = read_posting(job.title, job.company, job.location, description, job.technologies)
     checked = await check_and_verify(
         provider,
         view,
@@ -1187,7 +1237,11 @@ async def tailor(
         generated.suggestions,
         generated.cover_letter,
         letter_extra=[job.company, job.title, job.location],
-        posting=read_posting(job.title, job.company, job.location, description, job.technologies),
+        posting=read,
+        goal=Goal(read.technologies) if only_better else None,
+        one_line_adds=not only_better,
+        keep_facts=only_better,
+        keep_skills_lines=only_better,
         closest=closest_entries(job, view),
         work_lines=work_lines(job, view),
         complete=complete,
@@ -1243,6 +1297,8 @@ class _CodeCheck:
     overstated: bool = False
     # A change that says what the resume already does: nothing to suggest, nothing to report
     unchanged: bool = False
+    # A true change, but no better than the user's own line (#393)
+    own_line_better: bool = False
 
 
 @dataclass
@@ -1273,6 +1329,7 @@ async def check_and_verify(
     closest: Sequence[str] = (),
     work_lines: Sequence[str] = (),
     complete: bool = False,
+    goal: Goal | None = None,
     usage: Usage,
     token_budget: int,
 ) -> Checked:
@@ -1283,13 +1340,14 @@ async def check_and_verify(
     for it is kept without the verifier (#205), and what a letter says of the job is checked against
     the posting's lines, by code alone (#349); `verify_intro`: what the
     verifier is told first, after `today`'s date; `one_line_adds`: False removes a new line whose
-    facts all come from one line of the resume (strengthening, #281: it only repeats that line);
+    facts all come from one line of the resume (#281: it only repeats that line);
     `keep_facts`: True removes a new wording that drops a number, a name or a technology of the
-    line it replaces (strengthening, #286: with no job in mind, nothing the line says is beside
-    the point);
+    line it replaces (#286);
     `keep_skills_lines`: True removes a new wording of a skills line ("Skills: Python, AWS") that
-    is no longer that list (strengthening, #292); `closest`: the ids of the roles and projects
-    closest to the job, closest first, for a letter that lost the paragraph it led with (#330);
+    is no longer that list (#292); `goal`: what the changes are for: one that is no better for it
+    than the user's own line is removed, whatever the verifier would say of it (#393); `closest`:
+    the ids of the roles and projects closest to the job, closest first, for a letter that lost the
+    paragraph it led with (#330);
     `complete`: a letter the checks left without an opening, a body or a close gets code's own, its
     body from `work_lines`, the bullets closest to the job (#349)."""
     # The page shows each line as the user wrote it
@@ -1301,6 +1359,25 @@ async def check_and_verify(
     entries = Entries(view.entries, view.sources)
     schools = entries.schools_not_jobs(answers)
     shown = named_skills("\n".join(s.text for s in every))
+
+    def backing(own_lines: Sequence[str]) -> list[str]:
+        """The lines that can say who uses a piece of work: its own, when that is known."""
+        return [*(own_lines or [s.text for s in view.sources]), *(a.text for a in answers)]
+
+    def not_better(text: str, line: str, home: Entry | None, cited: Sequence[Source]) -> str:
+        """Why the user's own `line` is better than `text`, "" when it isn't (#393)."""
+        if goal is None:
+            return ""
+        told = [a.text for a in answers if a in cited]
+        if reason := worse(line, text, goal, sources=[s.text for s in cited], answers=told):
+            return reason
+        # What another line of the same job says would be said twice. A line of the summary tells of
+        # the whole resume
+        if home is not None:
+            above = [s.text for s in view.sources if s.id in (home.id, *home.header)]
+            if taken := fact_problems(text, [line, *above, *(a.text for a in answers)]):
+                return SAYS_TWICE.format(facts=_facts(taken, text, line))
+        return ""
 
     def own_wording(
         text: str, linked: Sequence[Source], about: Sequence[Entry]
@@ -1317,7 +1394,11 @@ async def check_and_verify(
         sentence: str, cited: Sequence[Source], about: Sequence[Entry]
     ) -> _CodeCheck:
         sentence = without_tail(right_measure(sentence, every), every)
-        sentence = without_added_tools(sentence, _lines_of(about, entries), answers)
+        own_lines = _lines_of(about, entries)
+        sentence = without_added_tools(sentence, own_lines, answers)
+        sentence, claimed = claims_an_audience(sentence, backing(own_lines))
+        if claimed:
+            return _CodeCheck(sentence, [], NO_ONE_SAYS.format(words=claimed))
         if posting:
             sentence, wrong = without_miscount(sentence, [s.text for s in every], posting)
             if wrong:
@@ -1369,7 +1450,14 @@ async def check_and_verify(
         if school is not None:
             return _CodeCheck(text, [], NOT_AN_EMPLOYER.format(name=school.name))
         text = without_tail(right_measure(text, every), every)
-        text = without_added_tools(text, _lines_of([home] if home else [], entries), answers)
+        own_lines = _lines_of([home] if home else [], entries)
+        text = without_added_tools(text, own_lines, answers)
+        if goal is not None:
+            text = without_empty_words(text, [s.text for s in every])
+            text = without_tool_twice(text) if kind == "add" else text
+            text, claimed = claims_an_audience(text, backing(own_lines))
+            if claimed:
+                return _CodeCheck(text, [], NO_ONE_SAYS.format(words=claimed))
         if posting:
             text, wrong = without_miscount(text, [s.text for s in every], posting)
             if wrong:
@@ -1388,10 +1476,20 @@ async def check_and_verify(
             reason = _reason(problems, text, every)
             return _CodeCheck(text, linked, reason, overstated=stronger)
         if kind == "add" and not one_line_adds and _repeats_a_line(direct, linked, cited, view):
-            return _CodeCheck(text, linked, REPEATS_A_LINE)
+            return _CodeCheck(text, linked, REPEATS_A_LINE, own_line_better=True)
         if keep_facts and line and (lost := lost_facts(line, text)):
             reason = LOSES_FACTS.format(facts=_facts(lost, line, text))
-            return _CodeCheck(text, linked, reason)
+            return _CodeCheck(text, linked, reason, own_line_better=True)
+        if line:
+            reason = not_better(text, line, home, cited)
+            return _CodeCheck(text, linked, reason, own_line_better=bool(reason))
+        if goal is not None:
+            if words := unfinished(text, [s.text for s in cited]):
+                return _CodeCheck(text, linked, UNFINISHED.format(words=words))
+            # A new line under a job or a project says something new only when an answer does
+            tells = any(s.kind == "answer" for s in [*direct, *linked])
+            if home is not None and not tells or tells_again(text, [s.text for s in view.sources]):
+                return _CodeCheck(text, linked, REPEATS_LINES, own_line_better=True)
         return _CodeCheck(text, linked)
 
     removed: list[Removed] = []
@@ -1406,7 +1504,7 @@ async def check_and_verify(
         _, cited = _cited(paragraph.sources, by_id, view.parents)
         # Source ids belong in `sources`, not in the letter's text
         text = SOURCE_IDS.sub("", paragraph.text[: MAX_ITEM_CHARS * 4])
-        for unit in _units(text, posting, entries):
+        for unit in _units(text, posting, entries, [s.text for s in every], removed):
             sentence = unit.text
             written += 1
             # The half of a sentence follows the other half, when that one is still there
@@ -1521,7 +1619,7 @@ async def check_and_verify(
             if _EDIT_NOTE.search(_SKILLS_LINE.sub("", text)):
                 removed.append(Removed(part="suggestion", text=text, reason=EDIT_NOTE, by="code"))
                 continue
-            change = _skills_change(text, why, view.skills, cited, every, removed)
+            change = _skills_change(text, why, view.skills, cited, every, removed, goal)
             if change is not None:
                 changes.append(change)
             continue
@@ -1558,7 +1656,13 @@ async def check_and_verify(
             continue
         if check.reason:
             removed.append(
-                Removed(part="suggestion", text=check.text, reason=check.reason, by="code")
+                Removed(
+                    part="suggestion",
+                    text=check.text,
+                    reason=check.reason,
+                    by="code",
+                    own_line_better=check.own_line_better,
+                )
             )
             continue
         replaces = "" if kind == "add" else lines[0]
@@ -1649,7 +1753,7 @@ async def check_and_verify(
         ):
             continue
         told = [s.text for s in letter_sentences if _is_work(s)]
-        if posting is not None and _is_work(sentence) and tells_again(sentence.text, told):
+        if posting is not None and _is_work(sentence) and says_again(sentence.text, told):
             removed.append(
                 Removed(part="cover_letter", text=sentence.text, reason=SAID_BEFORE, by="code")
             )
@@ -1732,16 +1836,42 @@ async def check_and_verify(
     )
 
 
-def _units(text: str, posting: Posting | None, entries: Entries) -> list[Unit]:
+def says_again(sentence: str, told: Sequence[str]) -> bool:
+    """Whether the letter already told this work, also in other words: "I reduced costs by 45%"
+    after "I built the API and cut costs by 45%" (#393)."""
+    return tells_again(sentence, told) or any(not left_out(sentence, t) for t in told)
+
+
+def _units(
+    text: str,
+    posting: Posting | None,
+    entries: Entries,
+    sources: Sequence[str],
+    removed: list[Removed],
+) -> list[Unit]:
     """A paragraph's sentences, and the halves of those that speak of the job and of the candidate
-    (#349)."""
-    if posting is None:
-        return [Unit(sentence, "own") for sentence in split_sentences(text)]
-    return [
-        unit
-        for sentence in split_sentences(text)
-        for unit in letter_units(sentence, posting, names_work=bool(entries.named(sentence)))
-    ]
+    (#349). One that is no full sentence loses its notes, or goes (#393)."""
+    found: list[Unit] = []
+    names = [posting.title, posting.company, posting.location] if posting else []
+    for sentence in split_sentences(text):
+        whole = whole_sentence(sentence, sources, names)
+        if whole.reason or whole.cut:
+            removed.append(
+                Removed(
+                    part="cover_letter",
+                    text=sentence if whole.reason else whole.cut,
+                    reason=whole.reason or SHORTHAND,
+                    by="code",
+                )
+            )
+        if whole.reason:
+            continue
+        if posting is None:
+            found.append(Unit(whole.text, "own"))
+            continue
+        names_work = bool(entries.named(whole.text))
+        found += letter_units(whole.text, posting, names_work=names_work)
+    return found
 
 
 def _not_for_a_letter(
@@ -2048,7 +2178,13 @@ def _line_as_sentence(line: str, entry: Entry) -> str | None:
     line = without_bullet(line).strip()
     if not _DONE.match(line) or re.search(r"\[(?:link|email|phone)\]", line):
         return None
-    first = split_sentences(line)[0].rstrip(".; ")
+    if not starts_with_work(line):
+        return None
+    # "...; token login, 18 tests, CI" is no part of a sentence (#393)
+    whole = whole_sentence(f"I {split_sentences(line)[0]}")
+    if whole.reason:
+        return None
+    first = whole.text.removeprefix("I ").rstrip(".; ")
     if len(first.split()) > _MAX_OWN_LINE_WORDS:
         return None
     return placed(f"I {first[0].lower()}{first[1:]}.", entry)
@@ -2415,17 +2551,24 @@ def _generate_request(
             + ".",
             "",
         ]
-    matching = matching_lines(job, view)
-    if matching:
-        parts += [
-            "The lines that show most of what this posting asks for: "
-            + ", ".join(matching)
-            + ". Give a change in `suggestions` for each one that can say it better for this "
-            "posting, with every fact kept.",
-            "",
-        ]
+    late = late_lines(matching_lines(job, view), view, Goal(frozenset(job.technologies)))
+    parts += [late, ""] if late else []
     parts += ["Answer with the JSON object only."]
     return "\n".join(parts)
+
+
+def late_lines(ids: Sequence[str], view: ResumeView, goal: Goal) -> str:
+    """What the model is told of the lines another order of words could make better, so it leaves
+    the others alone (#393); "" when there are none."""
+    texts = {s.id: s.text for s in view.sources}
+    late = [i for i in ids if i in texts and could_gain(texts[i], goal)]
+    if not late:
+        return ""
+    return (
+        f"The only lines where another order of words may help, since what they show comes late in "
+        f"them: {', '.join(late)}. Reword one only when the result is clearly better, with all it "
+        "says kept."
+    )
 
 
 def today_line(today: date) -> str:

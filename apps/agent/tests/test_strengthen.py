@@ -3,6 +3,7 @@ changes, with a scripted model."""
 
 import json
 from datetime import date
+from functools import partial
 from typing import Any
 
 import pytest
@@ -12,12 +13,15 @@ from codehired_agent.models import Job, ResumeFact, ReviewedResume
 from codehired_agent.providers.scripted import ScriptedProvider, answer
 from codehired_agent.strengthen import (
     StrengthenError,
-    strengthen,
     strengthen_questions,
     target_roles,
 )
+from codehired_agent.strengthen import strengthen as strengthen_all
 from codehired_agent.tailor import broken_skills_label, line_view, structured_view
 from tests.conftest import job_json
+
+# With the changes that are true but no better than their line (#393, test_rewrites.py)
+strengthen = partial(strengthen_all, only_better=False)
 
 RESUME = (
     "Ana Smith\nana@example.com\nBackend Engineer, Initech, 2020 - 2024\n"

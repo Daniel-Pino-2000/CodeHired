@@ -137,8 +137,13 @@ def plain_characters(text: str) -> str:
     return text.translate(_LOOKALIKES)
 
 
+def _model_text(text: str) -> str:
+    # "61 % to 88 %", which gpt-oss-120b writes at times, as English and most resumes have it
+    return re.sub(r"(?<=\d) +%", "%", plain_characters(text))
+
+
 # Text of a model's answer that the user will read, copy or download
-ModelText = Annotated[str, AfterValidator(plain_characters)]
+ModelText = Annotated[str, AfterValidator(_model_text)]
 
 
 @dataclass(frozen=True)
@@ -572,6 +577,16 @@ def without_added_tools(text: str, lines: Sequence[str], answers: Sequence[Sourc
     if not any(len(words & content_words(plain_characters(line))) >= 3 for line in lines):
         return text
     return rest + match["end"]
+
+
+def without_tool_twice(text: str) -> str:
+    """The text without a last ", using Redis as..." when it already said Redis (#393): "Added Redis
+    caching to the API, using Redis as the Celery broker" makes one of two facts."""
+    head, comma, tail = text.rpartition(", using ")
+    tools = set(tag_technologies(tail))
+    if not comma or not tools & set(tag_technologies(head)):
+        return text
+    return head + ("." if text.rstrip().endswith(".") else "")
 
 
 def split_sentences(text: str) -> list[str]:

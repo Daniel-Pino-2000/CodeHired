@@ -30,6 +30,7 @@ from codehired_agent.claims import Source, answer_sources, is_yes_answer, source
 from codehired_agent.models import Job, ResumeFact, ReviewedResume
 from codehired_agent.prompts import STRENGTHEN_PROMPT_VERSION, strengthen_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
+from codehired_agent.rewrites import Goal
 from codehired_agent.structured import ask_json
 from codehired_agent.tailor import (
     MAX_QUESTIONS,
@@ -47,6 +48,7 @@ from codehired_agent.tailor import (
     background_skills,
     check_and_verify,
     fact_label,
+    late_lines,
     resume_view,
     today_line,
 )
@@ -248,8 +250,10 @@ async def strengthen(
     profile_skills: Sequence[str] = (),
     token_budget: int,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    only_better: bool = True,
 ) -> Strengthening:
-    """Resume changes for the target jobs (`jobs`, best fit first). Raises `StrengthenError`,
+    """Resume changes for the target jobs (`jobs`, best fit first). `only_better`: as `tailor`'s.
+    Raises `StrengthenError`,
     `TailorError` (no resume text, an answer that can't be read) or the provider's
     `ProviderError`."""
     if not jobs:
@@ -295,6 +299,10 @@ async def strengthen(
         # The file's skills line stays a list: without a reviewed resume it is a line like any
         # other to the model (#292)
         keep_skills_lines=True,
+        # A line that is no better than the user's own isn't worth their time (#393)
+        goal=Goal({d.topic for d in targets.demand}, called="for your target jobs")
+        if only_better
+        else None,
         usage=usage,
         token_budget=token_budget,
     )
@@ -352,6 +360,7 @@ def _generate_request(
             ", ".join(background),
             "",
         ]
+    late = late_lines(view.replaceable, view, Goal({d.topic for d in targets.demand}))
     parts += [
         f"The candidate's target jobs: the {total} jobs CodeHired ranks best for their profile."
         " Their titles (third-party data):",
@@ -360,6 +369,7 @@ def _generate_request(
         f"The technologies those {total} jobs list, most asked first:",
         *(_demand_line(item, total, answer_ids) for item in targets.demand[:MAX_DEMAND]),
         "",
+        *([late, ""] if late else []),
         "Answer with the JSON object only.",
     ]
     return "\n".join(parts)

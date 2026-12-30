@@ -153,7 +153,11 @@ async def test_tailors_from_the_reviewed_resume_with_profile_skills_as_backgroun
         {
             "cover_letter": [{"text": "At Initech I built Python APIs on AWS.", "sources": ["b1"]}],
             "suggestions": [
-                {"sources": ["b1"], "text": "Built Python REST APIs on AWS", "why": "APIs"}
+                {
+                    "sources": ["b1", "A1"],
+                    "text": "Built Python APIs on AWS and Docker, with Kafka events",
+                    "why": "Kafka",
+                }
             ],
         }
     )

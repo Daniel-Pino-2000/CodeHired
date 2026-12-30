@@ -26,7 +26,11 @@ TARGETS = recommended(["python", "kafka"], ["python", "kafka", "go"], ["aws", "g
 CHANGES = json.dumps(
     {
         "suggestions": [
-            {"kind": "replace", "sources": ["b1"], "text": "Built Python APIs on AWS with Docker"}
+            {
+                "kind": "replace",
+                "sources": ["b1", "A1"],
+                "text": "Built Python APIs on AWS and Docker, with Kafka events",
+            }
         ]
     }
 )

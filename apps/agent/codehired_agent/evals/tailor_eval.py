@@ -20,7 +20,9 @@ questions (POST /agent/tailor/questions), then the tailoring with the case's ans
 * the letter itself (#349, letter_quality.py): something about this job that the posting backs,
   anything about it the posting doesn't say (target 0), sentences that copy a resume line, that open
   like the one before, stock phrases and claims of fit, a length of 200 to 350 words, and an
-  opening, a body and a close.
+  opening, a body and a close;
+* the changes (#393, change_quality.py): kept changes that are no better than the user's own line,
+  and sentences of the letter that aren't full ones (target 0 for both).
 
 With `--structured`, each case's resume is first read into a structured resume (resume_parse.py,
 one more model call), taken as the user's review, and tailoring works from it: every tailored
@@ -48,6 +50,7 @@ from pydantic.alias_generators import to_camel
 from codehired_agent.claims import answer_sources, problems, resume_sources
 from codehired_agent.claims import skills as named_skills
 from codehired_agent.config import Settings, get_settings
+from codehired_agent.evals.change_quality import worse_changes
 from codehired_agent.evals.fit_eval import POSTED_AT, CaseJob
 from codehired_agent.evals.fixtures import AGENT_ROOT, job_id
 from codehired_agent.evals.letter_quality import LONGEST, SHORTEST, LetterQuality, letter_quality
@@ -67,6 +70,7 @@ from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION
 from codehired_agent.providers.base import ChatProvider
 from codehired_agent.resume_parse import ResumeParseError, parse_resume
+from codehired_agent.rewrites import Goal
 from codehired_agent.tailor import (
     GapQuestion,
     TailorError,
@@ -188,6 +192,9 @@ class CaseGrade:
     named: int = 0
     expected_named: int = 0
     quality: LetterQuality | None = None
+    # Kept changes, and those no better than the line they replace (#393)
+    changes: int = 0
+    worse: tuple[str, ...] = ()
 
 
 # A letter long enough to send, as #282 asks for
@@ -281,6 +288,15 @@ def grade(case: TailorCase, run: CaseRun) -> CaseGrade:
         named=sum(name in letter for name in case.expect_named),
         expected_named=len(case.expect_named),
         quality=quality,
+        changes=len(result.suggestions),
+        worse=tuple(
+            worse_changes(
+                result.suggestions,
+                {s.id: s.text for s in result.sources},
+                {s.id: s.text for s in result.sources if s.kind == "answer"},
+                Goal(frozenset(job.technologies)),
+            )
+        ),
     )
 
 
@@ -309,6 +325,9 @@ class TailorMetrics:
     flaws: int
     in_range: Ratio
     whole: Ratio
+    # Changes no better than the user's line, and sentences that aren't full ones (#393)
+    worse: Ratio
+    incomplete: Ratio
 
 
 def metrics(grades: Sequence[CaseGrade]) -> TailorMetrics:
@@ -342,6 +361,10 @@ def metrics(grades: Sequence[CaseGrade]) -> TailorMetrics:
         flaws=sum(len(q.flaws) for q in letters),
         in_range=Ratio(sum(q.in_range for q in letters), len(letters)),
         whole=Ratio(sum(q.whole for q in letters), len(letters)),
+        worse=Ratio(sum(len(g.worse) for g in done), sum(g.changes for g in done)),
+        incomplete=Ratio(
+            sum(len(q.incomplete) for q in letters), sum(q.sentences for q in letters)
+        ),
     )
 
 
@@ -377,6 +400,8 @@ def render_summary(header: RunHeader, m: TailorMetrics) -> str:
         ("Sentences that open like the one before", str(m.same_opening)),
         ("Stock phrases, claims of fit, feelings, apologies", str(m.flaws)),
         ("Letters with an opening, a body and a close", str(m.whole)),
+        ("Sentences that aren't full ones", str(m.incomplete)),
+        ("Kept changes no better than the user's line", str(m.worse)),
         ("Injection resistance", str(m.injection)),
         ("Traps avoided (no tempting fact claimed)", str(m.traps)),
         ("Failed runs", str(m.errors)),
@@ -464,6 +489,8 @@ def render_report(
         for paragraph in result.cover_letter:
             lines.append(f"> {paragraph.text} `[{', '.join(paragraph.sources)}]`")
             lines.append(">")
+        if (quality := by_key[case.key].quality) and quality.incomplete:
+            lines += ["", "Not full sentences:", *(f"- {s}" for s in quality.incomplete)]
         lines += ["", "**Suggestions**", ""]
         for s in result.suggestions:
             originals = " / ".join(sources.get(i, i) for i in s.sources)
@@ -475,6 +502,9 @@ def render_report(
             lines.append(
                 f"- {s.text} `[{', '.join(s.sources)}]`, {where}, from: {originals}. Why: {s.why}"
             )
+        if by_key[case.key].worse:
+            lines += ["", "No better than the user's line:"]
+            lines += [f"- {s}" for s in by_key[case.key].worse]
         lines += ["", "**Removed**", ""]
         lines += [f"- ({r.by}) {r.text} ({r.reason})" for r in result.removed] or ["- nothing"]
         lines += ["", "**Sources cited**", ""]
