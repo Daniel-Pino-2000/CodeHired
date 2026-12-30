@@ -1,6 +1,6 @@
 import type { InStatement } from '@libsql/client'
 import type { z } from 'zod'
-import { createShortWriter, type ShortWriter } from '../db/short-writes.js'
+import { createShortWriter, describeWrite, type ShortWriter } from '../db/short-writes.js'
 import { CompanyModel } from '../models/company.js'
 import { IngestionRunModel, type RunCounts } from '../models/ingestion-run.js'
 import { COMPANIES } from './companies.js'
@@ -39,6 +39,11 @@ export interface IngestOptions {
   // The clock, injected by tests that check expiry
   now?: Date
 }
+
+// Names every write that held the database too long, when it happens: an import that stops halfway
+// has then said so too (#401)
+const createImportWriter = (logger: Logger) =>
+  createShortWriter({ onSlow: (write) => logger.warn(`Slow write transaction: ${describeWrite(write)}`) })
 
 export interface RunSummary extends RunCounts {
   source: string
@@ -111,7 +116,7 @@ function withSalaryInText (source: Source, job: NormalizedJob): StoredJob {
 // are updated, and the rest only get `last_seen_at` touched. A failure while fetching ends the run
 // as 'failed' but keeps what was already written.
 export async function ingestSource<RawJob> (source: Source<RawJob>, options: IngestOptions = {}): Promise<RunSummary> {
-  const { dryRun = false, logger = console, batchSize = 100, now = new Date(), writer = createShortWriter() } = options
+  const { dryRun = false, logger = console, batchSize = 100, now = new Date(), writer = createImportWriter(logger) } = options
   const seenAt = toIsoSeconds(now)
   const runId = dryRun ? null : await IngestionRunModel.start(source.id, seenAt)
 
@@ -132,7 +137,7 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
       counted += written
     }
     if (dryRun) count(writes.length)
-    else await writer.write(writes.map((write) => write.statement), count)
+    else await writer.write(`${source.id} jobs`, writes.map((write) => write.statement), count)
   }
 
   try {
@@ -208,7 +213,7 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
 // housekeeping that spans sources: old closed jobs are deleted and duplicates are recomputed.
 export async function runIngestion (sources: readonly Source[], options: IngestOptions = {}) {
   // One writer for the whole run, so what it learned about the database's speed is kept
-  const { dryRun = false, logger = console, now = new Date(), writer = createShortWriter() } = options
+  const { dryRun = false, logger = console, now = new Date(), writer = createImportWriter(logger) } = options
   const summaries: RunSummary[] = []
   for (const source of sources) {
     summaries.push(await ingestSource(source, { ...options, now, writer }))
@@ -226,7 +231,7 @@ export async function runIngestion (sources: readonly Source[], options: IngestO
     if (source.copiesRemoteJobsPerPlace) perPlace.add(source.id)
   }
   // Every open job, not only this run's: copies stored before #266 are folded too
-  const remote = await JobModel.markSpreadAsRemote([...perPlace], MIN_STATES_FOR_REMOTE)
+  const remote = await JobModel.markSpreadAsRemote([...perPlace], MIN_STATES_FOR_REMOTE, writer)
   if (remote > 0) logger.info(`Marked ${remote} copies remote: one opening listed in ${MIN_STATES_FOR_REMOTE} states or more`)
   await JobModel.rebuildDuplicates(priorities, SOURCE_PRIORITY.unknown, [...perPlace], writer)
 
@@ -245,6 +250,6 @@ export async function runIngestion (sources: readonly Source[], options: IngestO
   } catch (error) {
     logger.error(`Stored jobs were not all read again: ${(error as Error).message}`)
   }
-  logger.info(`Longest write transaction: ${writer.longestMs.toFixed(0)} ms`)
+  if (writer.longest) logger.info(`Longest write transaction: ${describeWrite(writer.longest)}`)
   return summaries
 }

@@ -1,4 +1,4 @@
-import { createShortWriter, type ShortWriter } from '../db/short-writes.js'
+import { createShortWriter, describeWrite, type ShortWriter } from '../db/short-writes.js'
 import { EmbeddingModel } from '../models/embedding.js'
 import type { Embedder } from './embedder.js'
 import { removeOldVectors, type OldVectorsRemoval } from './remove-old-vectors.js'
@@ -37,7 +37,7 @@ export async function syncJobVectors (embedder: Embedder, {
   maxMs = Number.POSITIVE_INFINITY,
   logger = console,
   now = Date.now,
-  writer = createShortWriter({ startSize: 1 })
+  writer = createShortWriter({ startSize: 1, onSlow: (write) => logger.info(`Slow write transaction: ${describeWrite(write)}`) })
 }: {
   limit?: number
   batchSize?: number
@@ -60,7 +60,7 @@ export async function syncJobVectors (embedder: Embedder, {
       const embeddings = await embedder.embed(batch.map(({ text }) => text), 'document')
       batch.forEach(({ id, textHash }, index) => vectors.push({ id, textHash, vector: embeddings[index] }))
     }
-    await writer.write(EmbeddingModel.saveJobVectorStatements(embedder.model, vectors))
+    await writer.write('save vectors', EmbeddingModel.saveJobVectorStatements(embedder.model, vectors))
     embedded += jobs.length
     logger.info(`Embedded ${embedded} jobs (${((now() - started) / 1000).toFixed(0)}s)`)
   }

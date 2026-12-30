@@ -432,7 +432,7 @@ export class JobModel {
   // sighting moves to this run, so one failed read is not counted as a missed run. `prefixes` are
   // `source_id` prefixes ending in ":".
   static async markUnread (source: string, prefixes: readonly string[], seenAt: string, writer: ShortWriter = createShortWriter()) {
-    await writer.write(prefixes.map((prefix) => ({
+    await writer.write(`unread ${source} boards`, prefixes.map((prefix) => ({
       // The range from "token:" up to "token;" (the next character), so the unique index on
       // (source, source_id) is used instead of reading every job of the source
       sql: 'UPDATE jobs SET last_seen_at = ? WHERE source = ? AND closed_at IS NULL AND source_id >= ? AND source_id < ?',
@@ -473,7 +473,7 @@ export class JobModel {
       // Fewer runs than `runs` so far: the subquery is NULL and only the age rule applies
       args: { source, runId, offset: runs === null ? null : runs - 1, maxPostedAt, maxSeenAt, now }
     })
-    await writer.write(rows.map((row) => ({
+    await writer.write(`close ${source} jobs`, rows.map((row) => ({
       sql: 'UPDATE jobs SET closed_at = ? WHERE id = ?',
       args: [now, row.id]
     })))
@@ -486,7 +486,7 @@ export class JobModel {
       sql: "SELECT id FROM jobs WHERE closed_at < ? AND source <> 'seed'",
       args: [closedBefore]
     })
-    await writer.write(rows.map((row) => ({ sql: 'DELETE FROM jobs WHERE id = ?', args: [row.id] })))
+    await writer.write('delete closed jobs', rows.map((row) => ({ sql: 'DELETE FROM jobs WHERE id = ?', args: [row.id] })))
     return rows.length
   }
 
@@ -495,11 +495,11 @@ export class JobModel {
   // becomes remote, shown as "Remote (US)", with a remote fingerprint so that rebuildDuplicates
   // lists it once. City and state are kept, so the spread is still seen on the next run. The
   // content hash is kept too: a later run that sees the same copy only touches it (#266).
-  static async markSpreadAsRemote (sources: readonly string[], minStates: number): Promise<number> {
+  static async markSpreadAsRemote (sources: readonly string[], minStates: number, writer: ShortWriter = createShortWriter()): Promise<number> {
     if (sources.length === 0) return 0
     // The fingerprint up to its second "|": "company|title" (see `fingerprint` in ingest/dedupe.ts)
     const opening = "substr(fingerprint, 1, instr(fingerprint, '|') + instr(substr(fingerprint, instr(fingerprint, '|') + 1), '|') - 1)"
-    const { rowsAffected } = await db.execute({
+    const [rowsAffected] = await writer.write('mark copies remote', [{
       sql: `
         WITH copies AS (
           SELECT id, source, state, ${opening} AS opening
@@ -517,7 +517,7 @@ export class JobModel {
         WHERE copies.id = jobs.id AND jobs.fingerprint <> copies.opening || '|' || ?
       `,
       args: [...sources, minStates, REMOTE_PLACE, REMOTE_PLACE]
-    })
+    }])
     return rowsAffected
   }
 
@@ -566,7 +566,7 @@ export class JobModel {
       `,
       args: [...priorityArgs, ...perPlaceArgs]
     })
-    await writer.write(changed.map((row) => ({
+    await writer.write('duplicates', changed.map((row) => ({
       sql: 'UPDATE jobs SET duplicate_of = ? WHERE id = ?',
       args: [row.canonical_id, row.id]
     })))
@@ -590,7 +590,7 @@ export class JobModel {
          OR job_sources.source_url IS NOT wanted.source_url
          OR job_sources.publisher IS NOT wanted.publisher
     `)
-    await writer.write([
+    await writer.write('job sources', [
       ...gone.map((row) => ({
         sql: 'DELETE FROM job_sources WHERE source = ? AND source_id = ?',
         args: [row.source, row.source_id]

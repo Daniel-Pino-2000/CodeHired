@@ -67,20 +67,20 @@ export async function rereadJobs ({
   const progress = await JobRereadingModel.progress()
   if (progress?.rules === rules && progress.finished) return summary
 
-  const write = async (statements: InStatement[]) =>
-    (await writer.write(statements)).filter((rows) => rows > 0).length
+  const write = async (step: string, statements: InStatement[]) =>
+    (await writer.write(step, statements)).filter((rows) => rows > 0).length
 
   let last = progress?.rules === rules ? progress.lastRowid : 0
   for (;;) {
     const jobs = await JobRereadingModel.openJobsAfter(last, pageSize)
     if (jobs.length === 0) break
-    summary.retagged += await write(jobs.flatMap((job) => {
+    summary.retagged += await write('new tags', jobs.flatMap((job) => {
       const technologies = withNewTags(job, tag)
       return technologies.length > job.technologies.length
         ? [JobRereadingModel.tagsStatement(job.rowid, job.technologies, technologies)]
         : []
     }))
-    summary.salaries += await write(jobs.flatMap((job) => {
+    summary.salaries += await write('new salaries', jobs.flatMap((job) => {
       if (job.salaryFromSource) return []
       const read = salary(job)
       return sameSalary(read, job.salary) ? [] : [JobRereadingModel.salaryStatement(job.rowid, job.salary, read)]

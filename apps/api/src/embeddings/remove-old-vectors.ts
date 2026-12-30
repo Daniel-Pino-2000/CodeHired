@@ -56,6 +56,7 @@ export async function removeOldVectors ({
       if (rows.length === 0) return true
       const before = removed
       await writer.write(
+        'remove old vectors',
         rows.map((row) => ({ sql: `DELETE FROM ${table} WHERE rowid = ?`, args: [row.id] })),
         (written) => { removed += written }
       )

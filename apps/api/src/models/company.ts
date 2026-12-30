@@ -50,33 +50,39 @@ export class CompanyModel {
         args: { name: company.name, slug: slugFromKey(key), key, website: company.website, ats: company.ats }
       })
     }
-    await writer.write(statements)
+    await writer.write('known companies', statements)
   }
 
   // Gives every job without a company one: the company with the same normalized name, created on
   // the way when it is new. Run after jobs are written (ingestion, seed). Returns the jobs linked.
+  //
+  // The jobs are read before anything is locked, and each is then found by its id. An UPDATE per
+  // company that looks for its jobs reads every unlinked one again, for each company, while it holds
+  // the database: fine for a few new jobs, seconds after new boards bring thousands (#401).
   static async linkJobs (writer: ShortWriter = createShortWriter()): Promise<number> {
-    const { rows } = await db.execute('SELECT DISTINCT company FROM jobs WHERE company_id IS NULL')
-    const statements: InStatement[] = []
+    const { rows } = await db.execute('SELECT id, company FROM jobs WHERE company_id IS NULL')
+    const companies = new Map<string, InStatement>()
+    const links: InStatement[] = []
     for (const row of rows) {
       const name = String(row.company)
       const key = fingerprintCompany(name)
       // A name made only of a legal suffix ("LLC") names no company
       if (!key) continue
-      statements.push(
-        {
+      if (!companies.has(key)) {
+        companies.set(key, {
           sql: 'INSERT INTO companies (name, slug, name_key) VALUES (?, ?, ?) ON CONFLICT (name_key) DO NOTHING',
           args: [name, slugFromKey(key), key]
-        },
-        {
-          sql: 'UPDATE jobs SET company_id = (SELECT id FROM companies WHERE name_key = ?) WHERE company_id IS NULL AND company = ?',
-          args: [key, name]
-        }
-      )
+        })
+      }
+      links.push({
+        // Only while the job still names the company that was read
+        sql: 'UPDATE jobs SET company_id = (SELECT id FROM companies WHERE name_key = ?) WHERE id = ? AND company_id IS NULL AND company = ?',
+        args: [key, row.id, name]
+      })
     }
-    // Each company comes before the UPDATE that needs it, whichever transaction either is in
-    const rowsAffected = await writer.write(statements)
-    return rowsAffected.filter((_, index) => index % 2 === 1).reduce((total, count) => total + count, 0)
+    await writer.write('new companies', [...companies.values()])
+    const linked = await writer.write('link jobs to companies', links)
+    return linked.reduce((total, count) => total + count, 0)
   }
 
   // Companies with open jobs, the most open jobs first

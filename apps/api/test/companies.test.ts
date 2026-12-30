@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import request from 'supertest'
+import type { InValue } from '@libsql/client'
 import { db } from '../src/db/database.js'
 import { SEED_JOBS } from '../src/db/seed-data.js'
+import { createShortWriter } from '../src/db/short-writes.js'
 import { runIngestion } from '../src/ingest/runner.js'
 import { createFixtureSource, FIXTURES_DIR } from '../src/ingest/sources/fixture.js'
 import { CompanyModel } from '../src/models/company.js'
@@ -116,6 +118,28 @@ describe('companies', () => {
   test('a name made only of a legal suffix is not a company', async () => {
     const created = await JobModel.create(job('LLC'))
     assert.equal(created.companyProfile, null)
+  })
+
+  test('each linking statement finds its job by id, however many jobs wait for a company (#401)', async () => {
+    const names = ['Linkall', 'Linkall, Inc.', 'Linkother']
+    await db.batch(names.map((company, index) => JobModel.insertStatement({ ...job(company), id: `link-${index}` })), 'write')
+
+    const linking: Array<{ sql: string, args: InValue[] }> = []
+    const writer = createShortWriter({
+      pauseMs: 0,
+      write: async (statements) => {
+        linking.push(...(statements as typeof linking).filter(({ sql }) => sql.startsWith('UPDATE jobs')))
+        return await db.batch(statements, 'write')
+      }
+    })
+    assert.equal(await CompanyModel.linkJobs(writer), 3)
+    assert.ok(linking.every(({ sql }) => sql.includes('WHERE id = ?')))
+    assert.deepEqual(linking.map(({ args }) => args[1]).toSorted(), ['link-0', 'link-1', 'link-2'])
+
+    const { rows } = await db.execute("SELECT COUNT(DISTINCT company_id) AS companies, COUNT(company_id) AS linked FROM jobs WHERE id LIKE 'link-%'")
+    assert.deepEqual([Number(rows[0].companies), Number(rows[0].linked)], [2, 3])
+    assert.equal(await CompanyModel.linkJobs(writer), 0, 'nothing left to link')
+    await db.execute("DELETE FROM jobs WHERE id LIKE 'link-%'")
   })
 
   test('ingestion links the jobs it writes', async () => {
