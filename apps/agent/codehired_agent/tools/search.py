@@ -133,6 +133,10 @@ def summarize(job: Job) -> JobSummary:
 
 def format_salary(job: Job) -> str | None:
     low, high = job.salary_min, job.salary_max
+    if job.salary_read_as == "hour" and low is not None and high is not None:
+        # Kept as a year of 2,080 hours; the posting gives the rate
+        rates = f"{low / 2080:.2f}-{high / 2080:.2f}".replace(".00", "")
+        return f"{rates} {job.currency} an hour ({low}-{high} a year, full-time)"
     if low is None and high is None:
         return None
     if low is not None and high is not None and low != high:

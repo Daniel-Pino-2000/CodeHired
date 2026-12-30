@@ -34,7 +34,7 @@ const PATTERNS = ENTRIES.map(([slug, { match, caseSensitive = false }]) => ({
   regex: new RegExp(`${TERM_START}(?:${match.join('|')})${TERM_END}`, caseSensitive ? 'g' : 'gi')
 }))
 
-// Changes with anything that can change a job's tags, so stored jobs are tagged again (retag.ts, #359)
+// Changes with anything that can change a job's tags, so stored jobs are tagged again (reread.ts, #359)
 export const TAGGING_RULES = createHash('sha256')
   .update(JSON.stringify(PATTERNS.map(({ slug, regex }) => [slug, regex.source, regex.flags])))
   .digest('hex')

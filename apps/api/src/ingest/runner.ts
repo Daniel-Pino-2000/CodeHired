@@ -4,13 +4,13 @@ import { createShortWriter, type ShortWriter } from '../db/short-writes.js'
 import { CompanyModel } from '../models/company.js'
 import { IngestionRunModel, type RunCounts } from '../models/ingestion-run.js'
 import { COMPANIES } from './companies.js'
-import { JobModel } from '../models/job.js'
+import { JobModel, type StoredJob } from '../models/job.js'
 import { toIsoSeconds } from '../utils/dates.js'
 import { fingerprint, MIN_STATES_FOR_REMOTE, SOURCE_PRIORITY } from './dedupe.js'
 import { contentHash, refineWorkplace } from './normalize.js'
 import { normalizedJobSchema, type NormalizedJob } from './schema.js'
 import { SOURCES } from './sources/index.js'
-import { retagJobs } from './retag.js'
+import { rereadJobs, salaryInText } from './reread.js'
 import { MAX_TECHNOLOGIES, tagTechnologies } from './technologies.js'
 import type { BoardTally, Logger, Source } from './types.js'
 
@@ -97,6 +97,16 @@ export function enrichJob (job: NormalizedJob): NormalizedJob {
   }
 }
 
+// The job as it is stored: when its source gives no salary, with the one its description states
+// (#360). Read after the content hash, which is about what the source sent: new salary rules are
+// for `rereadJobs`, not a reason to write every job again.
+function withSalaryInText (source: Source, job: NormalizedJob): StoredJob {
+  if (job.salaryMin !== null || job.salaryMax !== null) return { ...job, salaryReadAs: null }
+  const read = salaryInText({ source: source.id, employmentType: job.employmentType, description: job.description })
+  if (!read) return { ...job, salaryReadAs: null }
+  return { ...job, salaryMin: read.salaryMin, salaryMax: read.salaryMax, currency: 'USD', salaryReadAs: read.readAs }
+}
+
 // Fetches every job of one source and stores it: new jobs are inserted, jobs whose content changed
 // are updated, and the rest only get `last_seen_at` touched. A failure while fetching ends the run
 // as 'failed' but keeps what was already written.
@@ -146,9 +156,9 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
       const hash = contentHash(job)
       const print = fingerprint(job)
       if (!storedHashes.has(job.sourceId)) {
-        pending.push({ statement: JobModel.upsertStatement(source.id, job, hash, seenAt, print), change: 'inserted' })
+        pending.push({ statement: JobModel.upsertStatement(source.id, withSalaryInText(source, job), hash, seenAt, print), change: 'inserted' })
       } else if (storedHashes.get(job.sourceId) !== hash) {
-        pending.push({ statement: JobModel.upsertStatement(source.id, job, hash, seenAt, print), change: 'updated' })
+        pending.push({ statement: JobModel.upsertStatement(source.id, withSalaryInText(source, job), hash, seenAt, print), change: 'updated' })
       } else {
         pending.push({ statement: JobModel.touchStatement(source.id, job.sourceId, seenAt, print), change: 'unchanged' })
       }
@@ -226,10 +236,14 @@ export async function runIngestion (sources: readonly Source[], options: IngestO
 
   // Last, and never a reason to fail the run: what is left is done by the next one
   try {
-    const { checked, retagged, finished } = await retagJobs({ writer })
-    if (checked > 0) logger.info(`New tagging rules: ${retagged} of ${checked} stored jobs got a tag${finished ? '' : '; the next run goes on'}`)
+    const rereadStarted = Date.now()
+    const { checked, retagged, salaries, finished } = await rereadJobs({ writer })
+    if (checked > 0) {
+      const seconds = ((Date.now() - rereadStarted) / 1000).toFixed(0)
+      logger.info(`New reading rules: of ${checked} stored jobs, ${retagged} got a tag and ${salaries} a new salary, in ${seconds}s${finished ? '' : '; the next run goes on'}`)
+    }
   } catch (error) {
-    logger.error(`Stored jobs were not all tagged again: ${(error as Error).message}`)
+    logger.error(`Stored jobs were not all read again: ${(error as Error).message}`)
   }
   logger.info(`Longest write transaction: ${writer.longestMs.toFixed(0)} ms`)
   return summaries

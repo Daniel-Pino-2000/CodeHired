@@ -48,6 +48,8 @@ class Job(ApiModel):
     employment_type: EmploymentType
     salary_min: int | None = None
     salary_max: int | None = None
+    # Set when CodeHired read the salary in the description, as a yearly or an hourly range (#360)
+    salary_read_as: Literal["year", "hour"] | None = None
     currency: str
     technologies: list[str]
     description: str

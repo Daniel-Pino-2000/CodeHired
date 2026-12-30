@@ -31,6 +31,9 @@ export interface Job {
   employmentType: EmploymentType
   salaryMin: number | null
   salaryMax: number | null
+  // Null when the source gave the salary, or there is none. Otherwise CodeHired read it in the
+  // description, as a yearly or an hourly range; the two numbers are yearly either way (2,080 hours)
+  salaryReadAs: 'year' | 'hour' | null
   currency: string
   technologies: string[]
   description: string

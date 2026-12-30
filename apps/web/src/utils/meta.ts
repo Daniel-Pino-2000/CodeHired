@@ -15,7 +15,7 @@ export function clip (text: string, max = DESCRIPTION_MAX) {
 
 // A job page's description: what a search result or a link preview says about the job.
 // "Mid-level full-time remote job at Acme in Austin, TX. $120K – $150K / year. React, TypeScript, Node.js."
-export function jobDescription (job: Pick<Job, 'company' | 'location' | 'level' | 'employmentType' | 'workplace' | 'salaryMin' | 'salaryMax' | 'currency' | 'technologies'>) {
+export function jobDescription (job: Pick<Job, 'company' | 'location' | 'level' | 'employmentType' | 'workplace' | 'salaryMin' | 'salaryMax' | 'currency' | 'technologies'> & Partial<Pick<Job, 'salaryReadAs'>>) {
   const kind = [levelLabel(job.level), employmentTypeLabel(job.employmentType).toLowerCase(), workplaceLabel(job.workplace).toLowerCase()].join(' ')
   const place = job.location ? ` in ${job.location}` : ''
   const salary = formatSalary(job)

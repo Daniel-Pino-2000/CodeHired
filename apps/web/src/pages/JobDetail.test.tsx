@@ -18,6 +18,7 @@ const job = (daysOld: number, fields: Partial<JobDetail> = {}): JobDetail => ({
   employmentType: 'full-time',
   salaryMin: null,
   salaryMax: null,
+  salaryReadAs: null,
   currency: 'USD',
   technologies: [],
   description: 'Build things.',
@@ -76,6 +77,20 @@ describe('JobDetailPage', () => {
     const notice = screen.getByRole('heading', { name: 'Only a short preview here' })
     const check = screen.getByRole('heading', { name: 'Fit check' })
     expect(notice.compareDocumentPosition(check) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  test('says when the salary was read from the description', async () => {
+    useAuthStore.setState({ user: null, status: 'ready' })
+    await renderJob(job(1, { salaryMin: 93_600, salaryMax: 124_800, salaryReadAs: 'hour' }))
+    expect(screen.getByText('$45 – $60 / hour')).toBeInTheDocument()
+    expect(screen.getByText('Read from the description. About $94K – $125K a year full-time')).toBeInTheDocument()
+  })
+
+  test('says nothing of the description when the source gave the salary', async () => {
+    useAuthStore.setState({ user: null, status: 'ready' })
+    await renderJob(job(1, { salaryMin: 120_000, salaryMax: 150_000 }))
+    expect(screen.getByText('$120K – $150K / year')).toBeInTheDocument()
+    expect(screen.queryByText(/Read from the description/)).toBeNull()
   })
 
   test('says nothing of a preview when the whole description is there', async () => {

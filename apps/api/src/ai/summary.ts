@@ -67,8 +67,9 @@ Stay under 120 words. Use only facts from the posting: never invent a salary, a 
 const POSTING_TAG = /<\s*\/?\s*job_posting\s*>/gi
 const clean = (text: string) => text.replace(POSTING_TAG, ' ').trim()
 
-function salaryLine ({ salaryMin, salaryMax, currency }: JobDetail) {
-  if (salaryMin === null && salaryMax === null) return 'not in the listing data'
+function salaryLine ({ salaryMin, salaryMax, salaryReadAs, currency }: JobDetail) {
+  // An hourly rate read in the description is stored as a year of it: the text has the real one
+  if ((salaryMin === null && salaryMax === null) || salaryReadAs === 'hour') return 'not in the listing data'
   const range = salaryMin !== null && salaryMax !== null && salaryMin !== salaryMax
     ? `${salaryMin} to ${salaryMax}`
     : String(salaryMin ?? salaryMax)
