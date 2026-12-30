@@ -281,6 +281,23 @@ describe('AssistantPage', () => {
       expect(screen.queryByText(/waiting/)).not.toBeInTheDocument()
     })
 
+    test('counts a wait from one reading of the clock, so it never shows a second too many', async () => {
+      const stream = liveStream()
+      vi.stubGlobal('fetch', vi.fn(async () => stream.response))
+      renderPage()
+      await ask('compare the newest React jobs')
+
+      // A millisecond passes between any two readings (#397)
+      let now = Date.now()
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => now++)
+      try {
+        stream.send('wait', { seconds: 34 })
+        expect(await screen.findByText(/The free AI model is busy: waiting/)).toHaveTextContent('waiting 34 s…')
+      } finally {
+        clock.mockRestore()
+      }
+    })
+
     test('Stop keeps what had arrived, marked as stopped, and aborts the request', async () => {
       const stream = liveStream()
       let signal: AbortSignal | undefined

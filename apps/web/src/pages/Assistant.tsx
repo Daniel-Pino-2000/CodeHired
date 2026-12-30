@@ -75,8 +75,10 @@ function applyEvent (current: LiveAnswer, event: ChatStreamEvent): LiveAnswer {
   // Anything that comes after a wait means it is over
   const live = { ...current, wait: null }
   switch (event.type) {
-    case 'wait':
-      return { ...live, wait: { from: Date.now(), until: Date.now() + event.seconds * 1000 } }
+    case 'wait': {
+      const from = Date.now()
+      return { ...live, wait: { from, until: from + event.seconds * 1000 } }
+    }
     case 'tool':
       return { ...live, tools: [...live.tools, { id: event.id, name: event.name, arguments: event.arguments, ok: true, running: true }] }
     case 'tool_result':
