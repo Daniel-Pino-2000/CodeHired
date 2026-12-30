@@ -329,8 +329,9 @@ How code compares a requirement with the profile (`judge`):
 | Experience | the profile's years of experience are at least the years asked; with no years saved, the years asked are at most what the most senior wanted level usually means (intern and junior 2, mid 5, senior 8; staff and lead any) | fewer years, or more than the level's ceiling | neither years nor a level saved |
 | A degree (#362, below) | a finished degree in the resume the user reviewed has the level and the field | every degree there is below the level asked for | a field the rules can't compare, a degree in progress, "or equivalent experience", no degree listed, or no reviewed resume |
 | Office days, relocation | the user would take on-site work, or hybrid work and the requirement is a part-week schedule ("hybrid", "three days a week") | they want remote only, or hybrid but not on-site and the requirement is full time in the office ("5 days a week", "fully on-site", "every day") (#241) | no workplace saved, or a hybrid-but-not-on-site user and a requirement with no schedule ("on-site in Boston", relocation) |
-| Location | | the requirement names one US state (a full name, or a code after a comma: "Grapevine, TX") and the profile's location names another, for a user open to hybrid or on-site work | the same state (cities are never compared), no state or several in either, a requirement about where remote workers live, or a user who wants remote only (office days cover that) |
-| Citizenship, clearance, salary, other | | | always: the profile can't know ("Requirements to check" in the UI) |
+| Location (#358, below) | | the requirement names one US state (a full name, or a code after a comma: "Grapevine, TX"), or is about the job's own place, and the profile's location is in another, for a user open to hybrid or on-site work | the same state ("same state, check the commute": cities are never compared), no location saved, no state or several in either, a requirement about where remote workers live, or a user who wants remote only (office days cover that) |
+| Citizenship, permanent residence, sponsorship (#358, below) | the profile's work authorization is one the posting takes | it isn't | nothing saved, or wording the rules don't know |
+| Clearance, salary, other | | | always: the profile can't know ("Requirements to check" in the UI) |
 
 **A framework is not its language (#357).** `builtOn` in `packages/shared/technologies.json` says what
 each framework is written in (Spring: Java and Kotlin; Django: Python; .NET: C#). "Java/Spring Boot",
@@ -368,6 +369,29 @@ the model, the logs or the call rows.
 - **What was compared** is in `compared`: "Your resume: BS in Computer Science".
 - **A certification to earn once hired** ("within the first year of employment") has `after_hire`: it
   is listed apart, and is neither a deal-breaker nor something to check.
+
+**Location (#358).** A requirement that names no state but is about the job's own place ("Hybrid, in
+our downtown office", or the job's city alone) is read with the job's structured location. That is not
+done for a remote job, for relocation, travel or time zones, or for a job listed in several states.
+
+**Work authorization is compared in code, and goes nowhere else (#358).** The profile has an optional
+field: US citizen, permanent resident, other authorization with no sponsorship needed, or needs
+sponsorship. It is unset until the user picks one, and never guessed from the resume, a name, a school
+or a language. `work_authorization.py` holds the rules, and the digest's port is
+`apps/api/src/utils/work-authorization.ts`; both are tested against
+`packages/shared/work-authorization-vectors.json`.
+
+- **Who a posting takes.** "US citizen or Green Card" is met by either, "US citizenship required" by the
+  first alone, and "no sponsorship" is a gap only for someone who needs it.
+- **Clear wording only.** A preference, an exception, another country or words the rules don't know stay
+  to be checked. So does a security clearance, and citizenship asked for together with one.
+- **Where it goes.** To the user's own fit check and digest sections, and into no model request,
+  tool result, log, call row or email. `tests/test_work_authorization_private.py` runs every AI feature
+  with each answer and with none, and the model must get the same text word for word.
+  `get_my_profile` has no such field.
+
+**What the user's side was** is on each of these requirements: "Your profile: Austin, TX", or "Add your
+work authorization to check this" with a link to the field (`needs`).
 
 **`not_stated`** is the model's list of what the posting leaves out, minus every topic a quoted
 requirement covers, whatever category the model gave it: "Hybrid work schedule required" filed as a

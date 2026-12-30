@@ -75,7 +75,7 @@ export function renderDigestEmail ({ name, digest, siteUrl, unsubscribeUrl }: Di
       <p style="margin:0"><a href="${escapeHtml(savesUrl)}" style="${LINK};font-weight:600">Confirm or turn them down on CodeHired</a></p>`}
       <p style="margin:24px 0 0"><a href="${escapeHtml(todayUrl)}" style="${LINK}">Open today's jobs on CodeHired</a> · <a href="${escapeHtml(recommendedUrl)}" style="${LINK}">Everything recommended for you</a></p>
       <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 16px">
-      <p style="margin:0;font-size:13px;color:#6b7280">You get this email because you turned on the job digest. Quotes come from the postings; CodeHired compares them with your profile, so check anything it can't know (such as citizenship or clearance). <a href="${escapeHtml(unsubscribeUrl)}" style="color:#6b7280">Unsubscribe</a></p>
+      <p style="margin:0;font-size:13px;color:#6b7280">You get this email because you turned on the job digest. Quotes come from the postings; CodeHired compares them with your profile, so check anything it can't know (such as a clearance). <a href="${escapeHtml(unsubscribeUrl)}" style="color:#6b7280">Unsubscribe</a></p>
     </div>
   </body>
 </html>

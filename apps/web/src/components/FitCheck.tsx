@@ -22,7 +22,9 @@ const listOf = (items: string[], conjunction = 'and') =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${conjunction} ${items.at(-1)}`
 
 // A requirement with its sentence from the posting. Text only: React escapes it.
-function FindingItem ({ finding }: { finding: FitFinding }) {
+// `sample`: the candidate is made up, so nothing asks the reader to add what is missing
+function FindingItem ({ finding, sample }: { finding: FitFinding, sample: boolean }) {
+  const needs = sample ? null : finding.needs
   return (
     <li className={styles.finding}>
       <p>
@@ -34,11 +36,17 @@ function FindingItem ({ finding }: { finding: FitFinding }) {
       {finding.compared && (
         <p className={styles.compared}>Your {finding.compared.source}: {finding.compared.text}</p>
       )}
-      {finding.needs === 'resume_review' && (
+      {needs === 'resume_review' && (
         <p className={styles.compared}><Link to='/profile/resume'>Review your resume</Link> to check this.</p>
       )}
-      {finding.needs === 'resume_upload' && (
+      {needs === 'resume_upload' && (
         <p className={styles.compared}><Link to='/profile'>Upload your resume</Link> and review it to check this.</p>
+      )}
+      {needs === 'location' && (
+        <p className={styles.compared}><Link to='/profile#location'>Add your location</Link> to check this.</p>
+      )}
+      {needs === 'work_authorization' && (
+        <p className={styles.compared}><Link to='/profile#work-authorization'>Add your work authorization</Link> to check this.</p>
       )}
     </li>
   )
@@ -54,9 +62,9 @@ function Section ({ title, children }: { title: string, children: ReactNode }) {
 }
 
 // A fit check's result: the verdict, the score and the quoted requirements. Also shown by the
-// sample demo (#230), from a saved result, with its own `hint`.
+// sample demo (#230), from a saved result, as a `sample` with its own `hint`.
 // `feedback`: where a thumb up or down on the check is recorded, anonymously (#234); none in the demo
-export function FitCheckResultView ({ result, hint, feedback }: { result: FitCheckResult, hint?: ReactNode, feedback?: FeedbackTarget }) {
+export function FitCheckResultView ({ result, hint, feedback, sample = false }: { result: FitCheckResult, hint?: ReactNode, feedback?: FeedbackTarget, sample?: boolean }) {
   // What the posting requires comes before what it would only like
   const afterHire = result.findings.filter((f) => f.after_hire)
   const toCheck = result.findings.filter((f) => f.candidate === 'unknown' && !f.after_hire).sort((a, b) => Number(b.required) - Number(a.required))
@@ -81,7 +89,7 @@ export function FitCheckResultView ({ result, hint, feedback }: { result: FitChe
       {toCheck.length > 0 && (
         <Section title='Requirements to check'>
           <ul className={styles.findings}>
-            {toCheck.map((finding, index) => <FindingItem key={index} finding={finding} />)}
+            {toCheck.map((finding, index) => <FindingItem key={index} finding={finding} sample={sample} />)}
           </ul>
         </Section>
       )}
@@ -99,7 +107,7 @@ export function FitCheckResultView ({ result, hint, feedback }: { result: FitChe
           )}
           {gaps.length > 0 && (
             <ul className={styles.findings}>
-              {gaps.map((finding, index) => <FindingItem key={index} finding={finding} />)}
+              {gaps.map((finding, index) => <FindingItem key={index} finding={finding} sample={sample} />)}
             </ul>
           )}
         </Section>
@@ -112,7 +120,7 @@ export function FitCheckResultView ({ result, hint, feedback }: { result: FitChe
           )}
           {helps.length > 0 && (
             <ul className={styles.findings}>
-              {helps.map((finding, index) => <FindingItem key={index} finding={finding} />)}
+              {helps.map((finding, index) => <FindingItem key={index} finding={finding} sample={sample} />)}
             </ul>
           )}
         </Section>
@@ -121,7 +129,7 @@ export function FitCheckResultView ({ result, hint, feedback }: { result: FitChe
       {afterHire.length > 0 && (
         <Section title="To earn after you're hired">
           <ul className={styles.findings}>
-            {afterHire.map((finding, index) => <FindingItem key={index} finding={finding} />)}
+            {afterHire.map((finding, index) => <FindingItem key={index} finding={finding} sample={sample} />)}
           </ul>
         </Section>
       )}
@@ -137,8 +145,8 @@ export function FitCheckResultView ({ result, hint, feedback }: { result: FitChe
       <p className={styles.hint}>
         {hint ?? (
           <>
-            Checked by AI against the skills, level and workplace in your <Link to='/profile'>profile</Link>, and
-            the degree in the resume you reviewed.
+            AI reads the posting; CodeHired compares it with your <Link to='/profile'>profile</Link> and the degree in the
+            resume you reviewed, without sending them to the AI.
             Every requirement is quoted from the description; still, read the posting before you apply.
           </>
         )}

@@ -8,10 +8,19 @@ describe('PrivacyPage', () => {
     render(<MemoryRouter><PrivacyPage /></MemoryRouter>)
 
     expect(screen.getByRole('heading', { level: 1, name: 'Privacy' })).toBeInTheDocument()
-    expect(screen.getByText('December 20, 2026')).toHaveAttribute('datetime', '2026-12-20')
+    expect(screen.getByText('December 29, 2026')).toHaveAttribute('datetime', '2026-12-29')
     expect(screen.getByRole('link', { name: 'codehired.alerts@gmail.com' })).toHaveAttribute('href', 'mailto:codehired.alerts@gmail.com')
     expect(screen.getAllByRole('link', { name: 'Account' })[0]).toHaveAttribute('href', '/account')
     expect(screen.getByRole('link', { name: 'Data sources' })).toHaveAttribute('href', '/sources')
+  })
+
+  test('says what work authorization is used for, and that it is optional (#358)', () => {
+    render(<MemoryRouter><PrivacyPage /></MemoryRouter>)
+
+    const item = screen.getByText('Your work authorization').closest('li')!
+    expect(item).toHaveTextContent('only if you choose to say it')
+    expect(item).toHaveTextContent('never sent to an AI model')
+    expect(item).toHaveTextContent('deleted with your account')
   })
 
   test('says what the resume vector is, where it is made and when it is deleted (#267)', () => {

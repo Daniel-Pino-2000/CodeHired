@@ -14,6 +14,7 @@ const FILE: ResumeFile = {
   uploadedAt: UPLOADED_AT,
   hasText: true,
   suggestedSkills: [],
+  suggestedLocation: null,
   reviewedAt: null
 }
 

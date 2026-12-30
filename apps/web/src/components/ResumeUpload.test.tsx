@@ -16,6 +16,7 @@ const FILE: ResumeFile = {
   uploadedAt: '2026-12-09T10:00:00Z',
   hasText: true,
   suggestedSkills: ['typescript', 'node'],
+  suggestedLocation: null,
   reviewedAt: null
 }
 
@@ -111,6 +112,31 @@ describe('ResumeUpload', () => {
 
     expect(onAddSkills).toHaveBeenCalledWith(['typescript', 'node'])
     expect(screen.getByRole('status')).toHaveTextContent('Save your profile to keep them')
+  })
+
+  describe("the resume's location (#358)", () => {
+    const offered = { ...FILE, suggestedLocation: 'Austin, TX' }
+
+    test('is offered to a profile without one, and added only when accepted', async () => {
+      stubFetch(json(status({ file: offered })))
+      const onAddLocation = vi.fn()
+      render(<ResumeUpload userId={1} onAddSkills={() => {}} onAddLocation={onAddLocation} />)
+
+      const use = await screen.findByRole('button', { name: 'Use it as your location' })
+      expect(onAddLocation).not.toHaveBeenCalled()
+      await userEvent.click(use)
+
+      expect(onAddLocation).toHaveBeenCalledWith('Austin, TX')
+      expect(screen.getByRole('status')).toHaveTextContent('Save your profile to keep it')
+    })
+
+    test('is not offered when the profile has one', async () => {
+      stubFetch(json(status({ file: offered })))
+      render(<ResumeUpload userId={1} onAddSkills={() => {}} hasLocation onAddLocation={() => {}} />)
+
+      await screen.findByRole('link', { name: FILE.fileName })
+      expect(screen.queryByRole('button', { name: 'Use it as your location' })).not.toBeInTheDocument()
+    })
   })
 
   test('says when no text could be read from the file', async () => {

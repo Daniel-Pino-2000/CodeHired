@@ -14,6 +14,7 @@ import pytest
 
 from codehired_agent.degrees import NOT_READ, Education
 from codehired_agent.fitcheck import (
+    Place,
     Requirement,
     accepted_instead,
     decide,
@@ -37,13 +38,17 @@ def test_fit_check_vector(case: dict[str, Any]) -> None:
         values["years_of_experience"] = values.pop("yearsOfExperience")
     if "otherSkills" in values:
         values["other_skills"] = values.pop("otherSkills")
+    if "workAuthorization" in values:
+        values["work_authorization"] = values.pop("workAuthorization")
     candidate = Candidate(source="profile", **values)
     requirements = [Requirement.model_validate(r) for r in case["requirements"]]
     # The resume's degrees, for the cases with one (#362)
     education = Education.model_validate(case["education"]) if "education" in case else NOT_READ
-    findings = findings_for(requirements, candidate, education, TODAY)
+    # Where the job is by its listing, for the cases that compare it (#358)
+    place = Place(**case["place"]) if "place" in case else None
+    findings = findings_for(requirements, candidate, education, TODAY, place)
     verdict, reasons = decide(
-        case["score"], findings, case["workplaceMismatch"], candidate, case.get("levelMismatch")
+        case["score"], findings, case["workplaceMismatch"], case.get("levelMismatch")
     )
     label = label_for(verdict, case["score"], findings)
     result: dict[str, Any] = {
@@ -60,4 +65,7 @@ def test_fit_check_vector(case: dict[str, Any]) -> None:
     if "asked" in case["expected"]:
         # The findings as shown: degrees that are one requirement are one finding (#362)
         result["asked"] = [f.requirement for f in findings]
+    if "shown" in case["expected"]:
+        # The user's side of each requirement, or what they can add to have one (#358)
+        result["shown"] = [f.compared.text if f.compared else f.needs for f in findings]
     assert result == case["expected"]

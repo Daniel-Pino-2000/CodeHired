@@ -9,10 +9,10 @@ import { runMigrations } from '../src/db/migrations.js'
 import { renderDigestEmail } from '../src/digest/email.js'
 import { digestUrls, prepareDigests, sendDigests } from '../src/digest/job.js'
 import { createCallBudget } from '../src/ingest/budget.js'
-import type { DigestJob, DigestResponse, Level, Workplace } from '../src/types.js'
+import type { DigestJob, DigestResponse, Level, WorkAuthorization, Workplace } from '../src/types.js'
 import { NOT_READ, type Education } from '../src/utils/degrees.js'
 import type { FitCandidate } from '../src/utils/fit.js'
-import { acceptedInstead, decide, findingsFor, judge, labelFor, type Requirement } from '../src/utils/requirements.js'
+import { acceptedInstead, decide, findingsFor, judge, labelFor, type Place, type Requirement } from '../src/utils/requirements.js'
 
 interface FitCheckVector {
   name: string
@@ -26,7 +26,10 @@ interface FitCheckVector {
   education?: Education
   // `leftOut`: the job's technologies that are no gap, since the posting accepts another one (#357).
   // `asked`: the findings as shown, with the degrees that are one requirement as one (#362)
-  expected: { candidate: string[], verdict: string, label: string, reasons: string[], leftOut?: string[], asked?: string[] }
+  expected: { candidate: string[], verdict: string, label: string, reasons: string[], leftOut?: string[], asked?: string[], shown?: Array<string | null> }
+  // Where the job is by its listing, for the cases that compare it (#358). `shown`: the user's side of
+  // each requirement, or what they can add to have one
+  place?: Place
 }
 
 // The cases the agent's Python rules are tested with too (apps/agent/tests/test_fit_check_vectors.py)
@@ -56,11 +59,11 @@ describe('the requirements check', () => {
     assert.equal(judge(skill('Python or Go'), having('python')), 'meets')
   })
 
-  for (const { name, candidate, score, workplaceMismatch, levelMismatch, requirements, job, education = NOT_READ, expected } of VECTORS) {
+  for (const { name, candidate, score, workplaceMismatch, levelMismatch, requirements, job, place = null, education = NOT_READ, expected } of VECTORS) {
     test(`gives what the agent gives: ${name}`, () => {
-      const findings = findingsFor(requirements, candidate, education, TODAY)
-      const { verdict, reasons } = decide(score, findings, workplaceMismatch, candidate, levelMismatch)
-      assert.deepEqual({ candidate: findings.map((finding) => finding.candidate), verdict, label: labelFor(verdict, score, findings), reasons, ...(job && { leftOut: acceptedInstead(job, findings, candidate) }), ...(expected.asked && { asked: findings.map((finding) => finding.requirement) }) }, expected)
+      const findings = findingsFor(requirements, candidate, education, TODAY, place)
+      const { verdict, reasons } = decide(score, findings, workplaceMismatch, levelMismatch)
+      assert.deepEqual({ candidate: findings.map((finding) => finding.candidate), verdict, label: labelFor(verdict, score, findings), reasons, ...(job && { leftOut: acceptedInstead(job, findings, candidate) }), ...(expected.asked && { asked: findings.map((finding) => finding.requirement) }), ...(expected.shown && { shown: findings.map(({ compared, needs }) => compared?.text ?? needs) }) }, expected)
     })
   }
 })
@@ -74,7 +77,7 @@ const SITE = 'https://codehired.example'
 
 let users = 0
 
-interface ProfileInput { skills?: string[], desiredLevels?: Level[], desiredWorkplaces?: Workplace[], location?: string, yearsOfExperience?: number, otherSkills?: string[] }
+interface ProfileInput { skills?: string[], desiredLevels?: Level[], desiredWorkplaces?: Workplace[], location?: string, yearsOfExperience?: number, otherSkills?: string[], workAuthorization?: WorkAuthorization }
 
 async function signUp (profile: ProfileInput = { skills: ['python', 'django'], desiredLevels: ['senior'], desiredWorkplaces: ['remote'] }) {
   const email = `digest${++users}@example.com`
@@ -449,13 +452,15 @@ describe('the digest job', () => {
       desiredWorkplaces: ['remote', 'hybrid'],
       location: 'Denver, CO',
       yearsOfExperience: 3,
-      otherSkills: ['Figma']
+      otherSkills: ['Figma'],
+      workAuthorization: 'needs_sponsorship'
     })
-    // Each is decided by one of the three: without it, all of them look worth applying to and
+    // Each is decided by one of the four: without it, all of them look worth applying to and
     // Figma is still to check
     const readings = {
       years: requirement('experience', '6+ years of Python experience', 'You have 6+ years of Python experience.', 6),
       location: requirement('location', 'Based in Texas', 'You must be based in Texas.'),
+      visa: requirement('work_authorization', 'No visa sponsorship', 'We are unable to sponsor visas.'),
       other: requirement('required_skill', 'Figma', 'You know Figma well.')
     }
     for (const [id, reading] of Object.entries(readings)) {
@@ -470,7 +475,10 @@ describe('the digest job', () => {
 
     assert.deepEqual(ids(today.worthApplying), ['other'])
     assert.deepEqual(today.worthApplying[0].toCheck, [])
-    assert.deepEqual(ids(today.ruledOut).sort(), ['location', 'years'])
+    assert.deepEqual(ids(today.ruledOut).sort(), ['location', 'visa', 'years'])
+    // The email quotes the posting, and never says what the profile does (#358)
+    assert.match(sent[0].text, /We are unable to sponsor visas/)
+    assert.doesNotMatch(sent[0].text + sent[0].html, /needs?[ _](?:visa )?sponsorship/i)
     // The Today view's answer, written as an email, is the email that was sent
     const { rows } = await db.execute({ sql: 'SELECT unsubscribe_token FROM digest_subscriptions WHERE user_id = ?', args: [user.id] })
     const { unsubscribeUrl } = digestUrls(SITE, String(rows[0].unsubscribe_token))

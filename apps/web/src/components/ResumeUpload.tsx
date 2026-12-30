@@ -24,6 +24,9 @@ interface ResumeUploadProps {
   userId: number
   // Adds skills found in the resume to the profile form
   onAddSkills: (slugs: string[]) => void
+  // Whether the form has a location; without one, the resume's is offered (#358)
+  hasLocation?: boolean
+  onAddLocation?: (location: string) => void
 }
 
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready', status: ResumeStatus }
@@ -35,7 +38,7 @@ const messageOf = (error: unknown, fallback: string) =>
 
 // The resume file on the profile page (#114): upload a PDF or DOCX, or replace, download or remove
 // the one there. Until file storage is set up, it says so and the link field below stays the way.
-export function ResumeUpload ({ userId, onAddSkills }: ResumeUploadProps) {
+export function ResumeUpload ({ userId, onAddSkills, hasLocation = false, onAddLocation }: ResumeUploadProps) {
   const inputId = useId()
   const hintId = useId()
   const input = useRef<HTMLInputElement>(null)
@@ -45,6 +48,7 @@ export function ResumeUpload ({ userId, onAddSkills }: ResumeUploadProps) {
   const aiPaused = useAiPaused()
   const [confirmingRemove, setConfirmingRemove] = useState(false)
   const [added, setAdded] = useState(false)
+  const [addedLocation, setAddedLocation] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -78,6 +82,7 @@ export function ResumeUpload ({ userId, onAddSkills }: ResumeUploadProps) {
     if (!picked) return
     setError(null)
     setAdded(false)
+    setAddedLocation(false)
     try {
       checkResumeFile(picked, status.maxSizeBytes)
       setBusy('uploading')
@@ -199,6 +204,15 @@ export function ResumeUpload ({ userId, onAddSkills }: ResumeUploadProps) {
           {added
             ? <p className={styles.added} role='status'>Added. Save your profile to keep them.</p>
             : <button type='button' className='button button-secondary' onClick={() => { onAddSkills(file.suggestedSkills); setAdded(true) }}>Add them to your skills</button>}
+        </div>
+      )}
+
+      {file?.suggestedLocation && onAddLocation && (addedLocation || !hasLocation) && (
+        <div className={styles.suggestions}>
+          <p>Your profile has no location. Your resume says <strong>{file.suggestedLocation}</strong>.</p>
+          {addedLocation
+            ? <p className={styles.added} role='status'>Added. Save your profile to keep it.</p>
+            : <button type='button' className='button button-secondary' onClick={() => { onAddLocation(file.suggestedLocation!); setAddedLocation(true) }}>Use it as your location</button>}
         </div>
       )}
     </div>

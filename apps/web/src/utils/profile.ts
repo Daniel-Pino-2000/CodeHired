@@ -1,6 +1,6 @@
 // Pure helpers for the candidate profile (/me/profile). Only type imports (Node drops them), so
 // `node --test` runs them.
-import type { Level, Profile, ProfileLinks, Workplace } from '@codehired/shared/api'
+import type { Level, Profile, ProfileLinks, WorkAuthorization, Workplace } from '@codehired/shared/api'
 
 // The same limits as the API's schema (apps/api/src/schemas/profile.ts)
 // `skills` caps both lists together, the dictionary's and the other skills
@@ -36,6 +36,8 @@ export interface ProfileFormValues extends Record<LinkField, string> {
   skills: string[]
   otherSkills: string[]
   yearsOfExperience: string
+  // '' is "prefer not to say"
+  workAuthorization: WorkAuthorization | ''
   desiredLevels: Level[]
   desiredWorkplaces: Workplace[]
   resumeUrl: string
@@ -52,6 +54,7 @@ export interface ProfileBody {
   skills: string[]
   otherSkills: string[]
   yearsOfExperience: number | null
+  workAuthorization: WorkAuthorization | null
   desiredLevels: Level[]
   desiredWorkplaces: Workplace[]
   links: Record<keyof ProfileLinks, string>
@@ -66,6 +69,7 @@ export function toFormValues (profile: Partial<Profile> | null | undefined): Pro
     skills: profile?.skills ?? [],
     otherSkills: profile?.otherSkills ?? [],
     yearsOfExperience: profile?.yearsOfExperience == null ? '' : String(profile.yearsOfExperience),
+    workAuthorization: profile?.workAuthorization ?? '',
     desiredLevels: profile?.desiredLevels ?? [],
     desiredWorkplaces: profile?.desiredWorkplaces ?? [],
     'links.github': profile?.links?.github ?? '',
@@ -86,6 +90,7 @@ export function toRequestBody (values: ProfileFormValues): ProfileBody {
     skills: values.skills,
     otherSkills: values.otherSkills,
     yearsOfExperience: years === '' ? null : Number(years),
+    workAuthorization: values.workAuthorization === '' ? null : values.workAuthorization,
     desiredLevels: values.desiredLevels,
     desiredWorkplaces: values.desiredWorkplaces,
     links: {

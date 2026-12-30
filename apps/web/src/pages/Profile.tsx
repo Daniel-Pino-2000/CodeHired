@@ -1,12 +1,12 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import type { Profile } from '@codehired/shared/api'
 import { Field } from '../components/Field.tsx'
 import { ResumeUpload } from '../components/ResumeUpload.tsx'
 import fieldStyles from '../components/Field.module.css'
 import { SkillsInput } from '../components/SkillsInput.tsx'
-import { LEVELS, WORKPLACES } from '../config.ts'
+import { LEVELS, WORK_AUTHORIZATIONS, WORKPLACES } from '../config.ts'
 import type { Option } from '../config.ts'
 import { errorStatus } from '../services/api.ts'
 import { useAuthStore } from '../store/authStore.ts'
@@ -59,6 +59,52 @@ function CheckboxGroup<T extends string> ({ label, options, value, hint, onChang
       <p id={hintId} className={fieldStyles.hint}>{hint}</p>
     </fieldset>
   )
+}
+
+const WORK_AUTHORIZATION_CHOICES = [{ value: '', label: 'Prefer not to say' }, ...WORK_AUTHORIZATIONS] as const
+
+// Optional (#358). Only the user's own fit checks and digest use the answer, so the preview below,
+// which shows the profile as others would read it, leaves it out.
+function WorkAuthorizationField ({ value, onChange, error }: { value: string, onChange: FieldChange, error?: string }) {
+  const id = useId()
+  return (
+    <fieldset
+      id='work-authorization'
+      className={`${fieldStyles.field} ${styles.choices}`}
+      aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}
+    >
+      <legend className={fieldStyles.label}>Work authorization in the US (optional)</legend>
+      <div className={styles.choiceList}>
+        {WORK_AUTHORIZATION_CHOICES.map((option) => (
+          <label key={option.value} className={styles.choice}>
+            <input type='radio' name='workAuthorization' value={option.value} checked={value === option.value} onChange={onChange} />
+            {option.label}
+          </label>
+        ))}
+      </div>
+      <p id={`${id}-hint`} className={fieldStyles.hint}>
+        Many postings ask for citizenship or don't sponsor visas: your fit checks and daily jobs compare your answer with
+        them. Employers don't see it, and it's never sent to the AI.
+      </p>
+      {error && <p id={`${id}-error`} className={fieldStyles.error}>{error}</p>}
+    </fieldset>
+  )
+}
+
+// A fit check links to the field it needs (#358): `/profile#work-authorization`
+const LINKED_FIELDS = ['location', 'work-authorization']
+
+function useFocusLinkedField () {
+  const { hash } = useLocation()
+  useEffect(() => {
+    const id = hash.slice(1)
+    if (!LINKED_FIELDS.includes(id)) return
+    const field = document.getElementById(id)
+    // In a group of choices, the one picked
+    const input = field?.matches('input') ? field : field?.querySelector<HTMLInputElement>('input:checked')
+    input?.focus({ preventScroll: true })
+    field?.scrollIntoView({ block: 'center' })
+  }, [hash])
 }
 
 // How the profile reads, from what the form holds now. Links that aren't valid yet are left out,
@@ -128,6 +174,7 @@ function ProfileForm ({ profile, name, userId }: { profile: Profile, name: strin
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [saved, setSaved] = useState<Profile | null>(null)
+  useFocusLinkedField()
 
   const setValue = (field: ProfileField, value: string | string[]) => {
     setValues((current) => ({ ...current, [field]: value }))
@@ -176,9 +223,10 @@ function ProfileForm ({ profile, name, userId }: { profile: Profile, name: strin
           <legend>About you</legend>
           <Field label='Headline' placeholder='Frontend developer who loves accessible UIs' maxLength={PROFILE_LIMITS.headline} {...fieldProps('headline')} />
           <div className={styles.grid}>
-            <Field label='Location' placeholder='Austin, TX' maxLength={PROFILE_LIMITS.location} autoComplete='address-level2' {...fieldProps('location')} />
+            <Field id='location' label='Location' placeholder='Austin, TX' maxLength={PROFILE_LIMITS.location} autoComplete='address-level2' {...fieldProps('location')} />
             <Field label='Years of experience' type='number' inputMode='numeric' min={0} max={PROFILE_LIMITS.yearsOfExperience} step={1} {...fieldProps('yearsOfExperience')} />
           </div>
+          <WorkAuthorizationField value={values.workAuthorization} onChange={handleChange} error={errors.workAuthorization} />
           <div className={fieldStyles.field}>
             <label htmlFor={`${id}-bio`} className={fieldStyles.label}>About</label>
             <textarea
@@ -229,7 +277,12 @@ function ProfileForm ({ profile, name, userId }: { profile: Profile, name: strin
 
         <fieldset className={styles.section}>
           <legend>Links and resume</legend>
-          <ResumeUpload userId={userId} onAddSkills={addSkills} />
+          <ResumeUpload
+            userId={userId}
+            onAddSkills={addSkills}
+            hasLocation={values.location.trim() !== ''}
+            onAddLocation={(location) => setValue('location', location)}
+          />
           <div className={styles.grid}>
             <Field label='GitHub' type='url' inputMode='url' placeholder='https://github.com/you' maxLength={PROFILE_LIMITS.url} {...fieldProps('links.github')} />
             <Field label='LinkedIn' type='url' inputMode='url' placeholder='https://www.linkedin.com/in/you' maxLength={PROFILE_LIMITS.url} {...fieldProps('links.linkedin')} />

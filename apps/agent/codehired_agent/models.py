@@ -6,8 +6,10 @@ field never breaks the agent.
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
+
+from codehired_agent.work_authorization import WorkAuthorization
 
 # Closed sets, as apps/api/src/types.ts defines them
 Level = Literal["intern", "junior", "mid", "senior", "staff", "lead"]
@@ -77,6 +79,9 @@ class Profile(ApiModel):
     # Free text, as the user typed it: "Miami, FL" (#171)
     location: str | None = None
     years_of_experience: int | None = None
+    # Only what the user chose to say (#358). For the fit check's comparison in code: never sent to
+    # a model, and left out of `repr` so no log or error message holds it
+    work_authorization: WorkAuthorization | None = Field(default=None, repr=False)
 
 
 class ResumeText(ApiModel):

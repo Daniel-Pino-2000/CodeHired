@@ -132,6 +132,7 @@ export default function SampleDemoPage ({ sample = SAMPLE }: { sample?: SampleDe
       >
         <div className={styles.panel}>
           <FitCheckResultView
+            sample
             result={sample.fitCheck}
             hint='Checked against the sample profile. A quote that isn’t in the description word for word is dropped.'
           />

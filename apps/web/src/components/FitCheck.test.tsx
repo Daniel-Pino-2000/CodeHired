@@ -132,7 +132,7 @@ describe('FitCheck', () => {
     expect(within(toCheck).getAllByRole('listitem').map((item) => item.querySelector('strong')?.textContent)).toEqual(['Fluent French', 'Clear writing'])
   })
 
-  describe('a degree (#362)', () => {
+  describe('what a requirement was compared with (#362)', () => {
     const degree = { category: 'experience' as const, requirement: "Bachelor's degree in Computer Science", quote: 'Bachelor’s Degree Computer Science', required: true, deal_breaker: true }
     const showing = async (finding: Partial<FitCheckResult['findings'][number]>) => {
       vi.stubGlobal('fetch', vi.fn(async () => json({ ...RESULT, findings: [{ ...degree, candidate: 'unknown', compared: null, needs: null, after_hire: false, ...finding }] })))
@@ -156,6 +156,20 @@ describe('FitCheck', () => {
     test('asks for a resume when there is none', async () => {
       const section = await showing({ needs: 'resume_upload' })
       expect(within(section).getByRole('link', { name: 'Upload your resume' })).toHaveAttribute('href', '/profile')
+    })
+
+    // The user's own side, or the field that is missing (#358)
+    test('shows the location and work authorization the profile gave', async () => {
+      const section = await showing({ category: 'work_authorization', candidate: 'meets', compared: { source: 'profile', text: 'US citizen' } })
+      expect(within(section).getByText('Your profile: US citizen')).toBeInTheDocument()
+    })
+
+    test.each([
+      ['location', 'Add your location', '/profile#location'],
+      ['work_authorization', 'Add your work authorization', '/profile#work-authorization']
+    ] as const)('links to the %s field when it is empty', async (needs, name, href) => {
+      const section = await showing({ category: needs, needs })
+      expect(within(section).getByRole('link', { name })).toHaveAttribute('href', href)
     })
 
     test('a certification to earn once hired is not one to check now', async () => {

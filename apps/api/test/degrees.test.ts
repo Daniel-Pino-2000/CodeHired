@@ -35,12 +35,12 @@ describe('degrees', () => {
   test('years beside a degree: both, or a choice', () => {
     const cases: Array<[string, number, CandidateFit, string | null]> = [
       ["Bachelor's degree and 5+ years of experience", 6, 'meets', 'resume'],
-      ["Bachelor's degree and 5+ years of experience", 2, 'gap', null],
+      ["Bachelor's degree and 5+ years of experience", 2, 'gap', 'profile'],
       ["Master's degree and 5+ years of experience", 6, 'gap', 'resume'],
-      ["Master's degree or 5+ years of experience", 6, 'meets', null],
-      ["5+ years of experience or a Master's degree", 6, 'meets', null],
+      ["Master's degree or 5+ years of experience", 6, 'meets', 'profile'],
+      ["5+ years of experience or a Master's degree", 6, 'meets', 'profile'],
       ["Bachelor's degree or 5+ years of experience", 2, 'meets', 'resume'],
-      ["Bachelor's in CS or a related field, 5+ years of experience", 2, 'gap', null]
+      ["Bachelor's in CS or a related field, 5+ years of experience", 2, 'gap', 'profile']
     ]
     for (const [text, years, fit, source] of cases) {
       const [found] = check([ask(text, text, { years: 5 })], CS, years)

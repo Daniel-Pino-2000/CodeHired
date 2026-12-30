@@ -20,6 +20,7 @@ const PROFILE: Profile = {
   skills: ['react', 'typescript'],
   otherSkills: ['Figma'],
   yearsOfExperience: 4,
+  workAuthorization: 'permanent_resident',
   desiredLevels: ['mid'],
   desiredWorkplaces: ['remote'],
   links: { github: 'https://github.com/ana', linkedin: null, portfolio: 'https://ana.dev' },
@@ -34,6 +35,7 @@ const EMPTY: Profile = {
   skills: [],
   otherSkills: [],
   yearsOfExperience: null,
+  workAuthorization: null,
   desiredLevels: [],
   desiredWorkplaces: [],
   links: { github: null, linkedin: null, portfolio: null },
@@ -56,6 +58,7 @@ describe('the profile form', () => {
       skills: ['react', 'typescript'],
       otherSkills: ['Figma'],
       yearsOfExperience: 4,
+      workAuthorization: 'permanent_resident',
       desiredLevels: ['mid'],
       desiredWorkplaces: ['remote'],
       links: { github: 'https://github.com/ana', linkedin: '', portfolio: 'https://ana.dev' },
@@ -67,6 +70,7 @@ describe('the profile form', () => {
     const body = toRequestBody(toFormValues(EMPTY))
 
     assert.equal(body.yearsOfExperience, null)
+    assert.equal(body.workAuthorization, null)
     assert.deepEqual(body.desiredLevels, [])
     assert.deepEqual(body.desiredWorkplaces, [])
     assert.equal(body.headline, '')

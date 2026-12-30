@@ -9,6 +9,7 @@ import type {
   ResumeRanking,
   SearchMode,
   UserRole,
+  WorkAuthorization,
   Workplace
 } from '@codehired/shared/api'
 
@@ -24,6 +25,7 @@ const allOf = <T extends string>() =>
 
 export const LEVELS = allOf<Level>()(['intern', 'junior', 'mid', 'senior', 'staff', 'lead'])
 export const WORKPLACES = allOf<Workplace>()(['remote', 'hybrid', 'onsite'])
+export const WORK_AUTHORIZATIONS = allOf<WorkAuthorization>()(['us_citizen', 'permanent_resident', 'other_authorization', 'needs_sponsorship'])
 export const EMPLOYMENT_TYPES = allOf<EmploymentType>()(['full-time', 'part-time', 'contract', 'internship'])
 
 // GET /jobs `postedWithin`, and how far back each one goes

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { findTechnology, TECHNOLOGY_SLUGS } from '../ingest/technologies.js'
-import { LEVELS, WORKPLACES } from '../types.js'
+import { LEVELS, WORK_AUTHORIZATIONS, WORKPLACES } from '../types.js'
 import { MAX_TECHNOLOGY_FILTER } from './job.js'
 
 // Forms send '' for a field left blank: that clears it
@@ -55,6 +55,8 @@ export const profileSchema = z.object({
   skills,
   otherSkills,
   yearsOfExperience: z.preprocess(emptyToNull, z.coerce.number().int().min(0).max(60).nullable().default(null)),
+  // Optional and sensitive (#358): blank, or left out, is "prefer not to say"
+  workAuthorization: z.preprocess(emptyToNull, z.enum(WORK_AUTHORIZATIONS).nullable().default(null)),
   desiredLevels: enumList(LEVELS),
   desiredWorkplaces: enumList(WORKPLACES),
   links: z.object({

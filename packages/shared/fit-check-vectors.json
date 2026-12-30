@@ -143,7 +143,8 @@
       "label": "Strong fit, if you meet these",
       "reasons": [
         "Fit score 90/100: Strong fit.",
-        "Check first, your profile doesn't say: Active secret clearance; No visa sponsorship; Lives in Texas."
+        "Check first, your profile doesn't say: Active secret clearance; Lives in Texas.",
+        "Add your work authorization to your profile to check this: No visa sponsorship."
       ]
     }
   },
@@ -179,7 +180,7 @@
       "label": "Not a fit",
       "reasons": [
         "Fit score 88/100: Strong fit.",
-        "Not a fit: the posting requires Three office days a week."
+        "Not a fit: the posting requires Three office days a week; your profile says remote."
       ]
     }
   },
@@ -252,7 +253,7 @@
       "label": "Not a fit",
       "reasons": [
         "Fit score 88/100: Strong fit.",
-        "Not a fit: the posting requires Onsite 5 days a week."
+        "Not a fit: the posting requires Onsite 5 days a week; your profile says remote or hybrid."
       ]
     }
   },
@@ -288,7 +289,7 @@
       "label": "Not a fit",
       "reasons": [
         "Fit score 88/100: Strong fit.",
-        "Not a fit: the posting requires Fully on-site."
+        "Not a fit: the posting requires Fully on-site; your profile says hybrid."
       ]
     }
   },
@@ -396,7 +397,7 @@
       "label": "Strong fit, if you meet these",
       "reasons": [
         "Fit score 88/100: Strong fit.",
-        "Check first, your profile doesn't say: Onsite in Boston."
+        "Check first, your profile says remote or hybrid: Onsite in Boston."
       ]
     }
   },
@@ -431,7 +432,7 @@
       "label": "Not a fit",
       "reasons": [
         "Fit score 80/100: Strong fit.",
-        "Not a fit: the posting requires 7+ years of backend work."
+        "Not a fit: the posting requires 7+ years of backend work; your profile says junior or mid level."
       ]
     }
   },
@@ -607,7 +608,7 @@
       "reasons": [
         "Fit score 76/100: Strong fit.",
         "Stretch: the job is onsite, you want remote.",
-        "Not a fit: the posting requires Five office days."
+        "Not a fit: the posting requires Five office days; your profile says remote."
       ]
     }
   },
@@ -791,7 +792,7 @@
       "label": "Strong fit, if you meet these",
       "reasons": [
         "Fit score 100/100: Strong fit.",
-        "Check first, your profile doesn't say: Onsite in Grapevine, TX."
+        "Check first, your profile says Dallas, TX (same state, check the commute): Onsite in Grapevine, TX."
       ]
     }
   },
@@ -828,7 +829,7 @@
       "label": "Strong fit, if you meet these",
       "reasons": [
         "Fit score 100/100: Strong fit.",
-        "Check first, your profile doesn't say: Onsite in Grapevine, TX."
+        "Check first, your profile says Miami: Onsite in Grapevine, TX."
       ]
     }
   },
@@ -864,7 +865,7 @@
       "label": "Strong fit, if you meet these",
       "reasons": [
         "Fit score 100/100: Strong fit.",
-        "Check first, your profile doesn't say: Onsite in Grapevine, TX."
+        "Add your location to your profile to check this: Onsite in Grapevine, TX."
       ]
     }
   },
@@ -901,7 +902,7 @@
       "label": "Strong fit, if you meet these",
       "reasons": [
         "Fit score 100/100: Strong fit.",
-        "Check first, your profile doesn't say: Onsite in Grapevine, TX."
+        "Check first, your profile says Miami, FL: Onsite in Grapevine, TX."
       ]
     }
   },
@@ -938,7 +939,7 @@
       "label": "Strong fit, if you meet these",
       "reasons": [
         "Fit score 100/100: Strong fit.",
-        "Check first, your profile doesn't say: Onsite in Austin or Denver."
+        "Check first, your profile says Miami, FL: Onsite in Austin or Denver."
       ]
     }
   },
@@ -976,7 +977,7 @@
       "label": "Strong fit, if you meet these",
       "reasons": [
         "Fit score 100/100: Strong fit.",
-        "Check first, your profile doesn't say: Remote within Texas."
+        "Check first, your profile says Miami, FL: Remote within Texas."
       ]
     }
   },
@@ -1674,7 +1675,7 @@
       "label": "Not a fit",
       "reasons": [
         "No fit score: the posting names no technologies to compare with your skills.",
-        "Not a fit: the posting requires 10+ years of experience."
+        "Not a fit: the posting requires 10+ years of experience; your profile says mid level."
       ]
     }
   },
@@ -2999,6 +3000,796 @@
       "asked": [
         "Master's degree and 1+ years of experience or Bachelor's degree and 3+ years of experience",
         "PhD in Computer Science"
+      ]
+    }
+  },
+  {
+    "name": "a location that names no state is the job's own (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "location": "Austin, TX"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "place": {
+      "location": "West Palm Beach, FL",
+      "workplace": "hybrid"
+    },
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Hybrid work schedule required (West Palm Beach area offices)",
+        "quote": "Hybrid work schedule required (West Palm Beach area offices)",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "label": "Not a fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Not a fit: the posting requires Hybrid work schedule required (West Palm Beach area offices); your profile says Austin, TX."
+      ],
+      "shown": [
+        "Austin, TX"
+      ]
+    }
+  },
+  {
+    "name": "the same state as the job's own is to check, not a promise (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "location": "Miami, FL"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "place": {
+      "location": "West Palm Beach, FL",
+      "workplace": "hybrid"
+    },
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Hybrid work schedule required (West Palm Beach area offices)",
+        "quote": "Hybrid work schedule required (West Palm Beach area offices)",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Check first, your profile says Miami, FL (same state, check the commute): Hybrid work schedule required (West Palm Beach area offices)."
+      ],
+      "shown": [
+        "Miami, FL (same state, check the commute)"
+      ]
+    }
+  },
+  {
+    "name": "the job's city alone names its state (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "location": "Austin, TX"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "place": {
+      "location": "West Palm Beach, FL",
+      "workplace": "hybrid"
+    },
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Based in West Palm Beach",
+        "quote": "Based in West Palm Beach",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "label": "Not a fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Not a fit: the posting requires Based in West Palm Beach; your profile says Austin, TX."
+      ],
+      "shown": [
+        "Austin, TX"
+      ]
+    }
+  },
+  {
+    "name": "a state in the text decides over the job's own (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "location": "Austin, TX"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "place": {
+      "location": "West Palm Beach, FL",
+      "workplace": "hybrid"
+    },
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "On-site in Dallas, TX",
+        "quote": "On-site in Dallas, TX",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Check first, your profile says Austin, TX (same state, check the commute): On-site in Dallas, TX."
+      ],
+      "shown": [
+        "Austin, TX (same state, check the commute)"
+      ]
+    }
+  },
+  {
+    "name": "a location that isn't about the job's own place is not compared (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "location": "Austin, TX"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "place": {
+      "location": "West Palm Beach, FL",
+      "workplace": "hybrid"
+    },
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Must live in the United States",
+        "quote": "Must live in the United States",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "location",
+        "requirement": "Willing to relocate to our office",
+        "quote": "Willing to relocate to our office",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "location",
+        "requirement": "Eastern time zone",
+        "quote": "Eastern time zone",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown",
+        "unknown",
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Check first, your profile says Austin, TX: Must live in the United States; Willing to relocate to our office; Eastern time zone."
+      ],
+      "shown": [
+        "Austin, TX",
+        "Austin, TX",
+        "Austin, TX"
+      ]
+    }
+  },
+  {
+    "name": "a remote job's own place is not where its people live (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "location": "Austin, TX"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "place": {
+      "location": "West Palm Beach, FL",
+      "workplace": "remote"
+    },
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Access to our office network",
+        "quote": "Access to our office network",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Check first, your profile says Austin, TX: Access to our office network."
+      ],
+      "shown": [
+        "Austin, TX"
+      ]
+    }
+  },
+  {
+    "name": "a job in several states is not compared (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "location": "Austin, TX"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "place": {
+      "location": "Miami, FL or Denver, CO",
+      "workplace": "hybrid"
+    },
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Hybrid from one of our offices",
+        "quote": "Hybrid from one of our offices",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Check first, your profile says Austin, TX: Hybrid from one of our offices."
+      ],
+      "shown": [
+        "Austin, TX"
+      ]
+    }
+  },
+  {
+    "name": "a city named like a state is read by its code (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "location": "Kansas City, MO"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "On-site in Austin, TX",
+        "quote": "On-site in Austin, TX",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "label": "Not a fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Not a fit: the posting requires On-site in Austin, TX; your profile says Kansas City, MO."
+      ],
+      "shown": [
+        "Kansas City, MO"
+      ]
+    }
+  },
+  {
+    "name": "no location in the profile asks for one (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ]
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "place": {
+      "location": "West Palm Beach, FL",
+      "workplace": "hybrid"
+    },
+    "requirements": [
+      {
+        "category": "location",
+        "requirement": "Hybrid work schedule required (West Palm Beach area offices)",
+        "quote": "Hybrid work schedule required (West Palm Beach area offices)",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Add your location to your profile to check this: Hybrid work schedule required (West Palm Beach area offices)."
+      ],
+      "shown": [
+        "location"
+      ]
+    }
+  },
+  {
+    "name": "a citizen meets what the posting asks (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "workAuthorization": "us_citizen"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "work_authorization",
+        "requirement": "US citizens only",
+        "quote": "US citizens only",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "work_authorization",
+        "requirement": "No visa sponsorship",
+        "quote": "No visa sponsorship",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ],
+      "shown": [
+        "US citizen",
+        "US citizen"
+      ]
+    }
+  },
+  {
+    "name": "a permanent resident meets one and not the other (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "workAuthorization": "permanent_resident"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "work_authorization",
+        "requirement": "US citizen or Green Card",
+        "quote": "US citizen or Green Card",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "work_authorization",
+        "requirement": "US citizenship required",
+        "quote": "US citizenship required",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "label": "Not a fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Not a fit: the posting requires US citizenship required; your profile says permanent resident (Green Card)."
+      ],
+      "shown": [
+        "permanent resident (Green Card)",
+        "permanent resident (Green Card)"
+      ]
+    }
+  },
+  {
+    "name": "another authorization to work meets no sponsorship (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "workAuthorization": "other_authorization"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "work_authorization",
+        "requirement": "No visa sponsorship",
+        "quote": "No visa sponsorship",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "work_authorization",
+        "requirement": "US person",
+        "quote": "US person",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Check first, your profile says authorized to work, no sponsorship needed: US person."
+      ],
+      "shown": [
+        "authorized to work, no sponsorship needed",
+        "authorized to work, no sponsorship needed"
+      ]
+    }
+  },
+  {
+    "name": "no sponsorship is a gap for someone who needs it (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "workAuthorization": "needs_sponsorship"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "work_authorization",
+        "requirement": "No visa sponsorship",
+        "quote": "No visa sponsorship",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "not_a_fit",
+      "label": "Not a fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Not a fit: the posting requires No visa sponsorship; your profile says you need visa sponsorship."
+      ],
+      "shown": [
+        "you need visa sponsorship"
+      ]
+    }
+  },
+  {
+    "name": "no answer is asked for, never guessed (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "location": "Austin, TX"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "work_authorization",
+        "requirement": "US citizens only",
+        "quote": "US citizens only",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "work_authorization",
+        "requirement": "Background check",
+        "quote": "Background check",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown",
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Add your work authorization to your profile to check this: US citizens only.",
+        "Check first, your profile doesn't say: Background check."
+      ],
+      "shown": [
+        "work_authorization",
+        null
+      ]
+    }
+  },
+  {
+    "name": "a clearance stays to check (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "workAuthorization": "us_citizen"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "clearance",
+        "requirement": "Active Secret clearance",
+        "quote": "US citizens with an active Secret clearance.",
+        "required": true,
+        "years": null
+      },
+      {
+        "category": "work_authorization",
+        "requirement": "US citizenship",
+        "quote": "US citizenship",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown",
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Check first, your profile doesn't say: Active Secret clearance."
+      ],
+      "shown": [
+        null,
+        "US citizen"
+      ]
+    }
+  },
+  {
+    "name": "unclear wording stays to check, with what the profile says (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "workAuthorization": "permanent_resident"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "work_authorization",
+        "requirement": "US citizenship preferred",
+        "quote": "US citizenship preferred",
+        "required": true,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "unknown"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit, if you meet these",
+      "reasons": [
+        "Fit score 80/100: Strong fit.",
+        "Check first, your profile says permanent resident (Green Card): US citizenship preferred."
+      ],
+      "shown": [
+        "permanent resident (Green Card)"
+      ]
+    }
+  },
+  {
+    "name": "a gap that is only preferred rules nothing out (#358)",
+    "candidate": {
+      "skills": [
+        "python"
+      ],
+      "levels": [
+        "junior"
+      ],
+      "workplaces": [
+        "onsite",
+        "hybrid"
+      ],
+      "workAuthorization": "needs_sponsorship"
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "work_authorization",
+        "requirement": "No visa sponsorship",
+        "quote": "No visa sponsorship",
+        "required": false,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ],
+      "shown": [
+        "you need visa sponsorship"
       ]
     }
   }

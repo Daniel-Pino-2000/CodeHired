@@ -1,4 +1,4 @@
-import type { EmploymentType, JobSort, Level, PostedWithin, Workplace } from '@codehired/shared/api'
+import type { EmploymentType, JobSort, Level, PostedWithin, WorkAuthorization, Workplace } from '@codehired/shared/api'
 import technologies from '@codehired/shared/technologies.json'
 import usStates from '@codehired/shared/us-states.json'
 
@@ -73,6 +73,14 @@ export const WORKPLACES = optionsOf<Workplace>({
   remote: 'Remote',
   hybrid: 'Hybrid',
   onsite: 'On-site'
+})
+
+// What the profile may say about working in the US (#358). Not answering is the form's default
+export const WORK_AUTHORIZATIONS = optionsOf<WorkAuthorization>({
+  us_citizen: 'US citizen',
+  permanent_resident: 'Permanent resident (Green Card)',
+  other_authorization: 'Other authorization to work, no sponsorship needed',
+  needs_sponsorship: 'I need visa sponsorship, now or later'
 })
 
 export const EMPLOYMENT_TYPES = optionsOf<EmploymentType>({

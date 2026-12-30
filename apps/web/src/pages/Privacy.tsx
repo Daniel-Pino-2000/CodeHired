@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { PageMeta } from '../components/PageMeta.tsx'
 import styles from './Privacy.module.css'
 
-export const PRIVACY_UPDATED = '2026-12-20'
+export const PRIVACY_UPDATED = '2026-12-29'
 export const PRIVACY_CONTACT = 'codehired.alerts@gmail.com'
 
 // The date as the page shows it, "December 20, 2026", so the two can't disagree
@@ -84,6 +84,14 @@ export default function PrivacyPage () {
             workplaces you want, and links to your GitHub, LinkedIn, portfolio and resume.
           </li>
           <li>
+            <strong>Your work authorization</strong>, only if you choose to say it: US citizen, permanent resident, other
+            authorization to work, or that you need visa sponsorship. It starts as "Prefer not to say", and CodeHired
+            never guesses it from your resume, name or anything else. It's used for one thing: your own fit checks and
+            daily jobs compare it, on CodeHired's own server, with what a posting requires. It's never sent to an AI
+            model, shown to employers or written in the server's logs, and digest emails quote what the posting says,
+            never your answer. You can clear it on your profile at any time, and it's deleted with your account.
+          </li>
+          <li>
             <strong>Your resume file</strong> (PDF or Word, up to 5 MB) is kept in a private Vercel Blob store.
             Only you can download it, through your account. CodeHired also stores the text it reads from the file,
             to suggest skills for your profile and for the AI features below. Uploading a new file deletes the
@@ -133,8 +141,8 @@ export default function PrivacyPage () {
           </li>
           <li>
             <strong>Am I a good fit?</strong> sends the job posting, and only the posting, to Groq, which reads
-            what the job requires. Your skills, the level and workplace you want and the degree in the resume you
-            reviewed are compared with that on CodeHired's own server, and never sent to the model.
+            what the job requires. Your profile (with your location and work authorization) and the degree in the resume
+            you reviewed are compared with that on CodeHired's own server, and never sent to the model.
           </li>
           <li>
             <strong>The daily digest</strong> works the same way: models read the job postings, and your profile
