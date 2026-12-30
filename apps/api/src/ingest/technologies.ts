@@ -51,7 +51,7 @@ const FRAMEWORK_NAMES = new Map(ENTRIES.filter(([, entry]) => entry.builtOn).map
   return [slug, new RegExp(`${TERM_START}(?:${[...match, ...byLabel].join('|')})${TERM_END}(?!\\s+20\\d\\d)`, 'gi')]
 }))
 
-// The frameworks the text names in any case or by their label alone: "Java Spring", "C#/.Net",
+// The frameworks the text names in any case or by their label alone: "Java Spring",
 // "Ruby on rails". Only for a line known to be about skills: elsewhere "spring" is a season and
 // "express" a verb, so jobs are not tagged by these (#357)
 export const frameworkNames = (text: string): string[] =>

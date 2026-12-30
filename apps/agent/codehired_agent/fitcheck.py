@@ -966,7 +966,7 @@ def _technologies(text: str, also: set[str]) -> set[str]:
 
 def _hidden_frameworks(requirement: str, quote: str) -> set[str]:
     """The frameworks a skill requirement names in words the dictionary leaves alone, since they
-    mean other things elsewhere ("Java Spring", "C# and .Net": #357). Read only next to a
+    mean other things elsewhere ("Java Spring", "Ruby on rails": #357). Read only next to a
     technology: in the requirement's own few words any one, in the quote what it is built on."""
     near = {*tag_technologies(requirement), *tag_technologies(quote)}
     if not near:

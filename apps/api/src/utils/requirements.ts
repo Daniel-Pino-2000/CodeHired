@@ -302,7 +302,7 @@ const technologiesIn = (text: string, also: ReadonlySet<string>): Set<string> =>
   new Set([...tagTechnologies(text), ...frameworkNames(text).filter((slug) => also.has(slug))])
 
 // The frameworks a skill requirement names in words the dictionary leaves alone, since they mean
-// other things elsewhere ("Java Spring", "C# and .Net": #357). Read only next to a technology: in
+// other things elsewhere ("Java Spring", "Ruby on rails": #357). Read only next to a technology: in
 // the requirement's own few words any one, in the quote what it is built on
 function hiddenFrameworks (requirement: string, quote: string): Set<string> {
   const near = new Set([...tagTechnologies(requirement), ...tagTechnologies(quote)])

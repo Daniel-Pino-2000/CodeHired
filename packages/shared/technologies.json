@@ -29,7 +29,7 @@
   "rust": { "label": "Rust", "match": ["Rust"], "caseSensitive": true },
   "c++": { "label": "C++", "match": ["C\\+\\+"] },
   "c#": { "label": "C#", "match": ["C#"] },
-  ".net": { "label": ".NET", "match": ["\\.NET", "ASP\\.NET", "dotnet"], "caseSensitive": true, "builtOn": ["c#"] },
+  ".net": { "label": ".NET", "match": ["\\.NET", "ASP\\.NET", "dotnet"], "builtOn": ["c#"] },
   "ruby": { "label": "Ruby", "match": ["Ruby"] },
   "rails": { "label": "Ruby on Rails", "match": ["Ruby on Rails", "Rails"], "caseSensitive": true, "builtOn": ["ruby"] },
   "php": { "label": "PHP", "match": ["PHP"] },

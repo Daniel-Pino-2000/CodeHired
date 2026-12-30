@@ -95,7 +95,7 @@ def _framework_names() -> dict[str, re.Pattern[str]]:
 
 
 def framework_names(text: str) -> set[str]:
-    """The frameworks `text` names in any case or by their label alone: "Java Spring", "C#/.Net",
+    """The frameworks `text` names in any case or by their label alone: "Java Spring",
     "Ruby on rails". Only for a line known to be about skills: elsewhere "spring" is a season and
     "express" a verb, so jobs are not tagged by these."""
     return {slug for slug, pattern in _framework_names().items() if pattern.search(text)}
