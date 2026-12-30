@@ -19,7 +19,7 @@ from codehired_agent.tools.fit import (
     score_fit,
     score_fits,
 )
-from codehired_agent.tools.technologies import tag_technologies
+from codehired_agent.tools.technologies import tag_technologies, technology_mentions
 from tests.conftest import API_URL, job_detail_json, job_json
 
 JOB_ID = "5f0c6a9e-1b2c-4d3e-8f90-123456789abc"
@@ -81,6 +81,30 @@ def test_dotnet_is_tagged_in_any_case_and_web_addresses_are_not() -> None:
     for text in (".Net Senior Architect", "ASP.Net", "asp.net", "C#/.Net", "Java, .net, Python"):
         assert ".net" in tag_technologies(text), text
     for text in ("example.net", "https://jobs.example.net/en", "jobs@example.net", "net revenue"):
+        assert ".net" not in tag_technologies(text), text
+
+
+def test_dotnet_joined_to_a_language_is_tagged_beside_it() -> None:
+    # #380
+    for text in ("C#.NET", "c#.net", "Senior C#.Net Developer", "(C#.NET, SQL)", "C#/. Net"):
+        assert tag_technologies(text)[:2] == ["c#", ".net"], text
+        assert [slug for _, _, slug in technology_mentions(text)][:2] == ["c#", ".net"], text
+    for text in ("VB.Net", "VB.NET, SQL", "Dot Net developer", "dot net"):
+        assert ".net" in tag_technologies(text), text
+    for text in (
+        "Vb.network",
+        "https://vb.example.net",
+        "myvb.net",
+        "https://www.vb.net/jobs",
+        "jobs@vb.net",
+        "abc#.net",
+        "page#.net",
+        "polka dot network",
+        "the dot. Net pay",
+        "pay/. Net 30",
+        "C++.net",
+        "F.net",
+    ):
         assert ".net" not in tag_technologies(text), text
 
 

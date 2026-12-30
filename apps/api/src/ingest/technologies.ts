@@ -26,7 +26,9 @@ export const technologyLabel = (slug: string) => LABELS.get(slug) ?? slug
 
 // Word boundaries that also treat ".", "+" and "#" as part of a name: "Node.js", "C++", "C#",
 // ".NET". `\b` would find "SQL" in "PostgreSQL" and "C" in "C++".
-const TERM_START = '(?<![\\w.+#])'
+// A name that starts with a dot can also follow "C#" or "VB" directly: "C#.NET" is C#, then .NET, so
+// both are found and neither overlaps the other (#380).
+const TERM_START = '(?:(?<![\\w.+#])|(?<=(?<![\\w.+#@])(?:C#|VB))(?=\\.))'
 const TERM_END = '(?![\\w+#])'
 
 const PATTERNS = ENTRIES.map(([slug, { match, caseSensitive = false }]) => ({
