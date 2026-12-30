@@ -6,10 +6,12 @@ from typing import Any
 import pytest
 
 from codehired_agent.claims import join_lines, resume_sources
+from codehired_agent.evals.parse_eval import ParseCase
 from codehired_agent.models import ResumeEducation
 from codehired_agent.resume_parse import ModelResume, build, join_wrapped
 from codehired_agent.tailor import line_view
 from tests.test_periods import TODAY
+from tests.test_resume_lines_kept import CASES, file_lines, first, right_reading
 
 # --- One date on a degree ------------------------------------------------------------------------
 
@@ -108,6 +110,24 @@ def test_the_dates_a_model_gave_as_a_start_and_an_end_stay() -> None:
     assert (school.start, school.end) == ("2020", "2024")
     school = read([f"{WHERE}, May 2024"], end="May 2024")
     assert (school.start, school.end) == ("", "May 2024")
+
+
+def test_a_roles_line_named_as_a_header_too_says_nothing_of_the_degrees_date() -> None:
+    header = ["Developer, Lumen Labs, 2024 – Present", f"{WHERE}, 2024"]
+    school = read(header, start="2024")
+    assert (school.start, school.end) == ("", "2024")
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: c.key)
+def test_every_case_reads_right_with_its_single_dates_given_as_starts(case: ParseCase) -> None:
+    lines = file_lines(case)
+    reading = right_reading(case, lines)
+    for entry in reading["education"]:
+        if entry.get("end") and not entry.get("start"):
+            entry["start"], entry["end"] = entry["end"], ""
+    education = build(ModelResume.model_validate(reading), lines)[0].education
+    want = [(first(e.start), first(e.end)) for e in case.expect.education]
+    assert [(e.start, e.end) for e in education] == want
 
 
 def test_a_roles_single_date_stays_its_start() -> None:

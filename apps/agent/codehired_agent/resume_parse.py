@@ -1264,6 +1264,12 @@ def _read(generated: ModelResume, lines: Sequence[Line]) -> Reading:
         )
         if entry.start and not entry.end:
             chosen = [order[i] for i in [*headers[id(school)], *near[id(school)]]]
+            # The degree's own line says most: a model may name a role's line as a header too, with
+            # the same year in its dates
+            names = _normalized([entry.school, entry.degree])
+            named = [n for n in chosen if any(name in haystack[n] for name in names)]
+            dated = [n for n in named if normalize(entry.start) in haystack[n]]
+            chosen = dated or chosen
             below = {n: haystack[n + 1] if n + 1 < len(lines) else "" for n in chosen}
             if _is_end(entry.start, [(haystack[n], below[n]) for n in chosen]):
                 entry.start, entry.end = "", entry.start
