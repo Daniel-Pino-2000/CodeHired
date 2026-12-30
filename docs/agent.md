@@ -694,7 +694,7 @@ to the posting. Most of this is now code's to check, before the verifier:
   says "45% to 85% on the held-out set" loses the last words (`right_measure`).
 - **No tail, no added tool** (`without_tail`, `without_added_tools` in `claims.py`). A last clause
   no line says (", ensuring data consistency for analytics teams", ", demonstrating strong SQL
-  skills", or the posting's own ", supporting hospital workflows") is cut and the sentence stays,
+  skills", ", reducing manual effort", or the posting's own ", supporting hospital workflows") is cut and the sentence stays,
   where the verifier passed it or removed the whole sentence. So is a closing "using Python" when
   only the skills list names Python: it doesn't say what Python was used for.
 

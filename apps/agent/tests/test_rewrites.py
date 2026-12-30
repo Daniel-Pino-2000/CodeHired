@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from codehired_agent.claims import without_tool_twice
+from codehired_agent.claims import Source, without_tail, without_tool_twice
 from codehired_agent.models import Job, JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.providers.scripted import ScriptedProvider, answer
 from codehired_agent.rewrites import Goal, could_gain, left_out, unfinished, worse
@@ -590,6 +590,31 @@ async def test_a_job_title_with_a_dash_is_never_cut() -> None:
 
     assert result.cover_letter[0].text.startswith(f"{opening} At Osprey Clinics, I moved")
     assert result.removed == []
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        # What the 8B model added, and its verifier confirmed
+        ("I moved the ticket system to AWS, reducing manual effort.", "ticket system to AWS."),
+        ("I moved the ticket system to AWS, saving 20 hours a week.", "ticket system to AWS."),
+    ],
+)
+async def test_a_result_no_line_gives_leaves_the_sentence(said: str, kept: str) -> None:
+    result = await letter(
+        f"I am applying for the Backend Engineer role at Fernway. At Osprey Clinics, {said}"
+    )
+
+    assert f"I moved the {kept}" in whole(result)
+
+
+def test_a_result_a_line_gives_stays() -> None:
+    line = Source(
+        "L4", "resume", "Rewrote the export, cutting report time from 5 hours to 20 minutes"
+    )
+    text = "I rewrote the export, reducing report time from 5 hours to 20 minutes."
+
+    assert without_tail(text, [line]) == text
 
 
 async def test_the_postings_voice_and_work_told_twice_leave_the_letter() -> None:

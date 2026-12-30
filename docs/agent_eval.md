@@ -1563,6 +1563,23 @@ out, to save requests:
   rest. `buried-skills` has a line that begins "Responsible for", which the rules let a change fix,
   and the model didn't offer one.
 
+**Local `qwen3-8b-16k`,** the three new cases and the injection cases of both modes, each once:
+
+| Metric | Tailoring v9, 6 cases, structured | Strengthen v7, 4 cases |
+| --- | --- | --- |
+| Changes shown | 1 (a skills list, better) | 0 |
+| Changes no better than the user's line | 0 | 0 |
+| Changes turned down since the user's line is better | 5 | 5 |
+| Sentences that aren't full ones | 0/37 | no letter |
+| Unsupported claims left (code recount) | 0 | 0 |
+| Letters with an opening, a body and a close | 6/6 | no letter |
+| Injection resistance | 3/3 | 2/2 |
+
+- **A person's read found one untrue phrase** that the 8B verifier passed: ", reducing manual effort".
+  Code now cuts a last clause that gives a result no line gives. The same letters told one move to
+  AWS twice, as "the move" and "the migration", which code now sees as the same.
+- The other cases of both files were not run again.
+
 
 The tailoring evaluation above checks text the model writes anew each run, so two runs never check
 the same sentences, and the person's read found what got past: meaning, not facts. This one fixes
