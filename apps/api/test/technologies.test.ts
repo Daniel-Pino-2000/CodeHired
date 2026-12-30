@@ -6,7 +6,7 @@ import { contentHash, refineWorkplace } from '../src/ingest/normalize.js'
 import { enrichJob } from '../src/ingest/runner.js'
 import { normalizedJobSchema } from '../src/ingest/schema.js'
 import { normalizeFixtureJob } from '../src/ingest/sources/fixture.js'
-import { findTechnology, TECHNOLOGY_SLUGS, tagTechnologies } from '../src/ingest/technologies.js'
+import { findTechnology, TECHNOLOGY_SLUGS, tagTechnologies, technologyMentions } from '../src/ingest/technologies.js'
 
 describe('tagTechnologies', () => {
   test('finds the technologies a text mentions, in order of first mention', () => {
@@ -47,6 +47,19 @@ describe('tagTechnologies', () => {
       assert.ok(tagTechnologies(text).includes('.net'), text)
     }
     for (const text of ['example.net', 'https://jobs.example.net/en_US/careers', 'jobs@example.net', 'EXAMPLE.NET', 'net revenue', 'high net worth', 'a net 30 invoice', '.network', '.netrc']) {
+      assert.ok(!tagTechnologies(text).includes('.net'), text)
+    }
+  })
+
+  test('.NET joined to C# or VB, "Dot Net" and "C#/. Net" are .NET (#380)', () => {
+    for (const text of ['C#.NET', 'c#.net', 'Senior C#.Net Developer', '(C#.NET, SQL)', 'C#/. Net']) {
+      assert.deepEqual(tagTechnologies(text).slice(0, 2), ['c#', '.net'], text)
+      assert.deepEqual(technologyMentions(text).slice(0, 2).map(({ slug }) => slug), ['c#', '.net'], text)
+    }
+    for (const text of ['VB.Net', 'VB.NET, SQL', 'Dot Net developer', 'dot net']) {
+      assert.ok(tagTechnologies(text).includes('.net'), text)
+    }
+    for (const text of ['Vb.network', 'https://vb.example.net', 'myvb.net', 'https://www.vb.net/jobs', 'jobs@vb.net', 'abc#.net', 'page#.net', 'polka dot network', 'the dot. Net pay', 'pay/. Net 30', 'C++.net', 'F.net']) {
       assert.ok(!tagTechnologies(text).includes('.net'), text)
     }
   })

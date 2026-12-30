@@ -3792,5 +3792,219 @@
         "you need visa sponsorship"
       ]
     }
+  },
+  {
+    "name": "C# alone never meets .NET, however the two are joined (#380)",
+    "candidate": {
+      "skills": [
+        "c#"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#.NET",
+        "quote": "Strong C#.NET development",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#.Net Core",
+        "quote": "C#.Net Core",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#/. Net",
+        "quote": "C#/. Net",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "VB.Net",
+        "quote": "VB.Net experience",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Dot Net",
+        "quote": "Dot Net experience",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#",
+        "quote": "C#.NET",
+        "required": false,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "gap",
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": ".NET alone doesn't meet the C# in \"C#.NET\" (#380)",
+    "candidate": {
+      "skills": [
+        ".net"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#.NET",
+        "quote": "Strong C#.NET development",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#.Net Core",
+        "quote": "C#.Net Core",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#/. Net",
+        "quote": "C#/. Net",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "VB.Net",
+        "quote": "VB.Net experience",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Dot Net",
+        "quote": "Dot Net experience",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#",
+        "quote": "C#.NET",
+        "required": false,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "gap",
+        "gap",
+        "meets",
+        "meets",
+        "meets",
+        "gap"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ]
+    }
+  },
+  {
+    "name": "C# and .NET together meet \"C#.NET\" (#380)",
+    "candidate": {
+      "skills": [
+        "c#",
+        ".net"
+      ],
+      "levels": [],
+      "workplaces": []
+    },
+    "score": 80,
+    "workplaceMismatch": null,
+    "requirements": [
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#.NET",
+        "quote": "Strong C#.NET development",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#.Net Core",
+        "quote": "C#.Net Core",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#/. Net",
+        "quote": "C#/. Net",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "VB.Net",
+        "quote": "VB.Net experience",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "Dot Net",
+        "quote": "Dot Net experience",
+        "required": false,
+        "years": null
+      },
+      {
+        "category": "nice_to_have_skill",
+        "requirement": "C#",
+        "quote": "C#.NET",
+        "required": false,
+        "years": null
+      }
+    ],
+    "expected": {
+      "candidate": [
+        "meets",
+        "meets",
+        "meets",
+        "meets",
+        "meets",
+        "meets"
+      ],
+      "verdict": "strong",
+      "label": "Strong fit",
+      "reasons": [
+        "Fit score 80/100: Strong fit."
+      ]
+    }
   }
 ]

@@ -17,8 +17,10 @@ _PACKAGED = Path(__file__).resolve().parents[1] / "data" / "technologies.json"
 _REPOSITORY = Path(__file__).resolve().parents[4] / "packages" / "shared" / "technologies.json"
 DICTIONARY_PATH = _PACKAGED if _PACKAGED.exists() else _REPOSITORY
 
-# Word boundaries that also treat ".", "+" and "#" as part of a name: "Node.js", "C++", "C#"
-TERM_START = r"(?<![\w.+#])"
+# Word boundaries that also treat ".", "+" and "#" as part of a name: "Node.js", "C++", "C#".
+# A name that starts with a dot can also follow "C#" or "VB" directly: "C#.NET" is C#, then .NET, so
+# both are found and neither overlaps the other (#380).
+TERM_START = r"(?:(?<![\w.+#])|(?<=(?<![\w.+#@])(?:C#|VB))(?=\.))"
 TERM_END = r"(?![\w+#])"
 
 
