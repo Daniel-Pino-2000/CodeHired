@@ -117,7 +117,24 @@
 
 /* Phones: the links fold into a panel under the header, opened by the Menu button */
 @media (max-width: 640px) {
+  .inner {
+    gap: 4px;
+  }
+
+  /* The device's own font can be wider than ours, which may come late or never (#400). A name that
+     doesn't fit next to the logo mark wraps to a second line, which is cut off: the mark stays. */
+  .logo {
+    flex-wrap: wrap;
+    height: 30px;
+    overflow: hidden;
+  }
+
+  .wordmark {
+    line-height: 30px;
+  }
+
   .end {
+    flex-shrink: 0;
     gap: 8px;
   }
 
