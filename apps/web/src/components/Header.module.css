@@ -146,3 +146,26 @@
     padding: 12px 14px;
   }
 }
+
+/* Under 375 px, "Sign in" at full width pushes "Menu" against the logo (#383).
+   `.end` in front, so it wins over the padding of .button */
+@media (max-width: 374px) {
+  .end .signIn {
+    padding: 0 10px;
+  }
+}
+
+/* The smallest phones (320 px): "Menu" keeps its word and drops its icon */
+@media (max-width: 359px) {
+  .wordmark {
+    font-size: 18px;
+  }
+
+  .menuIcon {
+    display: none;
+  }
+
+  .menuToggle {
+    padding: 0 10px;
+  }
+}
