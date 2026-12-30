@@ -45,6 +45,8 @@ interface JobRow {
   employment_type: Job['employmentType']
   salary_min: number | null
   salary_max: number | null
+  // Missing until migration 032 ran
+  salary_read_as?: Job['salaryReadAs']
   currency: string
   technologies: string
   description_text: string
@@ -61,7 +63,10 @@ interface JobRow {
   company_logo_url: string | null
 }
 
-export type NewJob = Omit<Job, 'id' | 'createdAt' | 'postedAt' | 'closesAt' | 'source' | 'descriptionIsSnippet' | 'reportsClosing' | 'companyProfile'>
+// A job from a source, and how its salary was read when the source gave none (#360)
+export type StoredJob = NormalizedJob & { salaryReadAs: Job['salaryReadAs'] }
+
+export type NewJob = Omit<Job, 'id' | 'salaryReadAs' | 'createdAt' | 'postedAt' | 'closesAt' | 'source' | 'descriptionIsSnippet' | 'reportsClosing' | 'companyProfile'>
 
 // Every job column plus its company's. `companies` shares only `id` with `jobs`, so columns
 // of `jobs` can stay unqualified in WHERE clauses, but `id` cannot.
@@ -132,6 +137,7 @@ export function toJob (row: Row): Job {
     employmentType: job.employment_type,
     salaryMin: job.salary_min,
     salaryMax: job.salary_max,
+    salaryReadAs: job.salary_read_as ?? null,
     currency: job.currency,
     technologies: JSON.parse(job.technologies) as string[],
     description: job.description_text,
@@ -341,17 +347,17 @@ export class JobModel {
   // Inserts a job from an external source, or overwrites the stored copy when it already exists.
   // `created_at` is only set on insert: the posting date when the source has one, otherwise the
   // first time CodeHired saw the job. `first_seen_at` is always that first time (job alerts, #22).
-  static upsertStatement (source: string, job: NormalizedJob, contentHash: string, seenAt: string, fingerprint: string): InStatement {
+  static upsertStatement (source: string, job: StoredJob, contentHash: string, seenAt: string, fingerprint: string): InStatement {
     return {
       sql: `
         INSERT INTO jobs (id, source, source_id, source_url, publisher, title, company, location,
                           city, state, country, remote, workplace, level, employment_type,
-                          salary_min, salary_max, currency, technologies, description_text,
+                          salary_min, salary_max, salary_read_as, currency, technologies, description_text,
                           description_html, posted_at, closes_at, content_hash, fingerprint, last_seen_at, created_at,
                           first_seen_at)
         VALUES (@id, @source, @sourceId, @sourceUrl, @publisher, @title, @company, @location,
                 @city, @state, @country, @remote, @workplace, @level, @employmentType,
-                @salaryMin, @salaryMax, @currency, @technologies, @description,
+                @salaryMin, @salaryMax, @salaryReadAs, @currency, @technologies, @description,
                 @descriptionHtml, @postedAt, @closesAt, @contentHash, @fingerprint, @seenAt, COALESCE(@postedAt, @seenAt),
                 @seenAt)
         ON CONFLICT (source, source_id) DO UPDATE SET
@@ -369,6 +375,7 @@ export class JobModel {
           employment_type  = excluded.employment_type,
           salary_min       = excluded.salary_min,
           salary_max       = excluded.salary_max,
+          salary_read_as   = excluded.salary_read_as,
           currency         = excluded.currency,
           technologies     = excluded.technologies,
           description_text = excluded.description_text,
@@ -398,6 +405,7 @@ export class JobModel {
         employmentType: job.employmentType,
         salaryMin: job.salaryMin,
         salaryMax: job.salaryMax,
+        salaryReadAs: job.salaryReadAs,
         currency: job.currency,
         technologies: JSON.stringify(job.technologies),
         description: job.description,

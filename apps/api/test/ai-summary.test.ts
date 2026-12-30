@@ -243,6 +243,8 @@ describe('summaryPrompt', () => {
     const job = (await JobModel.getById(jobIds[0]))!
     assert.match(summaryPrompt({ ...job, salaryMin: 100000, salaryMax: 150000, currency: 'USD' }), /Salary: 100000 to 150000 USD a year/)
     assert.match(summaryPrompt({ ...job, salaryMin: null, salaryMax: null }), /Salary: not in the listing data/)
+    // An hourly rate read in the description: the model finds the rate itself there
+    assert.match(summaryPrompt({ ...job, salaryMin: 93600, salaryMax: 124800, salaryReadAs: 'hour' }), /Salary: not in the listing data/)
   })
 })
 

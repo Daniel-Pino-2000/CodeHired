@@ -70,6 +70,11 @@ def test_format_salary() -> None:
     assert salary(150, 150) == "150 USD"
 
 
+def test_format_salary_of_an_hourly_rate_read_in_the_description() -> None:
+    job = Job.model_validate(job_json(salaryMin=93600, salaryMax=127691, salaryReadAs="hour"))
+    assert format_salary(job) == "45-61.39 USD an hour (93600-127691 a year, full-time)"
+
+
 # get_job
 
 

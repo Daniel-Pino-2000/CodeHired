@@ -17,17 +17,30 @@ export const technologyLabel = (value: string) =>
 // (JSearch → "LinkedIn"), otherwise the source itself ("Greenhouse", "Remote OK")
 export const sourceLabel = (source: Pick<JobSource, 'name' | 'publisher'>) => source.publisher ?? source.name
 
-// Salaries under 1000 are hourly rates (contracts), everything else is yearly
-export function formatSalary ({ salaryMin, salaryMax, currency }: Pick<Job, 'salaryMin' | 'salaryMax' | 'currency'>) {
+type Salary = Pick<Job, 'salaryMin' | 'salaryMax' | 'currency'> & Partial<Pick<Job, 'salaryReadAs'>>
+
+// The API gives an hourly rate it read in a description as a year of it (40 hours, 52 weeks)
+const HOURS_PER_YEAR = 2080
+const hourlyRate = (yearly: number | null) => yearly === null ? null : Math.round(yearly / HOURS_PER_YEAR * 100) / 100
+
+// Salaries under 1000 are hourly rates (contracts), everything else is yearly, unless the API read
+// an hourly rate: that is shown as the posting states it
+export function formatSalary (job: Salary) {
+  const { currency } = job
+  const readAsHourly = job.salaryReadAs === 'hour'
+  const salaryMin = readAsHourly ? hourlyRate(job.salaryMin) : job.salaryMin
+  const salaryMax = readAsHourly ? hourlyRate(job.salaryMax) : job.salaryMax
   const highest = salaryMax ?? salaryMin
   if (highest == null) return null
 
   const isHourly = highest < 1000
+  const hasCents = isHourly && [salaryMin, salaryMax].some((amount) => amount !== null && !Number.isInteger(amount))
   const formatter = new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency,
     notation: isHourly ? 'standard' : 'compact',
-    maximumFractionDigits: 0
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: hasCents ? 2 : 0
   })
 
   const range = salaryMin != null && salaryMax != null
@@ -35,6 +48,15 @@ export function formatSalary ({ salaryMin, salaryMax, currency }: Pick<Job, 'sal
     : formatter.format(highest)
 
   return `${range} ${isHourly ? '/ hour' : '/ year'}`
+}
+
+// Under a salary that CodeHired read in the description (#360): where it comes from, and what an
+// hourly rate means for the salary filter. Null when the source gave the salary.
+export function salaryNote (job: Salary) {
+  if (!job.salaryReadAs) return null
+  if (job.salaryReadAs === 'year') return 'Read from the description'
+  const yearly = formatSalary({ ...job, salaryReadAs: null })?.replace(' / ', ' a ')
+  return `Read from the description. About ${yearly} full-time`
 }
 
 const calendarDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })

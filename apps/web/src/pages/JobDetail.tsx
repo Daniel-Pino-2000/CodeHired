@@ -10,6 +10,7 @@ import {
   formatDate,
   formatSalary,
   levelLabel,
+  salaryNote,
   sourceLabel,
   technologyLabel,
   timeAgo,
@@ -171,7 +172,10 @@ function JobDetail ({ job }: { job: JobDetailData }) {
           <dl>
             <div>
               <dt>Salary</dt>
-              <dd>{formatSalary(job) ?? 'Not disclosed'}</dd>
+              <dd>
+                {formatSalary(job) ?? 'Not disclosed'}
+                {salaryNote(job) && <small>{salaryNote(job)}</small>}
+              </dd>
             </div>
             <div>
               <dt>Workplace</dt>

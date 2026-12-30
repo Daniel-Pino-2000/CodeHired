@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
-import { formatCalendarDate, formatSalary, levelLabel, sourceLabel, technologyLabel, timeAgo, updatedAgo } from './format.ts'
+import { formatCalendarDate, formatSalary, levelLabel, salaryNote, sourceLabel, technologyLabel, timeAgo, updatedAgo } from './format.ts'
 
 describe('formatSalary', () => {
   test('shows a yearly range compactly', () => {
@@ -14,6 +14,21 @@ describe('formatSalary', () => {
 
   test('reads amounts under 1000 as hourly rates', () => {
     assert.equal(formatSalary({ salaryMin: 50, salaryMax: 70, currency: 'USD' }), '$50 – $70 / hour')
+  })
+
+  // The API keeps every salary as a year (2,080 hours), rounded to the dollar
+  test('shows an hourly rate read in the description as the posting states it', () => {
+    const hourly = (salaryMin: number, salaryMax: number) => formatSalary({ salaryMin, salaryMax, currency: 'USD', salaryReadAs: 'hour' })
+    assert.equal(hourly(93_600, 124_800), '$45 – $60 / hour')
+    assert.equal(hourly(91_021, 127_691), '$43.76 – $61.39 / hour')
+    assert.equal(hourly(72_800, 78_000), '$35.00 – $37.50 / hour')
+  })
+
+  test('a note says when the salary was read from the description', () => {
+    const job = { salaryMin: 93_600, salaryMax: 124_800, currency: 'USD' }
+    assert.equal(salaryNote({ ...job, salaryReadAs: null }), null)
+    assert.equal(salaryNote({ ...job, salaryReadAs: 'year' }), 'Read from the description')
+    assert.equal(salaryNote({ ...job, salaryReadAs: 'hour' }), 'Read from the description. About $94K – $125K a year full-time')
   })
 })
 

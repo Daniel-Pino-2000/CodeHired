@@ -13,6 +13,7 @@ const listedJob = (id: string): Job => ({
   employmentType: 'full-time',
   salaryMin: null,
   salaryMax: null,
+  salaryReadAs: null,
   currency: 'USD',
   technologies: [],
   description: 'Build things.',
