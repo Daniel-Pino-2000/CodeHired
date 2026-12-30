@@ -54,8 +54,9 @@ All of this is set in [`vercel.json`](../vercel.json) at the repository root, so
       "headers": [
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Content-Security-Policy", "value": "frame-ancestors 'none'" },
         {
-          "key": "Content-Security-Policy",
+          "key": "Content-Security-Policy-Report-Only",
           "value": "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https:; connect-src 'self' https://vercel.com/api/blob/; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
         }
       ]
@@ -94,6 +95,8 @@ A second line of defense (#361): the job page shows sanitized HTML written by ot
 - `X-Content-Type-Options: nosniff`: browsers don't guess a file's type.
 - `Referrer-Policy: strict-origin-when-cross-origin`: other sites see this site's address, never the page or its query.
 - `Content-Security-Policy`: what a page may load. Anything else is blocked, and the browser's console names it.
+
+**For now** the policy is report-only (`Content-Security-Policy-Report-Only`): browsers report what it would block and block nothing. Only `frame-ancestors`, which browsers ignore in a report-only policy, is enforced already.
 
 | Directive | Allowed | For |
 | --- | --- | --- |
