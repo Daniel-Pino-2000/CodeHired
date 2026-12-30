@@ -66,6 +66,10 @@ export interface FitCheckResult {
   prompt_version?: string
   cached: boolean
   checked_at: string
+  // What was read: the whole posting, only the source's short preview, or the text the user pasted (#359)
+  read_from?: 'posting' | 'preview' | 'pasted'
+  // A preview that names nothing to compare: no AI model read it
+  nothing_to_compare?: boolean
 }
 
 // Messages for errors that come without one from the agent: a proxy that couldn't reach it
@@ -124,6 +128,8 @@ export interface GapQuestions {
   score: number | null
   questions: GapQuestion[]
   fit_cached: boolean
+  // Only a preview, which names nothing to ask about (#359)
+  nothing_to_compare?: boolean
 }
 
 // A line of the user's resume or one of their answers (`A1`). From the structured resume they

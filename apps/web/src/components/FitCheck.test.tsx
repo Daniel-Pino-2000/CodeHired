@@ -267,4 +267,29 @@ describe('FitCheck', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
+
+  test('an empty preview says why there is no score, without a rating for an AI that read nothing (#359)', async () => {
+    const reasons = ['No fit score: this source shares only a short preview.', 'For a full check, paste it on this page.'] as const
+    vi.stubGlobal('fetch', vi.fn(async () => json({ ...RESULT, verdict: 'possible', verdict_label: 'Too little to score', score: null, reasons, findings: [], matched_skills: [], missing_skills: [], not_stated: [], model: '', read_from: 'preview', nothing_to_compare: true })))
+    renderCheck()
+    await clickCheck()
+
+    expect(await screen.findByText(reasons[0])).toBeInTheDocument()
+    expect(screen.getByText(reasons[1])).toBeInTheDocument()
+    expect(screen.getByText(/No AI was used/)).toBeInTheDocument()
+    expect(screen.queryByText('Was this check right?')).toBeNull()
+  })
+
+  test('says what it read when that was not the whole posting of the source (#359)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ ...RESULT, read_from: 'preview' })))
+    const { unmount } = renderCheck()
+    await clickCheck()
+    expect(await screen.findByText(/read only the short preview/)).toBeInTheDocument()
+    unmount()
+
+    vi.stubGlobal('fetch', vi.fn(async () => json({ ...RESULT, read_from: 'pasted' })))
+    renderCheck()
+    await clickCheck()
+    expect(await screen.findByText('This check read the text you pasted.')).toBeInTheDocument()
+  })
 })

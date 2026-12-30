@@ -4,10 +4,10 @@ requirements as the fit check read them (#151) and the hosted demo's daily budge
 Hosted on Vercel, every request may land on a different instance of the function, so that state
 lives in CodeHired's own database (Turso), reached over its HTTP API: `DATABASE_URL` and
 `DATABASE_AUTH_TOKEN`, the same variables the API uses. The API's migrations create the tables
-(`apps/api/src/db/migrations/016_agent.sql`, `019_job_requirements.sql` and
-`020_agent_user_data.sql`, `026_agent_model_calls.sql` and `028_agent_feedback.sql`). Anywhere else
-(development, tests, evaluations) one process is all there is, and an in-memory SQLite database
-with the same tables (`SCHEMA`) does.
+(`apps/api/src/db/migrations/016_agent.sql`, `019_job_requirements.sql`,
+`020_agent_user_data.sql`, `026_agent_model_calls.sql`, `028_agent_feedback.sql` and
+`031_pasted_postings_and_job_tagging.sql`). Anywhere else (development, tests, evaluations) one
+process is all there is, and an in-memory SQLite database with the same tables (`SCHEMA`) does.
 
 Both run the same SQL, so the code above them is tested once, against SQLite.
 """
@@ -21,7 +21,8 @@ from typing import Any, Protocol
 import httpx
 
 # The tables of apps/api/src/db/migrations/016_agent.sql, 019_job_requirements.sql,
-# 020_agent_user_data.sql, 026_agent_model_calls.sql and 028_agent_feedback.sql
+# 020_agent_user_data.sql, 026_agent_model_calls.sql and 028_agent_feedback.sql, and
+# `pasted_postings` of 031_pasted_postings_and_job_tagging.sql, whose `reading` the agent writes
 # (tests/test_db.py checks they match)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agent_daily_usage (
@@ -93,6 +94,14 @@ CREATE TABLE IF NOT EXISTS agent_feedback (
 );
 CREATE INDEX IF NOT EXISTS agent_feedback_at ON agent_feedback (at);
 CREATE INDEX IF NOT EXISTS agent_feedback_result ON agent_feedback (result_key);
+CREATE TABLE IF NOT EXISTS pasted_postings (
+  user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  job_id     TEXT NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+  text       TEXT NOT NULL,
+  reading    TEXT,
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  PRIMARY KEY (user_id, job_id)
+);
 """
 
 Value = str | int | float | None

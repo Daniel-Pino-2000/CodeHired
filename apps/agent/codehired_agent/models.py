@@ -64,6 +64,20 @@ class JobDetail(Job):
     # Sanitized HTML; null when the source gave plain text only
     description_html: str | None = None
     also_posted_on: list[JobSource] = []
+    # The source shares only the first few hundred characters (#359)
+    preview_only: bool = False
+
+
+class PastedPosting(ApiModel):
+    """The full posting the user pasted for a preview-only job (#359): theirs alone."""
+
+    text: str = Field(repr=False)
+
+
+class PastedPostingResponse(ApiModel):
+    """GET /me/postings/:jobId. `posting` is null when the user pasted none."""
+
+    posting: PastedPosting | None = None
 
 
 class Profile(ApiModel):

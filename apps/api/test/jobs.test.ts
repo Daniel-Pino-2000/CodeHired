@@ -176,7 +176,7 @@ describe('GET /jobs/:id', () => {
     const res = await request(app).get(`/jobs/${job.id}`)
 
     assert.equal(res.status, 200)
-    assert.deepEqual(res.body, { ...job, descriptionHtml: null, alsoPostedOn: [] })
+    assert.deepEqual(res.body, { ...job, descriptionHtml: null, alsoPostedOn: [], previewOnly: false })
   })
 
   test('serves the description HTML sanitized, even when the stored copy is not', async () => {

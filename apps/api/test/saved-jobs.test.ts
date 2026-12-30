@@ -56,7 +56,7 @@ describe('/me/saved-jobs', () => {
     assert.equal(total, 1)
     const [saved] = data
     const { body: job } = await request(app).get(`/jobs/${jobIds[0]}`)
-    const { descriptionHtml, alsoPostedOn, ...listed } = job
+    const { descriptionHtml, alsoPostedOn, previewOnly, ...listed } = job
     assert.deepEqual({ ...saved, savedAt: undefined, open: undefined }, { ...listed, savedAt: undefined, open: undefined })
     assert.match(saved.savedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
     assert.equal(saved.open, true)

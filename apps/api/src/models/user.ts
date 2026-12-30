@@ -29,6 +29,7 @@ export const USER_TABLES = [
   'resume_structures',
   'resume_embeddings',
   'resume_facts',
+  'pasted_postings',
   'agent_user_chats',
   'agent_pending_actions',
   'digest_subscriptions',
@@ -90,8 +91,11 @@ export class UserModel {
   // `transaction()`, which local and in-memory databases don't support). Each table is emptied by
   // `user_id` rather than left to ON DELETE CASCADE, which SQLite only honors with foreign keys on.
   static async delete (userId: number) {
+    // A table whose migration has not run here yet holds nothing, and must not stop the rest
+    const { rows } = await db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    const existing = new Set(rows.map((row) => String(row.name)))
     await db.batch([
-      ...USER_TABLES.map((table) => ({ sql: `DELETE FROM ${table} WHERE user_id = ?`, args: [userId] })),
+      ...USER_TABLES.filter((table) => existing.has(table)).map((table) => ({ sql: `DELETE FROM ${table} WHERE user_id = ?`, args: [userId] })),
       { sql: 'DELETE FROM users WHERE id = ?', args: [userId] }
     ], 'write')
   }

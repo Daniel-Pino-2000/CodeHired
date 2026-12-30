@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { JobDetail as JobDetailData } from '@codehired/shared/api'
 import { errorStatus } from '../services/api.ts'
 import { useJob } from '../hooks/useJobs.ts'
@@ -21,6 +21,7 @@ import { AISummary } from '../components/AISummary.tsx'
 import { ApplicationPrompt } from '../components/ApplicationPrompt.tsx'
 import { CompanyAvatar } from '../components/CompanyAvatar.tsx'
 import { FitCheck } from '../components/FitCheck.tsx'
+import { PastePosting } from '../components/PastePosting.tsx'
 import { TailorApplication } from '../components/TailorApplication.tsx'
 import { SaveJobButton } from '../components/SaveJobButton.tsx'
 import { SourceCredit } from '../components/SourceCredit.tsx'
@@ -91,6 +92,8 @@ function JobDetail ({ job }: { job: JobDetailData }) {
   const applying = useReturnAfterApply()
   const aiPaused = useAiPaused()
   const age = daysSince(job.createdAt)
+  // Goes up with every change to the pasted posting, so a fit check of the old text goes away
+  const [postingVersion, setPostingVersion] = useState(0)
 
   return (
     <>
@@ -136,7 +139,10 @@ function JobDetail ({ job }: { job: JobDetailData }) {
       {/* Only where the agent service runs: in development and on Vercel (#127). While the AI
           features are paused, one notice in place of all three (#220) */}
       {AGENT_URL !== null && aiPaused && <AiPausedNotice />}
-      {AGENT_URL !== null && !aiPaused && <FitCheck jobId={job.id} />}
+      {AGENT_URL !== null && !aiPaused && source && publisher && job.previewOnly && (
+        <PastePosting jobId={job.id} publisher={publisher} url={source.url} onChange={() => setPostingVersion((version) => version + 1)} />
+      )}
+      {AGENT_URL !== null && !aiPaused && <FitCheck key={postingVersion} jobId={job.id} />}
       {/* Only fills in a draft: each message counts against the daily limit, so the user sends it (#184) */}
       {AGENT_URL !== null && !aiPaused && (
         <p className={styles.askAssistant}>

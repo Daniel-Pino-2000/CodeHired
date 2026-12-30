@@ -64,11 +64,14 @@ from codehired_agent.fitcheck import (
     asks_for_degree,
     compare,
     extract_requirements,
+    nothing_to_compare,
+    preview_check,
 )
 from codehired_agent.loop import Guards, OnEvent, model_daily_limit_message, run_agent
 from codehired_agent.mcp_server import build_server
-from codehired_agent.models import Application, Job, JobDetail, ResumeFact, ReviewedResume
+from codehired_agent.models import Application, Job, ResumeFact, ReviewedResume
 from codehired_agent.monitoring import CallRecorder, FeatureTagMiddleware, MonitoredProvider
+from codehired_agent.pasted import Posting, PrivateReadings, load_posting
 from codehired_agent.pause import AI_PAUSED_CODE, AiPause, AiPaused
 from codehired_agent.pending import (
     PendingActionExpired,
@@ -231,6 +234,8 @@ class GapQuestions(BaseModel):
     questions: list[GapQuestion]
     # True when the fit check came from the cache, with no model call
     fit_cached: bool
+    # Only a preview, which names nothing to ask about (#359)
+    nothing_to_compare: bool = False
 
 
 class StrengthenQuestions(BaseModel):
@@ -285,6 +290,7 @@ def create_app(
     # Feedback calls no model: its own, looser limit, so it never uses up the model routes' one
     feedback_limiter = RateLimiter(FEEDBACK_PER_MINUTE)
     readings = requirements_store or RequirementsStore(db)
+    private_readings = PrivateReadings(db)
     usage = DailyUsage(
         db,
         token_budget=settings.agent_daily_token_budget,
@@ -395,11 +401,17 @@ def create_app(
             total.requests,
         )
 
-    async def store_reading(requirements: JobRequirements) -> None:
-        """Stores a posting's reading for the next check. One that can't be stored is read again
-        then; this check goes on (#355)."""
+    async def store_reading(requirements: JobRequirements, owner: int | None) -> None:
+        """Stores a posting's reading for the next check: for everyone, or for `owner` alone when
+        they pasted the text (#359). One that can't be stored is read again then; this check goes
+        on (#355)."""
+        put = (
+            readings.put(requirements)
+            if owner is None
+            else private_readings.put(owner, requirements)
+        )
         try:
-            await in_time(readings.put(requirements), WRITE_TIMEOUT_SECONDS)
+            await in_time(put, WRITE_TIMEOUT_SECONDS)
         except DatabaseError as exc:
             logger.warning("agent fit check: the reading was not stored: %s", exc)
 
@@ -624,14 +636,32 @@ def create_app(
             raise HTTPException(502, str(exc)) from exc
         return ConfirmedAction(summary=action.summary, application=application)
 
+    async def signed_in_user_id(client: ApiClient) -> int:
+        try:
+            user_id = await client.current_user_id()
+        except ApiError as exc:
+            raise api_failed(exc) from exc
+        if user_id is None:
+            raise HTTPException(401, SIGN_IN_TO_CHECK_MESSAGE)
+        return user_id
+
     async def run_fit_check(
-        request: Request, client: ApiClient, job: JobDetail, candidate: Candidate
+        request: Request, client: ApiClient, posting: Posting, candidate: Candidate
     ) -> FitCheck:
         """The posting's requirements from the store, or one model call that the limits count to
-        read them (#151); then the comparison with this candidate, in code."""
+        read them (#151); then the comparison with this candidate, in code. A preview that names
+        nothing to compare is answered without the model (#359)."""
         assert model is not None
-        requirements = await readings.get(job)
+        job = posting.job
+        # Whose reading it is, when they pasted the text: never looked up in, or added to, the
+        # store that everyone shares
+        owner = await signed_in_user_id(client) if posting.pasted else None
+        requirements = await (
+            readings.get(job) if owner is None else private_readings.get(owner, job)
+        )
         cached = requirements is not None
+        if requirements is None and nothing_to_compare(job, candidate):
+            return preview_check(job, candidate, datetime.now(UTC))
         if requirements is None:
             # Only a check that calls the model needs a verified email (#182) and counts against
             # the limits
@@ -649,7 +679,7 @@ def create_app(
                 raise HTTPException(502, str(exc)) from exc
             await asyncio.gather(
                 count_tokens("fit check", requirements.input_tokens + requirements.output_tokens),
-                store_reading(requirements),
+                store_reading(requirements, owner),
             )
         # The user's degrees are read only for a posting that asks for one, and only compared here
         education = NOT_READ
@@ -662,6 +692,7 @@ def create_app(
             checked_at=datetime.now(UTC),
             cached=cached,
             education=education,
+            pasted=posting.pasted,
         )
 
     @app.post("/agent/fit-check")
@@ -680,7 +711,7 @@ def create_app(
             raise HTTPException(503, FIT_CHECK_NOT_SET_UP_MESSAGE)
         client = api_client(session)
         try:
-            job = await client.get_job(body.job_id.strip())
+            posting = await load_posting(client, body.job_id)
             candidate = await load_candidate(client, settings.agent_resume_path)
         except JobNotFoundError as exc:
             raise HTTPException(404, "That job is no longer on CodeHired.") from exc
@@ -695,13 +726,13 @@ def create_app(
         except ApiError as exc:
             raise api_failed(exc) from exc
 
-        return await run_fit_check(request, client, job, candidate)
+        return await run_fit_check(request, client, posting, candidate)
 
     async def tailoring_inputs(
         session: str | None, job_id: str
-    ) -> tuple[ApiClient, JobDetail, str, list[ResumeFact]]:
-        """The job, the resume's text and the saved answers, or the HTTP error that says why
-        not."""
+    ) -> tuple[ApiClient, Posting, str, list[ResumeFact]]:
+        """The job (with the text the user pasted for it, #359), the resume's text and the saved
+        answers, or the HTTP error that says why not."""
         await stop_if_paused(session)
         if not session:
             raise HTTPException(401, SIGN_IN_TO_TAILOR_MESSAGE)
@@ -709,7 +740,7 @@ def create_app(
             raise HTTPException(503, TAILOR_NOT_SET_UP_MESSAGE)
         client = api_client(session)
         try:
-            job = await client.get_job(job_id.strip())
+            posting = await load_posting(client, job_id)
             resume_text = await client.get_resume_text()
             facts = await client.get_resume_facts()
         except JobNotFoundError as exc:
@@ -718,7 +749,7 @@ def create_app(
             raise HTTPException(401, SIGN_IN_TO_TAILOR_MESSAGE) from exc
         except ApiError as exc:
             raise api_failed(exc) from exc
-        return client, job, resume_text_or_stop(resume_text), facts
+        return client, posting, resume_text_or_stop(resume_text), facts
 
     def resume_text_or_stop(resume_text: str | None) -> str:
         """The uploaded resume's text, or in development without uploads the local resume file
@@ -754,21 +785,22 @@ def create_app(
     ) -> GapQuestions:
         """Step one of tailoring: the fit check (cached when the job page already ran it), and a
         question for each skill the posting asks for that the resume doesn't show."""
-        client, job, resume_text, facts = await tailoring_inputs(session, body.job_id)
+        client, posting, resume_text, facts = await tailoring_inputs(session, body.job_id)
         try:
             candidate = await load_candidate(client, settings.agent_resume_path)
         except CandidateError as exc:
             raise HTTPException(422, NO_RESUME_MESSAGE) from exc
         except ApiError as exc:
             raise api_failed(exc) from exc
-        check = await run_fit_check(request, client, job, candidate)
+        check = await run_fit_check(request, client, posting, candidate)
         return GapQuestions(
-            job_id=job.id,
+            job_id=posting.job.id,
             verdict=check.verdict,
             verdict_label=check.verdict_label,
             score=check.score,
-            questions=gap_questions(job, resume_text, check, facts),
+            questions=gap_questions(posting.job, resume_text, check, facts),
             fit_cached=check.cached,
+            nothing_to_compare=check.nothing_to_compare,
         )
 
     @app.post("/agent/tailor")
@@ -780,7 +812,7 @@ def create_app(
         """A cover letter and suggested resume changes for one job, from the user's resume and
         saved answers only, each part linked to its source lines and checked twice (tailor.py).
         Nothing is stored."""
-        client, job, resume_text, facts = await tailoring_inputs(session, body.job_id)
+        client, posting, resume_text, facts = await tailoring_inputs(session, body.job_id)
         user_id = await verified_user_id(client, SIGN_IN_TO_TAILOR_MESSAGE)
         try:
             # The structured resume the user reviewed, when they did; the profile's skills as
@@ -802,7 +834,7 @@ def create_app(
             try:
                 result = await tailor(
                     model,
-                    job,
+                    posting.job,
                     resume_text,
                     facts,
                     reviewed=reviewed,

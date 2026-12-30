@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import type { JobDetail } from '@codehired/shared/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { clearFetchCache } from '../hooks/useFetch.ts'
+import { useAuthStore } from '../store/authStore.ts'
 import JobDetailPage from './JobDetail.tsx'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -29,6 +30,7 @@ const job = (daysOld: number, fields: Partial<JobDetail> = {}): JobDetail => ({
   companyProfile: null,
   descriptionHtml: null,
   alsoPostedOn: [],
+  previewOnly: false,
   ...fields
 })
 
@@ -65,5 +67,21 @@ describe('JobDetailPage', () => {
   test('says nothing about a job from a source that reports closings, however old', async () => {
     await renderJob(job(200, { reportsClosing: true }))
     expect(screen.queryByText(/may have closed/)).toBeNull()
+  })
+
+  test('says a check would be limited before the fit check, only when there is just a preview (#359)', async () => {
+    useAuthStore.setState({ user: null, status: 'ready' })
+    await renderJob(job(1, { previewOnly: true }))
+
+    const notice = screen.getByRole('heading', { name: 'Only a short preview here' })
+    const check = screen.getByRole('heading', { name: 'Fit check' })
+    expect(notice.compareDocumentPosition(check) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  test('says nothing of a preview when the whole description is there', async () => {
+    useAuthStore.setState({ user: null, status: 'ready' })
+    await renderJob(job(1))
+    expect(screen.getByRole('heading', { name: 'Fit check' })).toBeInTheDocument()
+    expect(screen.queryByText(/short preview/)).toBeNull()
   })
 })

@@ -80,6 +80,11 @@ async function fillEverything ({ cookie, userId }: Awaited<ReturnType<typeof sig
   assert.equal((await as(request(app).put('/me/profile')).send({ headline: 'Frontend developer', skills: ['react'] })).status, 200)
   assert.equal((await as(request(app).post('/me/saved-searches')).send({ filters: { text: 'react' } })).status, 201)
   assert.equal((await as(request(app).put('/me/resume/facts/kubernetes')).send({ question: 'Have you used Kubernetes?', answer: 'Yes, at Acme' })).status, 200)
+  // The full posting pasted for a preview-only job (#359)
+  await db.execute({
+    sql: "INSERT INTO pasted_postings (user_id, job_id, text, reading) VALUES (?, ?, 'The whole posting', '{}')",
+    args: [userId, job.id]
+  })
   // The daily digest (#134): the subscription, and a digest the job made
   assert.equal((await as(request(app).put('/me/digest')).send({ frequency: 'daily' })).status, 200)
   await db.execute({

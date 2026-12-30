@@ -340,6 +340,9 @@ class Place(NamedTuple):
     workplace: Workplace
 
 
+# What the check read: the source's whole posting, only its short preview, or the text the user
+# pasted in its place (#359)
+ReadFrom = Literal["posting", "preview", "pasted"]
 Needs = Literal["resume_review", "resume_upload", "location", "work_authorization"]
 
 
@@ -403,6 +406,9 @@ class FitCheck(BaseModel):
     checked_at: str
     # True when the posting's requirements came from the store, with no model call
     cached: bool = False
+    read_from: ReadFrom = "posting"
+    # A preview with nothing in it to compare: no model read it (#359)
+    nothing_to_compare: bool = False
 
 
 class FitCheckError(Exception):
@@ -589,9 +595,11 @@ def compare(
     checked_at: datetime,
     cached: bool = False,
     education: Education = NOT_READ,
+    pasted: bool = False,
 ) -> FitCheck:
     """The posting's stored requirements against one candidate, in code: no model call.
-    `education`: the degrees of the resume the user has reviewed."""
+    `education`: the degrees of the resume the user has reviewed. `pasted`: the job's description
+    is the text the user pasted (pasted.py)."""
     place = Place(job.location, job.workplace)
     findings = findings_for(
         requirements.requirements, candidate, education, checked_at.date(), place
@@ -647,6 +655,64 @@ def compare(
         output_tokens=requirements.output_tokens,
         checked_at=checked_at.isoformat(timespec="seconds"),
         cached=cached,
+        read_from="pasted" if pasted else "preview" if job.preview_only else "posting",
+    )
+
+
+# What else a preview can say that the check compares or warns about: a clearance, a degree or
+# certification, or a deal-breaker the topics of `_STATED` cover. Salary is nothing to meet
+_ASKS_FOR = re.compile(
+    r"\bclearances?\b|\bpolygraph\b|\bpublic\s+trust\b|\bTS/SCI\b"
+    r"|\bdegrees?\b|\b(?:bachelor|master|associate)(?:'|’)?s\b|\bph\.?\s?d\b|\bdiploma\b"
+    r"|\bcertifi(?:ed|cations?|cates?)\b|\blicen[sc]e[sd]?\b",
+    re.IGNORECASE,
+)
+NOTHING_IN_PREVIEW = (
+    "No fit score: this source shares only a short preview of the posting, and it names no skills "
+    "or requirements to compare with your profile."
+)
+PASTE_THE_POSTING = (
+    "For a full check, open the original posting, copy its description and paste it on this page."
+)
+
+
+def nothing_to_compare(job: JobDetail, candidate: Candidate) -> bool:
+    """Whether a job is only a preview that names nothing the check could compare (#359): no
+    technology, none of the user's other skills and none of the requirements it knows by their
+    words. Reading it would cost a model call and tell the user nothing. When in doubt, no."""
+    if not job.preview_only or job.technologies:
+        return False
+    text = f"{job.title}\n{description_text(job)}"
+    return not (
+        tag_technologies(text)
+        or framework_names(text)
+        or names_other_skill(text, candidate.other_skills)
+        or _ASKS_FOR.search(text)
+        or any(p.search(text) for topic, p in _STATED.items() if topic != "salary")
+    )
+
+
+def preview_check(job: JobDetail, candidate: Candidate, checked_at: datetime) -> FitCheck:
+    """The answer for a preview with `nothing_to_compare`, with no model call: the level and the
+    workplace of the listing, why there is no more and what to do about it."""
+    unread = JobRequirements(
+        job_id=job.id,
+        description_hash=description_hash(job),
+        prompt_version=FIT_CHECK_PROMPT_VERSION,
+        model="",
+        requirements=[],
+        not_stated=[],
+        unquoted_findings=0,
+        input_tokens=0,
+        output_tokens=0,
+        extracted_at=checked_at.isoformat(timespec="seconds"),
+    )
+    check = compare(job, candidate, unread, checked_at=checked_at)
+    return check.model_copy(
+        update={
+            "reasons": [NOTHING_IN_PREVIEW, *check.reasons[1:], PASTE_THE_POSTING],
+            "nothing_to_compare": True,
+        }
     )
 
 

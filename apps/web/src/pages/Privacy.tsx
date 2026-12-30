@@ -111,6 +111,14 @@ export default function PrivacyPage () {
             you used Kubernetes? Where?"), so the next one can use them. Answering the same question again replaces
             the old answer.
           </li>
+          <li>
+            <strong>Job postings you paste:</strong> some job sites share only a short preview, so you can paste the
+            full description from the employer's posting. It's stored for you alone, with the requirements the AI
+            read in it, and used only for your own fit check and tailoring for that job. It's never added to the job,
+            shown to anyone else, used in lists or search, or written in the server's logs. You can replace or remove
+            it on the job's page at any time, and it's deleted with your account, or when CodeHired deletes the job
+            some time after it closes.
+          </li>
           <li><strong>Saved jobs</strong> and the <strong>applications</strong> you track: company, title, link, status, dates and your notes.</li>
           <li><strong>Job alerts:</strong> the searches you save and how often you want an email about them.</li>
           <li>
@@ -140,8 +148,8 @@ export default function PrivacyPage () {
             <strong>Job summaries</strong> send the job posting to Google's Gemini. Nothing about you.
           </li>
           <li>
-            <strong>Am I a good fit?</strong> sends the job posting, and only the posting, to Groq, which reads
-            what the job requires. Your profile (with your location and work authorization) and the degree in the resume
+            <strong>Am I a good fit?</strong> sends the job posting, or the text you pasted in its place, and only
+            that, to Groq, which reads what the job requires. Your profile (with your location and work authorization) and the degree in the resume
             you reviewed are compared with that on CodeHired's own server, and never sent to the model.
           </li>
           <li>
@@ -151,7 +159,7 @@ export default function PrivacyPage () {
           <li>
             <strong>Tailor my application</strong> sends your resume (as you reviewed it on your profile, or the
             file's text if you haven't), the skills on your profile, your answers to its questions and the job
-            posting to Groq, to write a cover letter and suggest resume changes. Contact details are taken out first.
+            posting (or the text you pasted in its place) to Groq, to write a cover letter and suggest resume changes. Contact details are taken out first.
             The result isn't stored: you copy or download what you want.
           </li>
           <li>
@@ -214,7 +222,7 @@ export default function PrivacyPage () {
           <li>Remove job alerts and turn off the digest on <Link to='/account'>Account</Link>.</li>
           <li>
             Delete your account on <Link to='/account'>Account</Link>. It deletes your resume file and every row
-            stored for you at once: profile, resume text and its numbers, answers, saved jobs, applications, alerts and digests.
+            stored for you at once: profile, resume text and its numbers, answers, pasted postings, saved jobs, applications, alerts and digests.
             Emails already sent stay in your inbox, and the logs of the services above expire on their own.
           </li>
         </ul>

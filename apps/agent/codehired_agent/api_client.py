@@ -28,6 +28,7 @@ from codehired_agent.models import (
     JobSort,
     JobsPage,
     Level,
+    PastedPostingResponse,
     PostedWithin,
     Profile,
     RecommendationsPage,
@@ -199,6 +200,17 @@ class ApiClient:
         if response.status_code == 404:
             raise JobNotFoundError(job_id)
         return _parse(JobDetail, _ok(response))
+
+    async def get_pasted_posting(self, job_id: str) -> str | None:
+        """The full posting the user pasted for a preview-only job (GET /me/postings/:jobId, #359);
+        None without one, or signed out."""
+        if not self.has_session or not JOB_ID.fullmatch(job_id):
+            return None
+        response = await self._get(f"/me/postings/{quote(job_id, safe='')}")
+        if response.status_code == 401:
+            raise NotSignedInError("the posting they pasted is unavailable")
+        posting = _parse(PastedPostingResponse, _ok(response)).posting
+        return posting.text if posting else None
 
     @property
     def has_session(self) -> bool:
