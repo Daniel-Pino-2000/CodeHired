@@ -40,6 +40,13 @@ function sameLine (line: string, source: string) {
   return new RegExp(`^${pattern}${source.length < MAX_LINE_CHARS ? '$' : ''}`, 'su').test(line)
 }
 
+// The agent's join_lines (claims.py): with a space, but none inside a word split at its hyphen,
+// "co-" and "developed" (#394). A dash, a year or "front-" before "and back-end" keeps its space
+const SPLIT_WORD = /(?:\p{L}|(?<!\d)\d{1,3})[-\u2010\u2011]$/u
+const REST_OF_WORD = /^(?!(?:and|or|nor|to|but|through|versus|vs|und|oder|bis|y|o|e|et|ou)(?![\p{L}\p{N}_-]))\p{L}/iu
+const joinLines = (texts: string[]) => texts.reduce((joined, text) =>
+  SPLIT_WORD.test(joined) && REST_OF_WORD.test(text) ? joined + text : `${joined} ${text}`)
+
 // False when the stored resume isn't the one the result was written from (replaced since)
 export function matchesSources (lines: ResumeLine[], sources: TailorSource[]) {
   const byId = new Map(lines.filter((line) => line.id).map((line) => [line.id, line.text]))
@@ -47,7 +54,9 @@ export function matchesSources (lines: ResumeLine[], sources: TailorSource[]) {
     .filter((source) => source.kind === 'resume')
     .every((source) => {
       const parts = (source.lines?.length ? source.lines : [source.id]).map((id) => byId.get(id))
-      return !parts.includes(undefined) && sameLine(parts.join(' '), source.text)
+      if (!parts.every((part) => part !== undefined)) return false
+      // A result from before #394 has a space there
+      return sameLine(joinLines(parts), source.text) || sameLine(parts.join(' '), source.text)
     })
 }
 
@@ -62,7 +71,7 @@ export function joinWrapped (lines: ResumeLine[], { sources, suggestions }: Pick
     .filter((line) => line.id === null || !rest.has(line.id))
     .map((line) => {
       const ids = line.id === null ? undefined : wrapped.get(line.id)
-      return ids ? { ...line, text: ids.map((id) => byId.get(id) ?? '').join(' ') } : line
+      return ids ? { ...line, text: joinLines(ids.map((id) => byId.get(id) ?? '')) } : line
     })
 }
 

@@ -991,6 +991,10 @@ user corrects the result and saves it.
   of brackets.
 - **Honours on the school's line** (#317): the parts between `|` or `·` that name a GPA, honours, a
   dean's list, a scholarship, a thesis or coursework become details of the degree, word for word.
+- **One date on a degree is its end** (#394): "State University, BSc Computer Science, May 2024" is
+  a graduation date, also when the model gives it as the start, and so is "Expected May 2027". It
+  stays a start when the header line says more follows: "since 2025", "2025 – Present", "2025 –",
+  or a second date after a dash. A dash before the school or the degree only parts the two.
 - **No line goes missing without a word** (#304): the answer lists every field dropped and every
   line placed nowhere, and the page shows both, to put back where they belong. A line leaves the
   page's list when the user has added it (#328). What the model
@@ -1009,7 +1013,11 @@ user corrects the result and saves it.
   characters) and ending no sentence, with a next line that goes on in lower case (or in a capital, when the
   line above ends in the middle of a phrase or the next one ends a sentence) and has no bullet,
   year or separator. The rest is left to the model, which may still join lines itself. A
-  line over 500 characters is cut, and the page says the resume was only partly read.
+  line over 500 characters is cut, and the page says the resume was only partly read. Lines are
+  joined with a space, but none inside a word split at its hyphen (`join_lines`, #394): "co-" and
+  "developed" is "co-developed", while "front-" and "and back-end", a dash with a space before it
+  and "2019-" keep theirs. The hyphen always stays: nothing says whether it is the word's own.
+  `tailorExport.ts` on the web has the same rule.
 - **Untrusted input**: the prompt says the resume is data, and since every kept word is the
   file's own, a line that gives instructions can at worst land in the wrong place, in front of
   the user. The resume is personal data: it goes only to the configured model (Groq with Zero

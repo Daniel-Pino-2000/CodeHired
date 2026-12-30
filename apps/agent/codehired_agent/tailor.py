@@ -60,6 +60,7 @@ from codehired_agent.claims import (
     Source,
     answer_sources,
     content_words,
+    join_lines,
     leans_on_previous,
     lost_facts,
     names_only_the_job,
@@ -463,7 +464,7 @@ def line_view(resume_text: str, today: date) -> ResumeView:
         Line(
             group[0].id,
             "resume",
-            " ".join(line.text for line in group)[:MAX_LINE_CHARS],
+            join_lines(line.text for line in group)[:MAX_LINE_CHARS],
             group[0].goes_on,
         )
         for group in groups
