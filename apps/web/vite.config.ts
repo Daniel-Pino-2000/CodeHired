@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -40,8 +41,20 @@ const apiProxy = {
 // build machines (https://vercel.com/docs/environment-variables/system-environment-variables).
 if (process.env.VERCEL && process.env.VITE_AGENT_URL === undefined) process.env.VITE_AGENT_URL = ''
 
+// The headers Vercel sends with every page (#361), so `vite preview`, which the end-to-end tests run
+// on, blocks what production would. Read only then: the Docker build has no vercel.json. The dev
+// server goes without them, because Vite's hot reload needs inline scripts and styles. A policy
+// that is report-only in production is enforced here, so the tests show what it would break.
+function vercelHeaders () {
+  const { headers }: { headers: { source: string, headers: { key: string, value: string }[] }[] } =
+    JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'))
+  return Object.fromEntries(
+    headers.filter(({ source }) => source === '/(.*)').flatMap((rule) => rule.headers.map(({ key, value }) => [key.replace(/-Report-Only$/, ''), value]))
+  )
+}
+
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ isPreview }) => ({
   plugins: [react()],
   server: {
     port: 5173,
@@ -49,6 +62,7 @@ export default defineConfig({
     proxy: apiProxy
   },
   preview: {
-    proxy: apiProxy
+    proxy: apiProxy,
+    headers: isPreview ? vercelHeaders() : undefined
   }
-})
+}))

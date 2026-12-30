@@ -48,6 +48,20 @@ All of this is set in [`vercel.json`](../vercel.json) at the repository root, so
       "excludeFiles": "{.claude/**,.github/**,apps/**,docs/**,e2e/**,packages/**}"
     }
   },
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Content-Security-Policy", "value": "frame-ancestors 'none'" },
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https:; connect-src 'self' https://vercel.com/api/blob/; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     { "source": "/agent/(.*)", "destination": "/api/agent" },
     { "source": "/api/agent/(.*)", "destination": "/api/agent" },
@@ -61,6 +75,7 @@ All of this is set in [`vercel.json`](../vercel.json) at the repository root, so
 - `framework: null` is the "Other" preset ([vercel.json reference](https://vercel.com/docs/project-configuration/vercel-json)). The repository root is a pnpm workspace, not a Vite app, so no preset fits.
 - The build first downloads the embedding model (`pnpm models:fetch`, about 1 second; see [The embedding model](#the-embedding-model)), then compiles the API to `apps/api/dist`, bundles the function into `apps/api/dist/function.js` (`api/index.js` imports it from there; see [Why the function is bundled](#why-the-function-is-bundled)) and builds the web app to `apps/web/dist` (served as static files).
 - Rewrites keep the URL the browser asked for ([Rewrites](https://vercel.com/docs/rewrites)). The first match wins, so the agent's rules come before `/api/(.*)`, and the `/api` rules before the catch-all. Static files (`/assets/...`, `/favicon.svg`) are served before the catch-all applies, the same pattern as Vercel's [Vite SPA example](https://vercel.com/docs/frameworks/frontend/vite).
+- `headers` adds the security headers to every answer, the API's and the agent's too (see [Security headers](#security-headers)).
 - `regions: ["iad1"]` pins the API function to Washington, D.C. (see [Region](#region)).
 - The API's routes have no `/api` prefix (`/jobs`, the same as behind Vite's proxy in development); the function removes it before Express sees the request.
 
@@ -72,6 +87,28 @@ The database and the API function run in the same AWS region, `us-east-1`, so ev
 - Vercel: the function runs in `iad1`, Washington, D.C., which is AWS `us-east-1` ([Regions](https://vercel.com/docs/regions)). It is Vercel's default for new projects anyway, and `vercel.json` pins it with `"regions": ["iad1"]` so it can't drift ([Configuring regions](https://vercel.com/docs/functions/configuring-functions/region)). Hobby runs functions in a single region, so one is all it can have.
 
 Keep the two together: don't change **Settings > Functions > Function Regions** in Vercel, and if the database ever moves to another region, change `regions` in `vercel.json` to the matching Vercel region in the same change.
+
+### Security headers
+
+A second line of defense (#361): the job page shows sanitized HTML written by other sites, and these headers keep a script from running if one ever got past the sanitizer. `vercel.json` sets them ([headers](https://vercel.com/docs/project-configuration/vercel-json#headers)):
+
+- `X-Content-Type-Options: nosniff`: browsers don't guess a file's type.
+- `Referrer-Policy: strict-origin-when-cross-origin`: other sites see this site's address, never the page or its query.
+- `Content-Security-Policy`: what a page may load. Anything else is blocked, and the browser's console names it.
+
+**For now** the policy is report-only (`Content-Security-Policy-Report-Only`): browsers report what it would block and block nothing. Only `frame-ancestors`, which browsers ignore in a report-only policy, is enforced already.
+
+| Directive | Allowed | For |
+| --- | --- | --- |
+| `script-src` | This site | The built files and Vercel Web Analytics (`/_vercel/insights`). No inline scripts and no `eval` |
+| `style-src`, `font-src` | This site's styles, Google Fonts | `index.html`'s fonts |
+| `img-src` | This site, any `https:` address | Company logos, which can be on any site |
+| `connect-src` | This site, `https://vercel.com/api/blob/` | The API, the agent (streamed answers too), and resume uploads, which go straight to Vercel Blob |
+| `frame-ancestors` | Nobody | No other site can show this one in a frame |
+
+**To add an outside script, style, font or service,** add its origin to the matching directive in the same change, and never `'unsafe-inline'` or `'unsafe-eval'` for scripts: put an inline script in a file instead. If the API or the agent ever moves to another origin (`VITE_API_URL`, `VITE_AGENT_URL`), it goes in `connect-src`. The end-to-end tests run the built site with these same headers (`vite preview` reads them from `vercel.json`), and `e2e/security-headers.spec.ts` checks the features that depend on them.
+
+`pnpm dev` and the Docker image don't send them. On previews, the Vercel Toolbar (`vercel.live`) is blocked: only the toolbar is affected.
 
 ## 1. Create the Turso database
 

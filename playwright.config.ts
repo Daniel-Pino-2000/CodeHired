@@ -31,9 +31,14 @@ export default defineConfig({
       reuseExistingServer: false
     },
     {
-      command: 'pnpm dev:web',
+      // The built site, with the headers vercel.json gives it (#361): the dev server can't send them,
+      // and one already running on this port would hide what they block. VERCEL builds it as Vercel
+      // does, with the agent's pages.
+      command: 'pnpm --filter @codehired/web build && pnpm --filter @codehired/web preview --port 5173 --strictPort',
       url: WEB_URL,
-      reuseExistingServer: !process.env.CI
+      env: { VERCEL: '1' },
+      timeout: 120_000,
+      reuseExistingServer: false
     }
   ]
 })
