@@ -92,8 +92,10 @@ def letter_quality(
         if found := flaw(sentence, lines):
             flaws.append(found[1])
         sentence = " ".join(sentence.split())
-        if whole_sentence(sentence, lines, posting.names) != Whole(sentence) or (
-            claims_an_audience(sentence, lines) != (sentence, "")
+        # "AWS in production" of the job is the posting's to say
+        own = [u.text for u in letter_units(sentence, posting) if u.kind == "own"]
+        if whole_sentence(sentence, lines, posting.names) != Whole(sentence) or any(
+            claims_an_audience(text, lines) != (text, "") for text in own
         ):
             incomplete.append(sentence)
         for unit in letter_units(sentence, posting):

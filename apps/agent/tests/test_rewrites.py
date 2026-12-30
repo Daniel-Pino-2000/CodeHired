@@ -243,6 +243,7 @@ def test_an_answer_can_make_a_line_better() -> None:
     [
         ("Served 3 million requests a day", "Served 3 million requests daily"),
         ("Moved the database with no downtime", "Migrated the database with zero downtime"),
+        ("Led the move to AWS with no downtime", "Led the migration to AWS without downtime"),
         ("Cut costs by 2M dollars", "Reduced costs by 2 million dollars"),
         ("Responsible for processing refunds", "Processed refunds"),
         ("Tuned PostgreSQL indexes", "Tuned Postgres indexes"),
