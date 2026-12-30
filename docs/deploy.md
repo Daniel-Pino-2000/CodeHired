@@ -54,9 +54,8 @@ All of this is set in [`vercel.json`](../vercel.json) at the repository root, so
       "headers": [
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-        { "key": "Content-Security-Policy", "value": "frame-ancestors 'none'" },
         {
-          "key": "Content-Security-Policy-Report-Only",
+          "key": "Content-Security-Policy",
           "value": "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https:; connect-src 'self' https://vercel.com/api/blob/; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
         }
       ]
@@ -96,8 +95,6 @@ A second line of defense (#361): the job page shows sanitized HTML written by ot
 - `Referrer-Policy: strict-origin-when-cross-origin`: other sites see this site's address, never the page or its query.
 - `Content-Security-Policy`: what a page may load. Anything else is blocked, and the browser's console names it.
 
-**For now** the policy is report-only (`Content-Security-Policy-Report-Only`): browsers report what it would block and block nothing. Only `frame-ancestors`, which browsers ignore in a report-only policy, is enforced already.
-
 | Directive | Allowed | For |
 | --- | --- | --- |
 | `script-src` | This site | The built files and Vercel Web Analytics (`/_vercel/insights`). No inline scripts and no `eval` |
@@ -107,6 +104,8 @@ A second line of defense (#361): the job page shows sanitized HTML written by ot
 | `frame-ancestors` | Nobody | No other site can show this one in a frame |
 
 **To add an outside script, style, font or service,** add its origin to the matching directive in the same change, and never `'unsafe-inline'` or `'unsafe-eval'` for scripts: put an inline script in a file instead. If the API or the agent ever moves to another origin (`VITE_API_URL`, `VITE_AGENT_URL`), it goes in `connect-src`. The end-to-end tests run the built site with these same headers (`vite preview` reads them from `vercel.json`), and `e2e/security-headers.spec.ts` checks the features that depend on them.
+
+To try a wide change to the policy first, send the new one as `Content-Security-Policy-Report-Only` next to the enforced one: browsers write what it would block to the console and block nothing.
 
 `pnpm dev` and the Docker image don't send them. On previews, the Vercel Toolbar (`vercel.live`) is blocked: only the toolbar is affected.
 

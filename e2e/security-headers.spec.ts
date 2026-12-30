@@ -39,13 +39,7 @@ async function watchBlocked (page: Page) {
 
 test('vercel.json gives every address the security headers', async ({ page }) => {
   const rule = vercel.headers.find(({ source }) => source === '/(.*)')
-  const sent = Object.fromEntries((rule?.headers ?? []).map(({ key, value }) => [key.toLowerCase(), value]))
-  // No other site may frame this one, whether the rest of the policy is enforced or report-only
-  expect(sent['content-security-policy']).toContain("frame-ancestors 'none'")
-
-  // The preview server enforces a report-only policy (vite.config.ts)
-  const { 'content-security-policy-report-only': reportOnly, ...headers } = sent
-  if (reportOnly) headers['content-security-policy'] = reportOnly
+  const headers = Object.fromEntries((rule?.headers ?? []).map(({ key, value }) => [key.toLowerCase(), value]))
   expect(headers['x-content-type-options']).toBe('nosniff')
   expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin')
 
