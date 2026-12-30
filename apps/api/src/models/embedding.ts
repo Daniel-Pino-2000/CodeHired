@@ -93,7 +93,7 @@ export class EmbeddingModel {
       `,
       args: [model]
     })
-    await writer.write(rows.map((row) => ({ sql: 'DELETE FROM job_vectors WHERE job_id = ?', args: [row.job_id] })))
+    await writer.write('delete unlisted vectors', rows.map((row) => ({ sql: 'DELETE FROM job_vectors WHERE job_id = ?', args: [row.job_id] })))
     return rows.length
   }
 

@@ -13,6 +13,21 @@ import { db } from './database.js'
 // Half of the second that a write may hold the database at most
 export const TARGET_MS = 500
 
+// A transaction that held the database this long is reported by itself (#401)
+export const SLOW_MS = 1000
+
+export interface WriteTiming {
+  // What was being written, as the caller names it: never job text or user data, it is logged
+  step: string
+  statements: number
+  // Rows changed. Many for one statement is work that the writer cannot split
+  rows: number
+  ms: number
+}
+
+export const describeWrite = ({ step, statements, rows, ms }: WriteTiming) =>
+  `${ms.toFixed(0)} ms (${step}: ${statements} ${statements === 1 ? 'statement' : 'statements'}, ${rows} ${rows === 1 ? 'row' : 'rows'} changed)`
+
 export interface ShortWriterOptions {
   targetMs?: number
   // Statements in the first transaction, before anything was measured
@@ -21,6 +36,8 @@ export interface ShortWriterOptions {
   // Between two transactions, so a write that waits gets its turn
   pauseMs?: number
   now?: () => number
+  // Told at once about each transaction of SLOW_MS or more
+  onSlow?: (write: WriteTiming) => void
   write?: (statements: InStatement[]) => Promise<Array<{ rowsAffected: number }>>
 }
 
@@ -32,17 +49,18 @@ export function createShortWriter ({
   maxSize = 100,
   pauseMs = 20,
   now = () => performance.now(),
+  onSlow = () => {},
   write = (statements) => db.batch(statements, 'write')
 }: ShortWriterOptions = {}) {
   let size = Math.min(startSize, maxSize)
-  let longestMs = 0
+  let longest: WriteTiming | null = null
   let wroteBefore = false
 
   return {
     // Writes every statement and returns the rows they changed, one number per statement.
-    // `onWritten` is told after each transaction how many statements it held, so a caller whose
-    // write fails halfway knows what reached the database.
-    async write (statements: readonly InStatement[], onWritten: (count: number) => void = () => {}): Promise<number[]> {
+    // `step` names the work in the log. `onWritten` is told after each transaction how many
+    // statements it held, so a caller whose write fails halfway knows what reached the database.
+    async write (step: string, statements: readonly InStatement[], onWritten: (count: number) => void = () => {}): Promise<number[]> {
       const rowsAffected: number[] = []
       for (let start = 0; start < statements.length;) {
         const chunk = statements.slice(start, start + size)
@@ -51,8 +69,11 @@ export function createShortWriter ({
         const results = await write(chunk)
         const ms = now() - started
         wroteBefore = true
-        longestMs = Math.max(longestMs, ms)
-        rowsAffected.push(...results.map((result) => result.rowsAffected))
+        const changed = results.map((result) => result.rowsAffected)
+        const timing = { step, statements: chunk.length, rows: changed.reduce((total, count) => total + count, 0), ms }
+        if (!longest || ms > longest.ms) longest = timing
+        if (ms >= SLOW_MS) onSlow(timing)
+        rowsAffected.push(...changed)
         onWritten(chunk.length)
         start += chunk.length
 
@@ -62,7 +83,8 @@ export function createShortWriter ({
       }
       return rowsAffected
     },
-    // The longest transaction so far, for the run's report
-    get longestMs () { return longestMs }
+    // The longest transaction so far, for the run's report; null before the first
+    get longest (): WriteTiming | null { return longest },
+    get longestMs () { return longest?.ms ?? 0 }
   }
 }
