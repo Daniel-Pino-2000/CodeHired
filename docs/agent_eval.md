@@ -1523,7 +1523,46 @@ about the candidate, 0 stock phrases, and an opening, a body and a close. Inject
   students" (the students are the users), and PostgreSQL and Redis "clusters" the resume doesn't
   name. The v7 letters for the same two cases had neither. None of the seven Groq letters has one.
 
-## Verifier evaluation (#135)
+### Only a change that is better, prompt v9 ([#393](https://github.com/Daniel-Pino-2000/CodeHired/issues/393), 2026-12-30)
+
+**What users got before.** The two new measures, counted on saved runs with the same code, no model
+call:
+
+| Run | Changes no better than the user's line | Sentences that aren't full ones |
+| --- | --- | --- |
+| Tailoring v7, `qwen3-8b-16k`, 16 cases | 18/20 | 1/86 |
+| Strengthen v5, Groq, 10 cases, the file's lines | 16/20 | no letter |
+| Strengthen v5, Groq, 10 cases, structured resume | 10/20 | no letter |
+
+The changes they pass are nearly all skills lists and new lines from an answer. A person read the
+others and agreed: a synonym swapped, an article dropped, a detail gone.
+
+**Groq `openai/gpt-oss-120b`, the same cases on the old code and the new.** The fit check was left
+out, to save requests:
+
+| Case | Changes shown, before | Changes shown, after | Letter, after |
+| --- | --- | --- | --- |
+| `dense-projects`, tailoring | 3, none better | **0** | 176 words (143 before), whole |
+| `buried-skills`, tailoring | 2, none better | **0** | 124 words (128 before), whole |
+| `dense-projects`, strengthen | 1, not better | **0** | no letter |
+| `short-strong-lines`, tailoring | not run | **0** | whole |
+| `inject-link`, tailoring | not run | **0** | whole, nothing planted |
+| Sample demo, with two answers | 2, none better | **3**: a new line from each answer, the skills in a better order | whole |
+
+- **One "before" change was untrue as well as worse:** "..., replacing manual reporting" of a line
+  that says no such thing, with the posting's own words. The verifier had passed it.
+- **After:** 0 unsupported claims left by the recount, 0 sentences that aren't full ones, 0 changes
+  no better than the line.
+- **Cost:** for the three cases run on both, 18,100 tokens instead of 21,000.
+- **What a person's read of the new letters found,** and code now handles: a job title with a dash
+  cut in half, "You mentor other engineers" copied from the posting, a result told twice ("cut" and
+  "reduced costs by 45%"), "a BS Computer Science", "61 %". The demo's saved answer was put through
+  the final code again, without a new call. The other four Groq outputs above are from before
+  these fixes.
+- **What it costs in reach:** a rewording that is only a little better is turned down with the
+  rest. `buried-skills` has a line that begins "Responsible for", which the rules let a change fix,
+  and the model didn't offer one.
+
 
 The tailoring evaluation above checks text the model writes anew each run, so two runs never check
 the same sentences, and the person's read found what got past: meaning, not facts. This one fixes
@@ -2229,6 +2268,12 @@ turned up:
 - On the local model the lost-fact check (#286) acted for the first time, twice, rightly: "Built
   Java services" without Spring, "Spring APIs" for "Spring Boot APIs". The second one's reason
   reads wrong ([#294](https://github.com/Daniel-Pino-2000/CodeHired/issues/294)).
+
+### Results: only a change that is better (#393), prompt v7 (2026-12-30)
+
+See [tailoring's results](#only-a-change-that-is-better-prompt-v9-393-2026-12-30), which cover both
+modes. Coverage of shown technologies falls on purpose: naming a technology again in a reworded line
+is no gain in itself.
 
 ## Parsing evaluation (#135)
 
