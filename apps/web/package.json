@@ -17,7 +17,7 @@
   "dependencies": {
     "@codehired/shared": "workspace:*",
     "@vercel/analytics": "^2.0.1",
-    "@vercel/blob": "^2.9.0",
+    "@vercel/blob": "^3.0.1",
     "docx": "9.19.0",
     "pdf-lib": "1.17.1",
     "react": "^19.3.1",
