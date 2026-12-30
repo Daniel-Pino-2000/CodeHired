@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-pnpm
       - name: Cache the embedding model
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: apps/api/models
           key: embedding-model-${{ hashFiles('apps/api/src/embeddings/models.ts') }}
