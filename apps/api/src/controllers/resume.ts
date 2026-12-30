@@ -9,6 +9,7 @@ import { tagTechnologies } from '../ingest/technologies.js'
 import { EmbeddingModel } from '../models/embedding.js'
 import { ProfileModel } from '../models/profile.js'
 import { ResumeModel, ResumeStructureModel, type StoredResume } from '../models/resume.js'
+import { contactLocation } from '../resume/contact.js'
 import { extractResumeText, RESUME_EXTENSIONS, UnreadableResumeError } from '../resume/extract.js'
 import { type ResumeStorage, ResumeTooLargeError } from '../resume/storage.js'
 import type { ResumeFile, ResumeStatus, ResumeText } from '../types.js'
@@ -64,7 +65,7 @@ export function attachmentHeader (fileName: string) {
 }
 
 async function toResumeFile (userId: number, resume: StoredResume): Promise<ResumeFile> {
-  const { skills } = await ProfileModel.get(userId)
+  const { skills, location } = await ProfileModel.get(userId)
   const have = new Set(skills)
   const reviewed = await ResumeStructureModel.get(userId, resume.uploadedAt)
   return {
@@ -74,7 +75,8 @@ async function toResumeFile (userId: number, resume: StoredResume): Promise<Resu
     uploadedAt: resume.uploadedAt,
     hasText: resume.text.length > 0,
     suggestedSkills: tagTechnologies(resume.text).filter((slug) => !have.has(slug)).slice(0, MAX_SUGGESTED_SKILLS),
-    reviewedAt: reviewed?.reviewedAt ?? null
+    reviewedAt: reviewed?.reviewedAt ?? null,
+    suggestedLocation: reviewed && !location ? contactLocation(resume.text, reviewed.resume.name) : null
   }
 }
 

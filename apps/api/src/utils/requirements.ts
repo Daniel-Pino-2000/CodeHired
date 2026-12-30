@@ -9,12 +9,13 @@
 import { z } from 'zod'
 import { US_STATES } from '../ingest/filters.js'
 import { builtOn, frameworkNames, tagTechnologies, technologyMentions } from '../ingest/technologies.js'
-import type { FitVerdict, Level } from '../types.js'
+import type { FitVerdict, Level, Workplace } from '../types.js'
 import {
   NO_DEGREE_LISTED, askedBy, eitherYearsOrDegree, experienceInstead, isAfterHire, isForStudents, joinAsked, joinText, judgeDegree, lowestLevel,
   type Asked, type CandidateFit, type Education
 } from './degrees.js'
-import type { FitCandidate } from './fit.js'
+import { either, type FitCandidate } from './fit.js'
+import { judgeWorkAuthorization, WORK_AUTHORIZATION_LABELS } from './work-authorization.js'
 
 export const VERDICT_LABELS: Record<FitVerdict, string> = {
   strong: 'Strong fit',
@@ -131,6 +132,11 @@ const STATE_CODE = /,\s*([A-Z]{2})\b/g
 // A location requirement that only says where remote workers may live is left to office days
 const REMOTE = /\bremote\b/i
 const ON_SITE = /\bon-?\s?site\b|\bin[- ]office\b|\boffice\b|\bhybrid\b/i
+// Working at the job's own place, whatever the text calls it: its state is the job's (#358)
+const AT_THE_JOB = /\bon-?\s?site\b|\boffices?\b|\bhybrid\b|\bin[- ]person\b|\bcommut(?:e|ing|able)\b/i
+// Moving there or going there now and then isn't living there
+const NOT_LIVING_THERE = /\brelocat|\btravel|\bvisit|\boccasional|\bquarterly\b|\btime\s?zones?\b/i
+const SAME_STATE = 'same state, check the commute'
 
 // The fit score's lower bound for each verdict; below the last one, not a fit
 const SCORE_BANDS: ReadonlyArray<[number, FitVerdict]> = [[75, 'strong'], [55, 'possible'], [35, 'stretch']]
@@ -161,21 +167,61 @@ export const jobRequirementsSchema = z.object({
 })
 export type JobRequirements = z.infer<typeof jobRequirementsSchema>
 
+// Where the job is, by its listing and not its description
+export interface Place {
+  location: string
+  workplace: Workplace
+}
+
+export interface Compared { source: 'resume' | 'profile', text: string }
+
 export interface Finding extends Requirement {
   candidate: CandidateFit
   // Required, and of a kind that can rule the candidate out on its own
   dealBreaker: boolean
   // What the requirement was compared with: "Your resume: BS in Computer Science" (#362)
-  compared: { source: 'resume' | 'profile', text: string } | null
-  // The resume the user uploaded isn't reviewed yet, or there is none
-  needs: 'resume_review' | 'resume_upload' | null
+  compared: Compared | null
+  // The resume the user uploaded isn't reviewed yet, or there is none; or the part of the profile
+  // they left empty (#358)
+  needs: 'resume_review' | 'resume_upload' | 'location' | 'work_authorization' | null
   // A certification to earn once hired: nothing to have, or to check, before applying
   afterHire: boolean
 }
 
-// How the candidate compares with one requirement, from their skills, levels, workplaces, years
-// and location: 'unknown' wherever those can't tell
-export function judge (requirement: Requirement, candidate: FitCandidate): CandidateFit {
+const inProfile = (text: string): Compared => ({ source: 'profile', text })
+
+// The requirement's finding, with the user's side of it or what they can add to have one
+function judged (requirement: Requirement, candidate: FitCandidate, place: Place | null): Finding {
+  const { category, requirement: text, quote, years } = requirement
+  let compared: Compared | null = null
+  let needs: Finding['needs'] = null
+  if (category === 'location') {
+    const where = (candidate.location ?? '').split(/\s+/).filter(Boolean).join(' ')
+    const wanted = wantedState(requirement, candidate, place)
+    if (where) compared = inProfile(wanted !== null && wanted === usState(where, true) ? `${where} (${SAME_STATE})` : where)
+    else if (wanted !== null) needs = 'location'
+  } else if (category === 'work_authorization') {
+    const answer = candidate.workAuthorization ?? null
+    const { answerable } = judgeWorkAuthorization(text, quote, answer)
+    if (answerable && answer) compared = inProfile(WORK_AUTHORIZATION_LABELS[answer])
+    else if (answerable) needs = 'work_authorization'
+  } else if (category === 'experience' && years != null) {
+    compared = yearsCompared(candidate)
+  } else if (category === 'office_days' && candidate.workplaces.length > 0) {
+    compared = inProfile(either(candidate.workplaces))
+  }
+  return { ...finding(requirement, judge(requirement, candidate, place)), compared, needs }
+}
+
+// What `judgeYears` read: the profile's years, or else the levels it wants
+function yearsCompared ({ yearsOfExperience: years, levels }: FitCandidate): Compared | null {
+  if (years != null) return inProfile(`${years} year${years === 1 ? '' : 's'}`)
+  return levels.length > 0 ? inProfile(`${either(levels)} level`) : null
+}
+
+// How the candidate compares with one requirement, from their profile: 'unknown' wherever that
+// can't tell. `place`: the job's own, for a location the requirement doesn't name
+export function judge (requirement: Requirement, candidate: FitCandidate, place: Place | null = null): CandidateFit {
   const { category } = requirement
   if (category === 'office_days') return judgeOfficeDays(requirement, candidate)
   if (category === 'experience') {
@@ -185,8 +231,11 @@ export function judge (requirement: Requirement, candidate: FitCandidate): Candi
   if (category === 'required_skill' || category === 'nice_to_have_skill') {
     return judgeSkill(requirement, candidate)
   }
-  if (category === 'location') return judgeLocation(requirement, candidate)
-  // Citizenship, clearance, salary, anything else: the profile can't know
+  if (category === 'location') return judgeLocation(requirement, candidate, place)
+  if (category === 'work_authorization') {
+    return judgeWorkAuthorization(requirement.requirement, requirement.quote, candidate.workAuthorization ?? null).fit
+  }
+  // Clearance, salary, anything else: the profile can't know
   return 'unknown'
 }
 
@@ -310,31 +359,46 @@ export function namesOtherSkill (text: string, otherSkills: readonly string[]): 
 }
 
 // A gap only when the posting asks to be in one US state and the profile names another. A city is
-// never compared, and a remote-only candidate is left to the office-days rule
-function judgeLocation (requirement: Requirement, candidate: FitCandidate): CandidateFit {
-  if (candidate.workplaces.length === 1 && candidate.workplaces[0] === 'remote') return 'unknown'
-  const text = `${requirement.requirement} ${requirement.quote}`
-  if (REMOTE.test(text) && !ON_SITE.test(text)) return 'unknown'
-  const wanted = usState(text)
+// never compared
+function judgeLocation (requirement: Requirement, candidate: FitCandidate, place: Place | null): CandidateFit {
+  const wanted = wantedState(requirement, candidate, place)
   const where = usState(candidate.location ?? '', true)
-  if (wanted === null || where === null || wanted === where) return 'unknown'
-  return 'gap'
+  return wanted === null || where === null || wanted === where ? 'unknown' : 'gap'
+}
+
+// The one state the candidate would have to be in. Null for a requirement on where remote workers
+// live, and for a remote-only candidate, who is left to the office-days rule. A text that names no
+// state but is about the job's own place ("Hybrid, West Palm Beach area offices") means the job's
+// (#358)
+function wantedState (requirement: Requirement, candidate: FitCandidate, place: Place | null): string | null {
+  if (candidate.workplaces.length === 1 && candidate.workplaces[0] === 'remote') return null
+  const text = `${requirement.requirement} ${requirement.quote}`
+  if (REMOTE.test(text) && !ON_SITE.test(text)) return null
+  if (statesIn(text).size > 0) return usState(text)
+  if (place === null || place.workplace === 'remote' || NOT_LIVING_THERE.test(text)) return null
+  const city = place.location.split(',')[0].trim()
+  const namesCity = city.length > 2 && new RegExp(`(?<![a-z0-9])${escapeRegExp(city)}(?![a-z0-9])`, 'i').test(text)
+  return AT_THE_JOB.test(text) || namesCity ? usState(place.location, true) : null
 }
 
 // The one US state `text` names, as a two-letter code; null for none or more than one. `alone`: the
-// whole text may be a code in any case ("fl"), as a profile's location may be
+// whole text is a place, as a profile's location is. It may be a code in any case ("fl"), and a code
+// decides over a name, which may be the city's ("Kansas City, MO", #358)
 export function usState (text: string, alone = false): string | null {
   const whole = text.trim().toUpperCase()
   if (alone && Object.hasOwn(US_STATES, whole)) return whole
-  const found = new Set<string>()
-  for (const match of text.matchAll(STATE_NAME)) {
-    found.add(match[1] ? 'DC' : STATE_BY_NAME.get(match[2].toLowerCase().split(/\s+/).join(' '))!)
-  }
-  for (const match of text.matchAll(STATE_CODE)) {
-    if (Object.hasOwn(US_STATES, match[1])) found.add(match[1])
-  }
+  const codes = codesIn(text)
+  const found = alone && codes.length > 0 ? new Set(codes) : statesIn(text)
   return found.size === 1 ? [...found][0] : null
 }
+
+const codesIn = (text: string) =>
+  [...text.matchAll(STATE_CODE)].map((match) => match[1]).filter((code) => Object.hasOwn(US_STATES, code))
+
+const statesIn = (text: string): Set<string> => new Set([
+  ...[...text.matchAll(STATE_NAME)].map((match) => match[1] ? 'DC' : STATE_BY_NAME.get(match[2].toLowerCase().split(/\s+/).join(' '))!),
+  ...codesIn(text)
+])
 
 const finding = (requirement: Requirement, fit: CandidateFit): Finding => ({
   ...requirement,
@@ -349,7 +413,7 @@ interface DegreeAsked { requirement: Requirement, asked: Asked }
 
 // Each requirement with how the candidate compares. The degrees a posting requires become one
 // finding, where the first of them was, and so do the ones it would like (#362)
-export function findingsFor (requirements: readonly Requirement[], candidate: FitCandidate, education: Education, now: Date): Finding[] {
+export function findingsFor (requirements: readonly Requirement[], candidate: FitCandidate, education: Education, now: Date, place: Place | null = null): Finding[] {
   const degrees = new Map<string, DegreeAsked[]>()
   const places: Array<Finding | DegreeAsked[]> = []
   for (const requirement of requirements) {
@@ -366,7 +430,7 @@ export function findingsFor (requirements: readonly Requirement[], candidate: Fi
       group.push({ requirement, asked })
       degrees.set(key, group)
     } else {
-      places.push(finding(requirement, judge(requirement, candidate)))
+      places.push(judged(requirement, candidate, place))
     }
   }
   // "Master's, or a Bachelor's and 5+ years": the lowest level the posting takes
@@ -392,11 +456,12 @@ function degreeFinding (group: readonly DegreeAsked[], lowest: number, candidate
     const answer = judgeDegree(related ? { ...asked, levels: new Map([[rank, whole.levels.get(rank)!]]) } : asked, education, now, isForStudents(text))
     // "Or equivalent experience" is never a gap, nor is a level the posting goes below
     const byDegree = answer.fit === 'gap' && (instead || (requirement.required && rank > lowest)) ? 'unknown' : answer.fit
-    if (requirement.years == null) return { requirement, fit: byDegree, compared: answer.text }
+    const byResume: Compared | null = answer.text === null ? null : { source: 'resume', text: answer.text }
+    if (requirement.years == null) return { requirement, fit: byDegree, compared: byResume }
     const fits = [byDegree, judgeYears(requirement.years, candidate)]
     const fit = eitherYearsOrDegree(requirement.requirement) ? best(fits) : worst(fits)
     // Decided by the years: the degree says nothing about it
-    return { requirement, fit, compared: fit === byDegree ? answer.text : null }
+    return { requirement, fit, compared: fit === byDegree ? byResume : yearsCompared(candidate) }
   })
   const fit = best(judged.map((one) => one.fit))
   const { requirement, compared } = judged.find((one) => one.fit === fit)!
@@ -404,7 +469,7 @@ function degreeFinding (group: readonly DegreeAsked[], lowest: number, candidate
   const needs = education.status === 'not_reviewed' ? 'resume_review' : education.status === 'no_resume' ? 'resume_upload' : null
   return {
     ...finding({ ...requirement, category, requirement: joinText(group.map((one) => one.requirement.requirement)) }, fit),
-    compared: compared === null ? null : { source: 'resume', text: compared },
+    compared,
     needs: fit === 'unknown' ? needs : null
   }
 }
@@ -434,9 +499,9 @@ export function labelFor (verdict: FitVerdict, score: number | null, findings: r
 
 // The score's band, capped by a remote job against an on-site wish (or the reverse) and by the
 // quoted requirements the candidate fails. `cappedBy` is the finding that set the final verdict.
-// A good verdict ends with the required ones the profile can't answer. With the candidate, a location
-// or years gap also says what their profile has.
-export function decide (score: number | null, findings: readonly Finding[], workplaceMismatch: string | null = null, candidate: FitCandidate | null = null, levelMismatch: string | null = null) {
+// A gap says what it was compared with, and a good verdict ends with the required ones the profile
+// can't answer.
+export function decide (score: number | null, findings: readonly Finding[], workplaceMismatch: string | null = null, levelMismatch: string | null = null) {
   let verdict = scoreVerdict(score)
   const reasons = score === null
     ? ['No fit score: the posting names no technologies to compare with your skills.']
@@ -463,7 +528,7 @@ export function decide (score: number | null, findings: readonly Finding[], work
     if (cap !== null && rank(cap) < rank(verdict)) {
       verdict = cap
       cappedBy = finding
-      reasons.push(`${VERDICT_LABELS[cap]}: the posting requires ${finding.requirement}${profileSays(finding, candidate)}.`)
+      reasons.push(`${VERDICT_LABELS[cap]}: the posting requires ${finding.requirement}${youSay(finding)}.`)
     }
   }
 
@@ -478,6 +543,8 @@ function toCheck (findings: readonly Finding[]): string[] {
     let why = "Check first, your profile doesn't say"
     if (needs === 'resume_review') why = 'Review your resume to check this'
     else if (needs === 'resume_upload') why = 'Upload and review your resume to check this'
+    else if (needs === 'location') why = 'Add your location to your profile to check this'
+    else if (needs === 'work_authorization') why = 'Add your work authorization to your profile to check this'
     else if (compared?.text === NO_DEGREE_LISTED) why = 'Check first, your resume lists no degree'
     else if (compared) why = `Check first, your ${compared.source} says ${compared.text}`
     lines.set(why, (lines.get(why) ?? new Set()).add(requirement))
@@ -486,15 +553,4 @@ function toCheck (findings: readonly Finding[]): string[] {
 }
 
 // '; your profile says Miami, FL': what the gap was judged against
-function profileSays (finding: Finding, candidate: FitCandidate | null): string {
-  if (finding.compared) return `; your ${finding.compared.source} says ${finding.compared.text}`
-  if (candidate === null) return ''
-  if (finding.category === 'location' && candidate.location) {
-    return `; your profile says ${candidate.location.split(/\s+/).filter(Boolean).join(' ')}`
-  }
-  if (finding.category === 'experience' && candidate.yearsOfExperience != null) {
-    const years = candidate.yearsOfExperience
-    return `; your profile says ${years} year${years === 1 ? '' : 's'}`
-  }
-  return ''
-}
+const youSay = ({ compared }: Finding) => compared ? `; your ${compared.source} says ${compared.text}` : ''

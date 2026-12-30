@@ -5,6 +5,7 @@ import request from 'supertest'
 import { createApp } from '../src/app.js'
 import { NOT_SET_UP } from '../src/controllers/resume.js'
 import { runMigrations } from '../src/db/migrations.js'
+import { contactLocation } from '../src/resume/contact.js'
 import { type ResumeStorage, ResumeTooLargeError } from '../src/resume/storage.js'
 import type { ResumeFile, ResumeStatus, ResumeText, ReviewedResume, StructuredResume } from '../src/types.js'
 import { makeDocx, makePdf, paragraph, PNG } from './resume-files.js'
@@ -131,7 +132,8 @@ describe('/me/resume', () => {
       uploadedAt: undefined,
       hasText: true,
       suggestedSkills: ['typescript', 'node'],
-      reviewedAt: null
+      reviewedAt: null,
+      suggestedLocation: null
     })
 
     const status = await request(app).get('/me/resume').set('Cookie', cookie)
@@ -346,6 +348,36 @@ describe('/me/resume/structured', () => {
     assert.deepEqual(read.body, body)
     assert.equal((await request(app).get('/me/resume').set('Cookie', cookie)).body.file.reviewedAt, body.reviewedAt)
     assert.equal((await request(app).get('/me/resume/structured').set('Cookie', other.cookie)).status, 404)
+  })
+
+  test("suggests the resume's location once it is reviewed, while the profile has none (#358)", async () => {
+    const { cookie, userId } = await signUp()
+    const cv = makeDocx(paragraph('Ana Smith') + paragraph('12 Main St, Austin, TX 78701 | ana@example.com') + paragraph('Experience') + paragraph('Initech, Denver, CO'))
+    const { res } = await upload(cookie, userId, cv)
+    const suggested = async () => (await request(app).get('/me/resume').set('Cookie', cookie)).body.file.suggestedLocation
+    assert.equal(await suggested(), null)
+
+    await save(cookie, { uploadedAt: res.body.uploadedAt, resume: RESUME })
+    assert.equal(await suggested(), 'Austin, TX')
+    // Only suggested: the profile stays as the user left it until they accept
+    assert.equal((await request(app).get('/me/profile').set('Cookie', cookie)).body.location, null)
+
+    await request(app).put('/me/profile').set('Cookie', cookie).send({ location: 'Miami, FL' })
+    assert.equal(await suggested(), null)
+  })
+
+  test('reads a location only from the contact lines', () => {
+    const cases: Array<[string, string | null]> = [
+      ['Ana Smith\nMiami, FL 305-555-0100 ana@example.com', 'Miami, FL'],
+      ['Ana Smith Austin, Texas\nana@example.com', 'Austin, Texas'],
+      ['Ana Smith\nana@example.com • Salt Lake City, UT • github.com/ana', 'Salt Lake City, UT'],
+      // Moving, or two homes: the user knows which
+      ['Ana Smith\nMiami, FL | Denver, CO', null],
+      ['Ana Smith\nBerlin, Germany', null],
+      ['Ana Smith\nWork Experience\nInitech, Denver, CO', null],
+      ['', null]
+    ]
+    for (const [text, location] of cases) assert.equal(contactLocation(text, 'Ana Smith'), location, text)
   })
 
   test('keeps the order of the parts, and a resume with none stays without one (#331)', async () => {

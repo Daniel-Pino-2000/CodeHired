@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { inspect } from 'node:util'
 import request from 'supertest'
 import { createApp } from '../src/app.js'
 import { db } from '../src/db/database.js'
 import { runMigrations } from '../src/db/migrations.js'
 import { ProfileModel } from '../src/models/profile.js'
+import { WORK_AUTHORIZATIONS } from '../src/types.js'
 import type { Profile } from '../src/types.js'
 
 await runMigrations()
@@ -32,6 +34,7 @@ const FULL = {
   skills: ['React', 'typescript', 'react', 'node'],
   otherSkills: [' Figma ', 'figma', 'Zendesk', 'golang'],
   yearsOfExperience: 4,
+  workAuthorization: 'permanent_resident',
   desiredLevels: ['junior', 'intern', 'junior'],
   desiredWorkplaces: ['remote', 'hybrid'],
   links: {
@@ -61,6 +64,7 @@ describe('/me/profile', () => {
       skills: [],
       otherSkills: [],
       yearsOfExperience: null,
+      workAuthorization: null,
       desiredLevels: [],
       desiredWorkplaces: [],
       links: { github: null, linkedin: null, portfolio: null },
@@ -102,6 +106,7 @@ describe('/me/profile', () => {
     assert.equal(profile.bio, '')
     assert.deepEqual(profile.skills, [])
     assert.equal(profile.yearsOfExperience, null)
+    assert.equal(profile.workAuthorization, null)
     assert.deepEqual(profile.desiredLevels, [])
     assert.deepEqual(profile.desiredWorkplaces, [])
     assert.deepEqual(profile.links, { github: null, linkedin: null, portfolio: null })
@@ -127,6 +132,7 @@ describe('/me/profile', () => {
       otherSkills: Array.from({ length: 19 }, (_, index) => `Tool ${index}`)
     }, 'otherSkills'],
     ['an unknown level', { desiredLevels: ['junior', 'principal'] }, 'desiredLevels'],
+    ['an unknown work authorization', { workAuthorization: 'martian' }, 'workAuthorization'],
     ['an unknown workplace', { desiredWorkplaces: ['moon'] }, 'desiredWorkplaces'],
     ['a single level instead of a list', { desiredLevels: 'junior' }, 'desiredLevels'],
     ['negative years of experience', { yearsOfExperience: -1 }, 'yearsOfExperience'],
@@ -151,6 +157,37 @@ describe('/me/profile', () => {
 
     assert.equal(res.status, 200)
     assert.equal(res.body.links.linkedin, 'https://uk.linkedin.com/in/ana')
+  })
+
+  test('work authorization is optional, and blank clears it (#358)', async () => {
+    const cookie = await signUp()
+    assert.equal((await put(cookie, { ...FULL, workAuthorization: undefined })).body.workAuthorization, null)
+    for (const answer of WORK_AUTHORIZATIONS) {
+      assert.equal((await put(cookie, { ...FULL, workAuthorization: answer })).body.workAuthorization, answer)
+    }
+    for (const cleared of ['', null]) {
+      await put(cookie, FULL)
+      assert.equal((await put(cookie, { ...FULL, workAuthorization: cleared })).body.workAuthorization, null)
+      assert.equal((await get(cookie)).body.workAuthorization, null)
+    }
+  })
+
+  // A deploy can answer before the migration has run, and a preview uses a database without it
+  test('before migration 030, a profile without work authorization saves, and one with it fails (#358)', async (t) => {
+    const cookie = await signUp()
+    await db.execute('ALTER TABLE profiles RENAME COLUMN work_authorization TO not_yet')
+    t.after(() => db.execute('ALTER TABLE profiles RENAME COLUMN not_yet TO work_authorization'))
+    const logged = t.mock.method(console, 'error', () => {})
+
+    const saved = await put(cookie, { ...FULL, workAuthorization: '' })
+    assert.equal(saved.status, 200)
+    assert.equal(saved.body.location, 'Austin, TX')
+    assert.equal((await get(cookie)).body.workAuthorization, null)
+
+    assert.equal((await put(cookie, FULL)).status, 500)
+    // The log says what failed, never what the user answered
+    assert.equal(logged.mock.callCount(), 1)
+    assert.doesNotMatch(inspect(logged.mock.calls[0].arguments, { depth: null, showHidden: true }), /permanent_resident/)
   })
 
   test('is deleted with its user', async () => {

@@ -650,3 +650,53 @@ def test_other_words_do_not_hide_a_topic_the_posting_leaves_out() -> None:
     ]
     topics = list(get_args(Topic))
     assert not_mentioned(topics, findings) == topics
+
+
+# Location and work authorization from the profile (#358)
+
+HYBRID = "Hybrid work schedule required (West Palm Beach area offices)."
+
+
+def compare_with(candidate: Candidate, *requirements: Requirement, **job: Any) -> FitCheck:
+    listed = make_job(**{"location": "West Palm Beach, FL", "workplace": "hybrid", **job})
+    return compare(listed, candidate, stored(listed, requirements), checked_at=NOW)
+
+
+def stored(job: JobDetail, requirements: tuple[Requirement, ...]) -> JobRequirements:
+    return JobRequirements(
+        job_id=job.id,
+        description_hash="",
+        prompt_version="3",
+        model="scripted",
+        requirements=list(requirements),
+        not_stated=[],
+        unquoted_findings=0,
+        input_tokens=0,
+        output_tokens=0,
+        extracted_at="",
+    )
+
+
+def test_a_location_with_no_state_uses_the_jobs_own() -> None:
+    candidate = make_candidate(workplaces=["hybrid"], location="Austin, TX")
+    check = compare_with(candidate, requirement("location", HYBRID))
+
+    assert [f.candidate for f in check.findings] == ["gap"]
+    assert check.findings[0].compared is not None
+    assert check.findings[0].compared.text == "Austin, TX"
+
+
+def test_the_same_state_is_no_promise_and_says_what_was_compared() -> None:
+    candidate = make_candidate(workplaces=["hybrid"], location="Miami, FL")
+    check = compare_with(candidate, requirement("location", HYBRID))
+
+    assert [f.candidate for f in check.findings] == ["unknown"]
+    assert "your profile doesn't say" not in " ".join(check.reasons)
+    assert "Miami, FL (same state, check the commute)" in " ".join(check.reasons)
+
+
+def test_a_city_named_like_a_state_is_read_by_its_code() -> None:
+    candidate = make_candidate(workplaces=["onsite"], location="Kansas City, MO")
+    check = compare_with(candidate, requirement("location", "On-site in Austin, TX"))
+
+    assert [f.candidate for f in check.findings] == ["gap"]

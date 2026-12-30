@@ -38,7 +38,8 @@ export async function candidateOf (userId: number): Promise<FitCandidate> {
     workplaces: profile.desiredWorkplaces,
     location: profile.location,
     yearsOfExperience: profile.yearsOfExperience,
-    otherSkills: profile.otherSkills
+    otherSkills: profile.otherSkills,
+    workAuthorization: profile.workAuthorization
   }
 }
 
@@ -119,7 +120,7 @@ export async function assemble (candidate: FitCandidate, ranked: readonly Recomm
       continue
     }
 
-    const findings = findingsFor(reading.requirements, candidate, education, now)
+    const findings = findingsFor(reading.requirements, candidate, education, now, listed)
     // The fit check's score: without the skills whose choice the user meets another way (#357). The
     // shortlist was ranked by the posting's technologies alone, and keeps that order
     const leftOut = acceptedInstead(listed, findings, candidate)
@@ -129,7 +130,7 @@ export async function assemble (candidate: FitCandidate, ranked: readonly Recomm
     const mismatch = job.fit.workplaceMatch === 'mismatch'
       ? `the job is ${job.workplace}, you want ${either(candidate.workplaces)}.`
       : null
-    const { verdict, cappedBy } = decide(job.fit.score, findings, mismatch, candidate)
+    const { verdict, cappedBy } = decide(job.fit.score, findings, mismatch)
     // Required, and the profile can't tell: the user should look before applying (#319: any of them,
     // a language as much as a clearance, as in the fit check)
     const toCheck = unanswered(findings).map(quoted)

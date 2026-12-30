@@ -16,7 +16,7 @@
 // others are re-weighted. With no part left the score is null.
 import { tagTechnologies } from '../ingest/technologies.js'
 import { LEVELS } from '../types.js'
-import type { FitMatch, JobFit, Level, Workplace } from '../types.js'
+import type { FitMatch, JobFit, Level, WorkAuthorization, Workplace } from '../types.js'
 
 export const WEIGHT_SKILLS = 70
 export const WEIGHT_LEVEL = 20
@@ -35,6 +35,8 @@ export interface FitCandidate {
   // Skills the dictionary doesn't have, as typed ("Figma"): fit scores ignore them, and the fit
   // check counts a requirement naming one as met (#187)
   otherSkills?: readonly string[]
+  // Only when the user said (#358): the fit check compares it, and nothing logs or shows it to others
+  workAuthorization?: WorkAuthorization | null
 }
 
 export interface FitJob {

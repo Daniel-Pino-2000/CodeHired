@@ -53,6 +53,12 @@ describe('the saved sample', () => {
     expect(changed.length).toBe(SAMPLE.tailoring.suggestions.length)
   })
 
+  test("doesn't ask the reader to complete the sample's profile (#358)", () => {
+    renderPage()
+    expect(SAMPLE.fitCheck.findings.some((f) => f.needs === 'location')).toBe(true)
+    expect(screen.queryByRole('link', { name: /^Add your/ })).not.toBeInTheDocument()
+  })
+
   test("signs the letter with the sample resume's name (#346)", () => {
     renderPage()
     expect(screen.getByText(/^Sincerely,/).textContent).toBe(`Sincerely,\n${SAMPLE.resume.reviewed.resume.name}`)

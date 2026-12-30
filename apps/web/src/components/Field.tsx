@@ -10,7 +10,8 @@ interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 export function Field ({ label, error, hint, ...inputProps }: FieldProps) {
-  const id = useId()
+  const ownId = useId()
+  const id = inputProps.id ?? ownId
   const messageId = `${id}-message`
   const message = error ?? hint
 
@@ -18,11 +19,11 @@ export function Field ({ label, error, hint, ...inputProps }: FieldProps) {
     <div className={styles.field}>
       <label htmlFor={id} className={styles.label}>{label}</label>
       <input
-        id={id}
         className='input'
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={message ? messageId : undefined}
         {...inputProps}
+        id={id}
       />
       {message && (
         <p id={messageId} className={error ? styles.error : styles.hint}>{message}</p>

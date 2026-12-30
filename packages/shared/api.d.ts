@@ -5,6 +5,8 @@
 
 export type Level = 'intern' | 'junior' | 'mid' | 'senior' | 'staff' | 'lead'
 export type Workplace = 'remote' | 'hybrid' | 'onsite'
+// What a candidate chose to say about working in the US (#358)
+export type WorkAuthorization = 'us_citizen' | 'permanent_resident' | 'other_authorization' | 'needs_sponsorship'
 export type EmploymentType = 'full-time' | 'part-time' | 'contract' | 'internship'
 // GET /jobs `postedWithin`
 export type PostedWithin = '24h' | '3d' | '7d' | '30d'
@@ -338,6 +340,9 @@ export interface Profile {
   // never used to match jobs. Together with `skills`, at most 20.
   otherSkills: string[]
   yearsOfExperience: number | null
+  // Null unless the candidate chose to say (#358). Sensitive: only their own fit checks and digest
+  // compare it, in code; never sent to an AI model, logged or guessed
+  workAuthorization: WorkAuthorization | null
   // The levels and workplaces they'd take, in the order GET /jobs lists them; empty for any
   desiredLevels: Level[]
   desiredWorkplaces: Workplace[]
@@ -370,6 +375,9 @@ export interface ResumeFile {
   // When the user last confirmed how this file reads as a structured resume (#135); null until
   // they review it, and again after a new upload
   reviewedAt: string | null
+  // "Austin, TX" from the contact lines of a reviewed resume, while the profile has no location
+  // (#358). Only a suggestion: it is saved when the user adds it to their profile
+  suggestedLocation: string | null
 }
 
 // GET /me/resume. `uploadsEnabled` is false until file storage is set up: the link still works.

@@ -122,13 +122,13 @@ def test_a_posting_that_takes_a_lower_level_too_leaves_no_gap() -> None:
     ("text", "experience", "expected", "compared"),
     [
         ("Bachelor's degree and 5+ years of experience", 6, "meets", "resume"),
-        ("Bachelor's degree and 5+ years of experience", 2, "gap", None),
+        ("Bachelor's degree and 5+ years of experience", 2, "gap", "profile"),
         ("Master's degree and 5+ years of experience", 6, "gap", "resume"),
-        ("Master's degree or 5+ years of experience", 6, "meets", None),
-        ("5+ years of experience or a Master's degree", 6, "meets", None),
+        ("Master's degree or 5+ years of experience", 6, "meets", "profile"),
+        ("5+ years of experience or a Master's degree", 6, "meets", "profile"),
         ("Bachelor's degree or 5+ years of experience", 2, "meets", "resume"),
-        ("Bachelor's in CS or a related field, 5+ years of experience", 2, "gap", None),
-        ("5+ years of backend experience", 6, "meets", None),
+        ("Bachelor's in CS or a related field, 5+ years of experience", 2, "gap", "profile"),
+        ("5+ years of backend experience", 6, "meets", "profile"),
     ],
 )
 def test_years_beside_a_degree(

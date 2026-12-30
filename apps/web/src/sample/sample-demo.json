@@ -137,7 +137,7 @@
     "score": 50,
     "reasons": [
       "Fit score 50/100: Stretch.",
-      "Not a fit: the posting requires 5 days a week onsite."
+      "Not a fit: the posting requires 5 days a week onsite; your profile says remote or hybrid."
     ],
     "findings": [
       {
@@ -148,7 +148,7 @@
         "candidate": "unknown",
         "deal_breaker": true,
         "compared": null,
-        "needs": null,
+        "needs": "location",
         "after_hire": false
       },
       {
@@ -158,7 +158,10 @@
         "required": true,
         "candidate": "gap",
         "deal_breaker": true,
-        "compared": null,
+        "compared": {
+          "source": "profile",
+          "text": "remote or hybrid"
+        },
         "needs": null,
         "after_hire": false
       },
@@ -299,7 +302,7 @@
     "unquoted_findings": 1,
     "input_tokens": 2839,
     "output_tokens": 1795,
-    "checked_at": "2026-12-29T22:59:35+00:00",
+    "checked_at": "2026-12-30T01:05:34+00:00",
     "cached": false
   },
   "questions": [

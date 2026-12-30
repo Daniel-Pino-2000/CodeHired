@@ -31,13 +31,13 @@ export interface FitFinding {
   // Word for word from the description: the agent drops a finding whose quote isn't there
   quote: string
   required: boolean
-  // How the candidate compares; 'unknown' when the profile can't tell (citizenship, clearance...)
+  // How the candidate compares; 'unknown' when the profile can't tell (a clearance, an empty field...)
   candidate: 'meets' | 'gap' | 'unknown'
   deal_breaker: boolean
   // What it was compared with: "Your resume: BS in Computer Science" (#362)
   compared?: { source: 'resume' | 'profile', text: string } | null
   // What the user can do so the check can answer
-  needs?: 'resume_review' | 'resume_upload' | null
+  needs?: 'resume_review' | 'resume_upload' | 'location' | 'work_authorization' | null
   // A certification to earn once hired, not one to have before applying
   after_hire?: boolean
 }

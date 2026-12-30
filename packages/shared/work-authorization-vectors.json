@@ -1,0 +1,73 @@
+{
+  "order": ["us_citizen", "permanent_resident", "other_authorization", "needs_sponsorship"],
+  "cases": [
+    {"text": "US citizenship required", "fits": ["meets", "gap", "gap", "gap"]},
+    {"text": "US citizens only", "fits": ["meets", "gap", "gap", "gap"]},
+    {"text": "Must be a U.S. citizen due to government contract requirements.", "fits": ["meets", "gap", "gap", "gap"]},
+    {"text": "Must be a citizen of the United States of America.", "fits": ["meets", "gap", "gap", "gap"]},
+    {"text": "United States Citizenship is required for this role.", "fits": ["meets", "gap", "gap", "gap"]},
+    {"text": "U.S citizenship", "quote": "U.S citizenship is a must.", "fits": ["meets", "gap", "gap", "gap"]},
+    {"text": "US citizenship", "quote": "US citizenship is required to obtain a Secret clearance.", "fits": ["meets", "gap", "gap", "gap"]},
+    {"text": "US work authorization", "quote": "Applicants must be US citizens.", "fits": ["meets", "gap", "gap", "gap"]},
+    {"text": "No visa sponsorship", "quote": "US citizens only. We are unable to sponsor visas.", "fits": ["meets", "gap", "gap", "gap"]},
+
+    {"text": "US citizen or Green Card", "fits": ["meets", "meets", "gap", "gap"]},
+    {"text": "Applicants must be US citizens or green card holders.", "fits": ["meets", "meets", "gap", "gap"]},
+    {"text": "Must be a US Citizen/Permanent Resident", "fits": ["meets", "meets", "gap", "gap"]},
+    {"text": "USC/GC only", "fits": ["meets", "meets", "gap", "gap"]},
+    {"text": "Lawful permanent residents and citizens of the U.S. may apply", "fits": ["meets", "meets", "gap", "gap"]},
+    {"text": "US citizenship", "quote": "US citizens or green card holders only.", "fits": ["meets", "meets", "gap", "gap"]},
+    {"text": "US citizen or Green Card", "quote": "Must be a US citizen", "fits": ["meets", "unknown", "gap", "gap"]},
+    {"text": "Citizenship", "quote": "Must be a US citizen. Green card holders are welcome too.", "fits": ["meets", "unknown", "gap", "gap"]},
+
+    {"text": "Must be a U.S. person (ITAR)", "fits": ["meets", "meets", "unknown", "gap"]},
+    {"text": "Must be a US citizen, permanent resident, refugee or asylee", "fits": ["meets", "meets", "unknown", "unknown"]},
+    {"text": "US person, or able to obtain an export license", "fits": ["meets", "meets", "unknown", "unknown"]},
+
+    {"text": "Must be authorized to work in the US", "fits": ["meets", "meets", "meets", "unknown"]},
+    {"text": "Must be legally authorized to work for any employer in the United States.", "fits": ["meets", "meets", "meets", "unknown"]},
+    {"text": "US work authorization", "fits": ["meets", "meets", "meets", "unknown"]},
+    {"text": "Eligible to work in the U.S.", "fits": ["meets", "meets", "meets", "unknown"]},
+    {"text": "Must be legally authorized to work", "fits": ["meets", "meets", "meets", "unknown"]},
+    {"text": "US citizenship", "quote": "US citizens and those authorized to work in the US are encouraged to apply.", "fits": ["meets", "meets", "meets", "unknown"]},
+    {"text": "US work authorization", "quote": "US citizens and those authorized to work in the US are encouraged to apply. We are unable to sponsor H-1B candidates at this time.", "fits": ["meets", "meets", "meets", "gap"]},
+
+    {"text": "US citizen, green card holder, or otherwise authorized to work in the US", "fits": ["meets", "meets", "meets", "unknown"]},
+    {"text": "Must be a US citizen and authorized to work in the US", "fits": ["meets", "unknown", "unknown", "unknown"]},
+    {"text": "Authorized to work in the US (US citizen or green card)", "fits": ["meets", "meets", "unknown", "unknown"]},
+    {"text": "Florida is a right to work state", "fits": null},
+
+    {"text": "No visa sponsorship", "fits": ["meets", "meets", "meets", "gap"]},
+    {"text": "We are unable to sponsor visas for this role.", "fits": ["meets", "meets", "meets", "gap"]},
+    {"text": "Must be authorized to work in the US without sponsorship.", "fits": ["meets", "meets", "meets", "gap"]},
+    {"text": "We are unable to sponsor or take over sponsorship of employment visas now or in the future.", "fits": ["meets", "meets", "meets", "gap"]},
+    {"text": "Visa sponsorship is not available for this position.", "fits": ["meets", "meets", "meets", "gap"]},
+    {"text": "This position isn’t eligible for immigration sponsorship", "fits": ["meets", "meets", "meets", "gap"]},
+    {"text": "Applicants who require sponsorship now or in the future will not be considered.", "fits": ["meets", "meets", "meets", "gap"]},
+    {"text": "Must not require sponsorship", "fits": ["meets", "meets", "meets", "gap"]},
+    {"text": "Sponsorship: No", "fits": ["meets", "meets", "meets", "gap"]},
+    {"text": "US citizens only", "quote": "We do not offer sponsorship.", "fits": ["meets", "unknown", "unknown", "gap"]},
+
+    {"text": "Visa sponsorship available", "fits": ["meets", "meets", "meets", "meets"]},
+    {"text": "We will sponsor H1B visas", "fits": ["meets", "meets", "meets", "meets"]},
+    {"text": "Visa sponsorship may be considered for exceptional candidates", "fits": ["meets", "meets", "meets", "unknown"]},
+
+    {"text": "US citizenship preferred", "fits": ["meets", "unknown", "unknown", "unknown"]},
+    {"text": "US citizen who has lived in the US for the last five years", "fits": null},
+    {"text": "Sole US citizenship", "fits": ["unknown", "gap", "gap", "gap"]},
+    {"text": "US citizenship with an active Secret clearance", "fits": ["unknown", "gap", "gap", "gap"]},
+
+    {"text": "US citizenship is not required", "fits": null},
+    {"text": "Regardless of citizenship", "quote": "We hire regardless of race, religion or US citizenship status.", "fits": null},
+    {"text": "Non-US citizens may apply", "fits": null},
+    {"text": "Canadian citizen or permanent resident", "fits": null},
+    {"text": "Authorized to work in Canada", "fits": null},
+    {"text": "Authorized to work in the country where you live", "fits": null},
+    {"text": "Citizenship required", "fits": null},
+    {"text": "We can't sponsor security clearances", "fits": null},
+    {"text": "Active Secret clearance", "fits": null},
+    {"text": "Background check", "fits": null},
+    {"text": "A valid driver's license", "fits": null},
+    {"text": "Able to work in US time zones", "fits": null}
+  ]
+}

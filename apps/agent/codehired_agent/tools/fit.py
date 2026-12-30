@@ -31,11 +31,12 @@ import math
 from collections.abc import Sequence
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from codehired_agent.api_client import ApiClient, ApiError
 from codehired_agent.models import Job, Level, Profile, Workplace
 from codehired_agent.tools.technologies import tag_technologies
+from codehired_agent.work_authorization import WorkAuthorization
 
 WEIGHT_SKILLS = 70
 WEIGHT_LEVEL = 20
@@ -93,6 +94,9 @@ class Candidate(BaseModel):
     # From the profile, as typed ("Figma"): not in the technology dictionary, so never scored. The
     # fit check counts a requirement naming one as met (#187)
     other_skills: list[str] = []
+    # From the profile, only when the user said (#358): the fit check compares it in code, and it is
+    # in no tool's answer, prompt or log
+    work_authorization: WorkAuthorization | None = Field(default=None, repr=False)
 
 
 async def score_fit(client: ApiClient, job_id: str, resume_path: str = "") -> FitResult:
@@ -149,6 +153,7 @@ async def candidate_from(
             location=profile.location,
             years_of_experience=profile.years_of_experience,
             other_skills=profile.other_skills,
+            work_authorization=profile.work_authorization,
         )
     resume_text = await client.get_resume_text() if profile is not None else None
     if not resume_text and resume_path:
@@ -163,6 +168,7 @@ async def candidate_from(
             location=profile.location if profile else None,
             years_of_experience=profile.years_of_experience if profile else None,
             other_skills=profile.other_skills if profile else [],
+            work_authorization=profile.work_authorization if profile else None,
         )
     return None
 
