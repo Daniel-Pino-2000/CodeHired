@@ -16,6 +16,21 @@ describe('sanitizeDescriptionHtml', () => {
     assert.equal(sanitizeDescriptionHtml('<noscript><p>hidden</p></noscript><p>Shown</p>'), '<p>Shown</p>')
   })
 
+  // GHSA-8g6g-w2rq-xcmc: an SVG animation whose attribute name has an extra colon can turn a safe
+  // link into a javascript: one (#356)
+  test('removes SVG animations that would change where a link goes', () => {
+    for (const attributeName of ['href', 'xlink:href', 'xlink:href:x']) {
+      for (const tag of ['animate', 'set']) {
+        const animation = `<${tag} href="#q" attributeName="${attributeName}" values="javascript:alert(1)" to="javascript:alert(1)" dur="0.01s" fill="freeze"></${tag}>`
+        const cleanLink = `<a href="https://safe.example/ok" ${LINK_ATTRIBUTES}>click</a>`
+        assert.equal(sanitizeDescriptionHtml(`<svg xmlns:xlink="http://www.w3.org/1999/xlink"><a id="q" href="https://safe.example/ok"><text>click</text></a>${animation}</svg><p>Hello</p>`), '<p>Hello</p>')
+        // Without the svg around it, and inside the link itself
+        assert.equal(sanitizeDescriptionHtml(`<a id="q" href="https://safe.example/ok">click</a>${animation}`), cleanLink)
+        assert.equal(sanitizeDescriptionHtml(`<a href="https://safe.example/ok">click${animation}</a>`), cleanLink)
+      }
+    }
+  })
+
   test('keeps text that only looks like HTML as text', () => {
     assert.equal(sanitizeDescriptionHtml('<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>'), '<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>')
     assert.equal(sanitizeDescriptionHtml('<p>Tom &amp; Jerry use C++ &lt;3</p>'), '<p>Tom &amp; Jerry use C++ &lt;3</p>')

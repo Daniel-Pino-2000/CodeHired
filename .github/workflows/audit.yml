@@ -1,0 +1,51 @@
+name: Audit dependencies
+
+# Checks what is deployed against the public lists of known vulnerabilities (#356). It is not part
+# of CI: a new advisory about a package nobody touched must not block a pull request. A failed run
+# is the report: it shows in the Actions tab and GitHub emails about it.
+on:
+  schedule:
+    # Mondays at 07:23 UTC, away from the top of the hour and from ingestion (minute 17)
+    - cron: '23 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit
+  cancel-in-progress: true
+
+jobs:
+  npm:
+    name: npm packages (pnpm audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-pnpm
+
+      - name: High and critical advisories
+        run: pnpm audit --prod --audit-level high
+
+  # pip-audit doesn't know severities, so any advisory fails the job. For one with no fix that can't
+  # be reached here, add `--ignore-vuln <id>` with the reason
+  python:
+    name: Python packages (pip-audit, ${{ matrix.project }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # The agent, and the Vercel function that installs it with a lock of its own
+        project: [apps/agent, api]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Known advisories
+        working-directory: ${{ matrix.project }}
+        run: |
+          uv export --frozen --no-dev --no-emit-project --no-emit-package codehired-agent --quiet \
+            --output-file "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit@2.10.1 --disable-pip --requirement "$RUNNER_TEMP/requirements.txt"

@@ -99,7 +99,7 @@ JSearch:
 
 Jooble:
 
-- **Snippets and partial listings.** Jooble returns a snippet of the description (`snippetOnly`), so the job page links to Jooble for the rest. A run sees only the first pages of a few searches, so Jooble jobs are closed for their age, never for missing from a run (`seesOnlyRecentJobs`). The limit is still the general 45 days after posting: how long its postings last has not been measured, because its job pages ask visitors to prove they are human (#364).
+- **Snippets and partial listings.** Jooble returns a snippet of the description (`snippetOnly`), so the job page links to Jooble for the rest. A run sees only the first pages of a few searches, so Jooble jobs are closed for their age, never for missing from a run (`seesOnlyRecentJobs`). The limit is the general 45 days after posting. Jooble was sampled on 2026-12-29: its job pages ask visitors to prove they are human, so ten of its jobs were looked up on the employers' career sites, and 6 of the 8 that could be checked were still open, including 3 of 4 older than 14 days. It keeps 45 days (#364).
 - **Ids.** Job ids are 64-bit numbers that JavaScript rounds, so the id is read from the `/desc/{id}` part of `link`.
 - **The key stays secret.** It is part of the URL path, so error messages are scrubbed of it before they reach a log.
 - **Duplicates.** Jooble ranks below JSearch and above the remote boards.
