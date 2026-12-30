@@ -78,7 +78,7 @@ Aggregators with an official API and a free key. They rank below company boards 
 
 Adzuna:
 
-- **Snippets only.** Adzuna returns the start of the description. We store it (`snippetOnly`), and the job page sends candidates to `redirect_url` (our `source_url`) to read the rest and apply.
+- **Snippets only.** Adzuna returns the start of the description. We store it (`snippetOnly`), and the job page sends candidates to `redirect_url` (our `source_url`) to read the rest and apply. Using full descriptions needs a licence, so we never fetch them; a user can paste the employer's posting for their own fit check, which stays private to them (#359).
 - **Partial listings.** A run only sees the last 2 days of postings, so Adzuna jobs are closed for their age, never for missing from a run (`seesOnlyRecentJobs`).
 - **Closed after 14 days** (`closeAfterDays`, #364), counted from the posting or from the last run that saw it, whichever is later. Nothing in the API says when a job closes, and the terms ask for closed jobs to be removed. Of 28 jobs opened by hand on 2026-12-29, 3 of 14 were gone within 10 days of posting, 3 of 6 at 11 to 14 days, and 6 of 8 at 16 to 24 days. The sample is small. From a week on, the job page says that the job may have closed.
 - **No link checks.** We send no automated requests to Adzuna's or any job site's pages to see whether a posting is still there: the terms don't clearly allow it.

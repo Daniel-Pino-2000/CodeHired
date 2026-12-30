@@ -470,6 +470,20 @@ Node/TypeScript/PostgreSQL profile against "Senior Backend Engineer (Node.js)"):
   part of the key), so a fallback model (#153) adds readings rather than duplicating them. An
   answer built on a stored reading has `cached: true` and doesn't count against the rate limit.
   The old per-user cache table (`agent_fit_checks`) is no longer used; migration 020 emptied it (#156).
+- **Preview-only jobs (#359):** Adzuna and Jooble share only the first few hundred characters
+  (`previewOnly` in `GET /jobs/:id`), and more than half of those name nothing the check compares.
+  `nothing_to_compare` finds them in code: no technology, none of the user's other skills, no
+  requirement it knows by its words. Such a check calls no model, costs nothing and says what to do
+  next (`nothing_to_compare: true`). `read_from` says what any check read: `posting`, `preview` or
+  `pasted`.
+- **A pasted posting (#359):** on such a job the user can paste the full description
+  (`PUT /me/postings/:jobId`). The fit check, the gap questions and tailoring then read it in place of
+  the preview (`load_posting` in `pasted.py`), tagged with the same dictionary, as the same untrusted
+  text: the same markers, link removal and 8,000 characters. It belongs to that user, so its reading
+  is stored in their own row (`pasted_postings.reading`, migration 031), never in
+  `agent_job_requirements`, and goes when the text is replaced or removed. The chat, the MCP tools,
+  the digest, lists, search and embeddings never see it. Run locally, the agent's in-memory database
+  has no such row, so each check reads the text again.
 - **Budget:** reading a posting is one model call of about 1,500 to 2,500 tokens (more with the
   retry). The retry is skipped when it would pass `AGENT_FIT_CHECK_TOKEN_BUDGET` (24,000). On the
   hosted demo each reading also counts against the day's token budget; comparisons cost nothing:

@@ -1,5 +1,6 @@
 // Tags jobs with the technologies their title and description mention, using the dictionary the
 // web app also reads its labels from (packages/shared/technologies.json).
+import { createHash } from 'node:crypto'
 import dictionary from '@codehired/shared/technologies.json' with { type: 'json' }
 
 interface DictionaryEntry {
@@ -13,6 +14,9 @@ interface DictionaryEntry {
 }
 
 const ENTRIES = Object.entries(dictionary as Record<string, DictionaryEntry>)
+
+// The most tags a job has
+export const MAX_TECHNOLOGIES = 15
 
 export const TECHNOLOGY_SLUGS: ReadonlySet<string> = new Set(ENTRIES.map(([slug]) => slug))
 
@@ -29,6 +33,11 @@ const PATTERNS = ENTRIES.map(([slug, { match, caseSensitive = false }]) => ({
   slug,
   regex: new RegExp(`${TERM_START}(?:${match.join('|')})${TERM_END}`, caseSensitive ? 'g' : 'gi')
 }))
+
+// Changes with anything that can change a job's tags, so stored jobs are tagged again (retag.ts, #359)
+export const TAGGING_RULES = createHash('sha256')
+  .update(JSON.stringify(PATTERNS.map(({ slug, regex }) => [slug, regex.source, regex.flags])))
+  .digest('hex')
 
 const NONE: ReadonlySet<string> = new Set()
 const BUILT_ON = new Map(ENTRIES.flatMap(([slug, { builtOn }]) => builtOn ? [[slug, new Set(builtOn) as ReadonlySet<string>]] : []))

@@ -31,6 +31,8 @@ AGENT_MIGRATIONS = (
     "026_agent_model_calls.sql",
     "028_agent_feedback.sql",
 )
+# One table of this migration is the agent's too: it writes the readings of pasted postings (#359)
+PASTED = "031_pasted_postings_and_job_tagging.sql"
 
 
 def table_shapes(script: str) -> dict[str, list[tuple[object, ...]]]:
@@ -48,7 +50,8 @@ def table_shapes(script: str) -> dict[str, list[tuple[object, ...]]]:
 def test_the_schema_matches_the_api_migration() -> None:
     # The API's migration creates the tables in production; the agent's copy, in memory elsewhere
     script = "\n".join((MIGRATIONS / name).read_text(encoding="utf-8") for name in AGENT_MIGRATIONS)
-    assert table_shapes(SCHEMA) == table_shapes(script)
+    pasted = table_shapes((MIGRATIONS / PASTED).read_text(encoding="utf-8"))["pasted_postings"]
+    assert table_shapes(SCHEMA) == {**table_shapes(script), "pasted_postings": pasted}
 
 
 def test_a_remote_url_means_turso_and_anything_else_memory() -> None:

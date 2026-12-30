@@ -150,7 +150,7 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
   const authStatus = useAuthStore((state) => state.status)
   const location = useLocation()
   const navigate = useNavigate()
-  const { step, questions, result, error, start, write, edit } = useTailoring(jobId)
+  const { step, asked, questions, result, error, start, write, edit } = useTailoring(jobId)
   // A new key for each result, so its feedback is its own
   const feedback = useMemo(() => (result ? feedbackTarget('tailor', result) : undefined), [result])
   const [answers, setAnswers] = useState<Record<string, string>>({})
@@ -225,7 +225,9 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
             onChange={setAnswers}
             onSubmit={submit}
             busy={busy}
-            none="Your resume already names every skill the posting lists. Nothing to ask."
+            none={asked?.nothing_to_compare
+              ? 'The short preview names no skills to ask about. For a letter that fits the job, paste the full posting above first.'
+              : 'Your resume already names every skill the posting lists. Nothing to ask.'}
             submitLabel={step === 'writing' ? 'Writing and checking…' : 'Write my cover letter'}
           />
         )}

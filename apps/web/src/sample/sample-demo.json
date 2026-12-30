@@ -302,8 +302,10 @@
     "unquoted_findings": 1,
     "input_tokens": 2839,
     "output_tokens": 1795,
-    "checked_at": "2026-12-30T01:05:34+00:00",
-    "cached": false
+    "checked_at": "2026-12-30T01:42:45+00:00",
+    "cached": false,
+    "read_from": "posting",
+    "nothing_to_compare": false
   },
   "questions": [
     {

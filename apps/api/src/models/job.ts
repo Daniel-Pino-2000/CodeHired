@@ -79,6 +79,10 @@ const MATCHING_JOBS_WITH_COMPANY = `
   LEFT JOIN companies ON companies.id = jobs.company_id
 `
 
+// Adzuna sends at most 500 characters and Jooble about 290. JSearch cuts some descriptions short
+// but sends most of them whole: a longer text is a posting, not a preview (#359).
+export const PREVIEW_MAX_CHARS = 600
+
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
 
@@ -287,7 +291,10 @@ export class JobModel {
     // path) are never served raw. Cheap: one description per request.
     const descriptionHtml = sanitizeDescriptionHtml(row.description_html as string | null)
 
-    return { ...toJob(row), descriptionHtml, alsoPostedOn }
+    const job = toJob(row)
+    const previewOnly = job.descriptionIsSnippet && job.description.length <= PREVIEW_MAX_CHARS
+
+    return { ...job, descriptionHtml, alsoPostedOn, previewOnly }
   }
 
   // The INSERT on its own, so callers can run many of them in one batch

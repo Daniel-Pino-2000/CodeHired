@@ -23,6 +23,16 @@ describe('PrivacyPage', () => {
     expect(item).toHaveTextContent('deleted with your account')
   })
 
+  test('says who sees a pasted posting and how to remove it (#359)', () => {
+    render(<MemoryRouter><PrivacyPage /></MemoryRouter>)
+
+    const item = screen.getByText('Job postings you paste:').closest('li')!
+    expect(item).toHaveTextContent('stored for you alone')
+    expect(item).toHaveTextContent('never added to the job, shown to anyone else')
+    expect(item).toHaveTextContent('remove it on the job')
+    expect(item).toHaveTextContent('deleted with your account')
+  })
+
   test('says what the resume vector is, where it is made and when it is deleted (#267)', () => {
     render(<MemoryRouter><PrivacyPage /></MemoryRouter>)
 

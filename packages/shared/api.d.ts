@@ -95,6 +95,20 @@ export interface JobDetail extends Job {
   // safe to insert into the page as is. Null when the source gave plain text only: use `description`
   descriptionHtml: string | null
   alsoPostedOn: JobSource[]
+  // The source shares only the first few hundred characters: too little for a full fit check, so the
+  // user can paste the rest (PUT /me/postings/:jobId, #359)
+  previewOnly: boolean
+}
+
+// The full posting the user pasted for a job with only a preview (#359). Nobody else ever gets it
+export interface PastedPosting {
+  text: string
+  updatedAt: string
+}
+
+// GET and PUT /me/postings/:jobId; null when the user pasted none
+export interface PastedPostingResponse {
+  posting: PastedPosting | null
 }
 
 // GET /sources: every data source and when its jobs were last refreshed

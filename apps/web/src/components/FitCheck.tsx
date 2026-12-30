@@ -140,16 +140,24 @@ export function FitCheckResultView ({ result, hint, feedback, sample = false }: 
         </p>
       )}
 
-      {feedback && <RateResult target={feedback} question='Was this check right?' />}
+      {result.read_from === 'preview' && !result.nothing_to_compare && (
+        <p className={styles.notStated}>
+          This check read only the short preview, so the full posting may ask for more. Paste its description above to check all of it.
+        </p>
+      )}
+      {result.read_from === 'pasted' && <p className={styles.notStated}>This check read the text you pasted.</p>}
+
+      {/* No model read an empty preview: there is no reading to rate */}
+      {feedback && !result.nothing_to_compare && <RateResult target={feedback} question='Was this check right?' />}
 
       <p className={styles.hint}>
-        {hint ?? (
+        {hint ?? (result.nothing_to_compare ? 'No AI was used: there was nothing in the preview for it to read.' : (
           <>
             AI reads the posting; CodeHired compares it with your <Link to='/profile'>profile</Link> and the degree in the
             resume you reviewed, without sending them to the AI.
             Every requirement is quoted from the description; still, read the posting before you apply.
           </>
-        )}
+        ))}
       </p>
     </div>
   )

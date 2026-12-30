@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { ApplicationController } from '../controllers/application.js'
 import { DigestController } from '../controllers/digest.js'
+import { PastedPostingController } from '../controllers/pasted-posting.js'
 import { ProfileController } from '../controllers/profile.js'
 import { RecommendationController } from '../controllers/recommendation.js'
 import { SavedJobController } from '../controllers/saved-job.js'
@@ -16,6 +17,11 @@ meRouter.use(requireAuth)
 meRouter.get('/saved-jobs', SavedJobController.getAll)
 meRouter.put('/saved-jobs/:jobId', SavedJobController.save)
 meRouter.delete('/saved-jobs/:jobId', SavedJobController.remove)
+
+// The full posting the user pasted for a job with only a preview (#359)
+meRouter.get('/postings/:jobId', PastedPostingController.get)
+meRouter.put('/postings/:jobId', PastedPostingController.put)
+meRouter.delete('/postings/:jobId', PastedPostingController.remove)
 
 meRouter.get('/applications', ApplicationController.getAll)
 meRouter.post('/applications', ApplicationController.create)

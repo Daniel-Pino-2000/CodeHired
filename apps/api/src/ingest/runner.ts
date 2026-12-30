@@ -10,7 +10,8 @@ import { fingerprint, MIN_STATES_FOR_REMOTE, SOURCE_PRIORITY } from './dedupe.js
 import { contentHash, refineWorkplace } from './normalize.js'
 import { normalizedJobSchema, type NormalizedJob } from './schema.js'
 import { SOURCES } from './sources/index.js'
-import { tagTechnologies } from './technologies.js'
+import { retagJobs } from './retag.js'
+import { MAX_TECHNOLOGIES, tagTechnologies } from './technologies.js'
 import type { BoardTally, Logger, Source } from './types.js'
 
 export type { Logger }
@@ -25,8 +26,6 @@ export const CLOSE_AFTER_MISSED_RUNS = 3
 export const MAX_JOB_AGE_DAYS = 45
 // Closed jobs are deleted 60 days after closing
 export const DELETE_CLOSED_AFTER_DAYS = 60
-
-const MAX_TECHNOLOGIES = 15
 
 const daysBefore = (now: Date, days: number) => toIsoSeconds(new Date(now.getTime() - days * DAY_MS))
 
@@ -224,6 +223,14 @@ export async function runIngestion (sources: readonly Source[], options: IngestO
   // Company pages: the boards CodeHired reads, then a company for every new job
   await CompanyModel.syncKnown(COMPANIES, writer)
   await CompanyModel.linkJobs(writer)
+
+  // Last, and never a reason to fail the run: what is left is done by the next one
+  try {
+    const { checked, retagged, finished } = await retagJobs({ writer })
+    if (checked > 0) logger.info(`New tagging rules: ${retagged} of ${checked} stored jobs got a tag${finished ? '' : '; the next run goes on'}`)
+  } catch (error) {
+    logger.error(`Stored jobs were not all tagged again: ${(error as Error).message}`)
+  }
   logger.info(`Longest write transaction: ${writer.longestMs.toFixed(0)} ms`)
   return summaries
 }
