@@ -430,10 +430,10 @@ export function joinText (all: readonly string[]): string {
 
 const TO_EARN = /\b(?:certif\w*|credentials?|licen[sc]\w*|accreditation)\b/gi
 const SPAN = String.raw`(?:\w+[ -]){0,3}?(?:days?|weeks?|months?|years?)`
+const OF_HIRE = `${SPAN} (?:of|after|from|following) (?:the |your |their )?(?:date of )?` +
+  '(?:employment|hir(?:e|ing)|start(?:ing)?|joining|onboarding)'
 const AFTER_HIRE = new RegExp(
-  String.raw`\bwithin (?:the |your |their )?(?:first ${SPAN}|${SPAN} (?:of|after|from|following)` +
-    ' (?:the |your |their )?(?:date of )?' +
-    String.raw`(?:employment|hir(?:e|ing)|start(?:ing)?|joining|onboarding))\b` +
+  String.raw`\bwithin (?:the |your |their )?(?:first ${SPAN}|${OF_HIRE})\b` +
     String.raw`|\b(?:after|once) (?:being |you are |you're )?hired?\b` +
     String.raw`|\b(?:obtain|obtained|earn|earned|acquire|acquired|achieve|complete|completed|get|pass)\b` +
     String.raw` (?:[\w+-]+ ){0,6}?within (?!(?:the )?(?:last|past)\b)${SPAN}\b`,
@@ -442,12 +442,36 @@ const AFTER_HIRE = new RegExp(
 // Between the certification and the time: something else is asked for now
 const ANOTHER = /[;,.]|\b(?:and|or|but|required|must|current|active)\b/i
 
-// Whether a finding is a certification to earn once hired ("within the first year of employment"),
-// not one to have now
+// A qualification that isn't called a certification (#395), right before a time that names the
+// hiring: "Cogito Fundamentals", "obtain required formal training". Only the wordings seen in real
+// postings: anything else to do by then (a clearance, a move) is still a requirement
+const WITHIN_OF_HIRE = new RegExp(String.raw`\bwithin (?:the |your |their )?${OF_HIRE}\b(?: date\b)?`, 'gi')
+const NAMED_COURSE = /\b(?:[A-Z][\w+#-]* ){1,4}Fundamentals\s*$/
+const TRAINING = /\b(?:obtain|complete) (?:(?!(?:to|and|or)\b)[a-z-]+ ){0,4}training\s*$/i
+const WORD = /[\w+#-]+/g
+const AROUND = new Set(['a', 'an', 'be', 'candidate', 'ability', 'able', 'employee', 'must', 'selectee', 'the', 'to'])
+
+// Whether a finding is a certification, a named course or a training to earn once hired ("within
+// the first year of employment"), not one to have now
 export function isAfterHire (category: string, rawRequirement: string, rawQuote: string): boolean {
   if (!JUDGED.has(category)) return false
   const requirement = clean(rawRequirement)
   const quote = clean(rawQuote)
+  return isCertifiedLater(requirement, quote) || isTrainedLater(requirement, quote)
+}
+
+// A named course or a training, when the requirement asks for that and nothing else
+function isTrainedLater (requirement: string, quote: string): boolean {
+  const asked = (requirement.replace(WITHIN_OF_HIRE, ' ').toLowerCase().match(WORD) ?? []).filter((word) => !AROUND.has(word))
+  return [requirement, quote].some((text) => [...text.matchAll(WITHIN_OF_HIRE)].some((time) => {
+    const before = text.slice(0, time.index)
+    const found = NAMED_COURSE.exec(before) ?? TRAINING.exec(before)
+    const words: string[] = found?.[0].toLowerCase().match(WORD) ?? []
+    return words.length > 0 && asked.includes(words.at(-1)!) && asked.every((word) => words.includes(word))
+  }))
+}
+
+function isCertifiedLater (requirement: string, quote: string): boolean {
   if (spans(`${requirement} ${quote}`, TO_EARN).length === 0) return false
   if (AFTER_HIRE.test(requirement)) return true
   const time = quote.search(AFTER_HIRE)

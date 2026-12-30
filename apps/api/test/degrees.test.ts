@@ -8,10 +8,11 @@ import { findingsFor, type Requirement } from '../src/utils/requirements.js'
 
 interface DegreeVectors {
   today: string
+  afterHire: Array<{ text: string, quote: string, later: boolean }>
   cases: Array<{ name: string, degrees: Degree[], asks: Array<{ text: string, quote?: string, fit: CandidateFit, compared: string | null }> }>
 }
 
-const { today, cases } = JSON.parse(
+const { today, cases, afterHire } = JSON.parse(
   readFileSync(new URL('../../../packages/shared/degree-vectors.json', import.meta.url), 'utf8')
 ) as DegreeVectors
 const TODAY = new Date(`${today}T12:00:00Z`)
@@ -65,6 +66,13 @@ describe('degrees', () => {
       assert.deepEqual([found.afterHire, found.dealBreaker], [later, !later], `${text}: ${quote}`)
     }
   })
+
+  for (const { text, quote, later } of afterHire) {
+    test(`a named course or training to earn once hired: ${text}: ${quote}`, () => {
+      const [found] = check([ask(text, quote)])
+      assert.deepEqual([found.afterHire, found.dealBreaker], [later, !later])
+    })
+  }
 
   test('the joined words', () => {
     assert.equal(joinText(["Bachelor's degree", "bachelor's degree"]), "Bachelor's degree")

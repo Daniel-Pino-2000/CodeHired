@@ -1,5 +1,23 @@
 {
   "today": "2026-12-29",
+  "afterHire": [
+    {"text": "Cogito Fundamentals within first year of employment", "quote": "Cogito Fundamentals within first year of employment", "later": true},
+    {"text": "Cogito Fundamentals", "quote": "Cogito Fundamentals within first year of employment", "later": true},
+    {"text": "Epic Cogito Fundamentals", "quote": "Epic Cogito Fundamentals within the first 90 days of hire", "later": true},
+    {"text": "Cogito Fundamentals", "quote": "Foundry Application Developer within first year of employment Cogito Fundamentals within first year of employment", "later": true},
+    {"text": "Required formal training", "quote": "Selectee must obtain required formal training within 6 months of hire date.", "later": true},
+    {"text": "Selectee must obtain required formal training within 6 months of hire date.", "quote": "Selectee must obtain required formal training within 6 months of hire date.", "later": true},
+    {"text": "Cogito Fundamentals", "quote": "Cogito Fundamentals required", "later": false},
+    {"text": "Python Fundamentals", "quote": "Python Fundamentals and Cogito Fundamentals within first year of employment", "later": false},
+    {"text": "Epic reporting experience", "quote": "Epic reporting experience, Cogito Fundamentals within first year of employment", "later": false},
+    {"text": "SQL and Cogito Fundamentals", "quote": "SQL and Cogito Fundamentals within first year of employment", "later": false},
+    {"text": "Basic knowledge of data processing", "quote": "Selectee must obtain required formal training within 6 months of hire date. Must have basic knowledge of data processing", "later": false},
+    {"text": "Travel to all sites within first year of employment", "quote": "", "later": false},
+    {"text": "3 years of experience within the first year", "quote": "", "later": false},
+    {"text": "City of Philadelphia residency", "quote": "The successful candidate must be a city of Philadelphia resident within six months of hire", "later": false},
+    {"text": "Secret clearance", "quote": "Active Secret clearance, or the ability to obtain one within six months of the start date", "later": false},
+    {"text": "Specialized experience", "quote": "You must meet all qualification requirements within 30 days of the closing date of the announcement", "later": false}
+  ],
   "cases": [
     {
       "name": "a finished Bachelor's in Computer Science",

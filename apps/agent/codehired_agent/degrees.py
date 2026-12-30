@@ -593,10 +593,12 @@ _TO_EARN = re.compile(
     r"\b(?:certif\w*|credentials?|licen[sc]\w*|accreditation)\b", re.IGNORECASE | re.ASCII
 )
 _SPAN = r"(?:\w+[ -]){0,3}?(?:days?|weeks?|months?|years?)"
+_OF_HIRE = (
+    rf"{_SPAN} (?:of|after|from|following) (?:the |your |their )?(?:date of )?"
+    r"(?:employment|hir(?:e|ing)|start(?:ing)?|joining|onboarding)"
+)
 _AFTER_HIRE = re.compile(
-    rf"\bwithin (?:the |your |their )?(?:first {_SPAN}|{_SPAN} (?:of|after|from|following)"
-    r" (?:the |your |their )?(?:date of )?"
-    r"(?:employment|hir(?:e|ing)|start(?:ing)?|joining|onboarding))\b"
+    rf"\bwithin (?:the |your |their )?(?:first {_SPAN}|{_OF_HIRE})\b"
     r"|\b(?:after|once) (?:being |you are |you're )?hired?\b"
     r"|\b(?:obtain|obtained|earn|earned|acquire|acquired|achieve|complete|completed|get|pass)\b"
     rf" (?:[\w+-]+ ){{0,6}}?within (?!(?:the )?(?:last|past)\b){_SPAN}\b",
@@ -605,13 +607,46 @@ _AFTER_HIRE = re.compile(
 # Between the certification and the time: something else is asked for now
 _ANOTHER = re.compile(r"[;,.]|\b(?:and|or|but|required|must|current|active)\b", re.IGNORECASE)
 
+# A qualification that isn't called a certification (#395), right before a time that names the
+# hiring: "Cogito Fundamentals", "obtain required formal training". Only the wordings seen in real
+# postings: anything else to do by then (a clearance, a move) is still a requirement
+_WITHIN_OF_HIRE = re.compile(
+    rf"\bwithin (?:the |your |their )?{_OF_HIRE}\b(?: date\b)?", re.IGNORECASE | re.ASCII
+)
+_NAMED_COURSE = re.compile(r"\b(?:[A-Z][\w+#-]* ){1,4}Fundamentals\s*$", re.ASCII)
+_TRAINING = re.compile(
+    r"\b(?:obtain|complete) (?:(?!(?:to|and|or)\b)[a-z-]+ ){0,4}training\s*$",
+    re.IGNORECASE | re.ASCII,
+)
+_WORD = re.compile(r"[\w+#-]+", re.ASCII)
+_AROUND = frozenset(
+    ["a", "an", "be", "candidate", "ability", "able", "employee", "must", "selectee", "the", "to"]
+)
+
 
 def after_hire(category: str, requirement: str, quote: str) -> bool:
-    """Whether a finding is a certification to earn once hired ("within the first year of
-    employment"), not one to have now."""
+    """Whether a finding is a certification, a named course or a training to earn once hired
+    ("within the first year of employment"), not one to have now."""
     if category not in ("experience", "required_skill", "nice_to_have_skill", "other"):
         return False
     requirement, quote = _clean(requirement), _clean(quote)
+    return _certified_later(requirement, quote) or _trained_later(requirement, quote)
+
+
+def _trained_later(requirement: str, quote: str) -> bool:
+    """A named course or a training, when the requirement asks for that and nothing else."""
+    asked = set(_WORD.findall(_WITHIN_OF_HIRE.sub(" ", requirement).lower())) - _AROUND
+    for text in (requirement, quote):
+        for time in _WITHIN_OF_HIRE.finditer(text):
+            before = text[: time.start()]
+            found = _NAMED_COURSE.search(before) or _TRAINING.search(before)
+            words = _WORD.findall(found[0].lower()) if found else []
+            if words and words[-1] in asked and asked <= set(words):
+                return True
+    return False
+
+
+def _certified_later(requirement: str, quote: str) -> bool:
     if not _TO_EARN.search(f"{requirement} {quote}"):
         return False
     if _AFTER_HIRE.search(requirement):
