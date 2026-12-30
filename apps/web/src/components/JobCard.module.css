@@ -147,12 +147,18 @@
 
 @media (max-width: 640px) {
   .card {
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
+  /* A word longer than the line (German titles) breaks instead of leaving the card */
+  .body {
+    overflow-wrap: anywhere;
+  }
+
+  /* Wraps: a fit, a salary, a source's label and a date don't fit on one line of a phone (#365) */
   .aside {
     grid-column: 1 / -1;
-    flex-direction: row;
+    flex-flow: row wrap;
     align-items: center;
     text-align: left;
   }
