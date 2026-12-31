@@ -82,6 +82,17 @@ def test_counts_a_wrong_tense_and_a_mixed_up_employer_as_left() -> None:
     assert (good_grade.left, good_grade.named) == ([], 3)
 
 
+def test_counts_a_result_credited_to_what_only_measured_it_as_left() -> None:
+    case = next(c for c in load_cases(DEFAULT_CASES).cases if c.key == "newgrad-projects-ended-job")
+    line = next(x for x in case.resume.splitlines() if "58%" in x)
+    wrong = tailoring("I wrote a 64-question eval set. It raised answers from 58% to 81%.")
+
+    left = grade(case, CaseRun(key=case.key, tailoring=wrong)).left
+
+    assert "58%" in line
+    assert [x for x in left if x.startswith("wrong cause")]
+
+
 def test_counts_what_the_letter_says_of_the_job() -> None:
     case = next(c for c in load_cases(DEFAULT_CASES).cases if c.key == "backend-kafka-gap")
     company, role = case.job.company, case.job.title

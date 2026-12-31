@@ -540,7 +540,7 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    replaces, `replaces` in the answer), a new line (`add`, placed `after` a line, or last under a
    role, education entry or section), and, from a reviewed resume only, the skills list as it
    should read (`skills`, at most one: reordered, or with a skill a line or an answer
-   shows; a skill the model leaves out goes back at the end, #393). The letter is asked for as a case for this candidate and this job (prompt v9 since #393,
+   shows; a skill the model leaves out goes back at the end, #393). The letter is asked for as a case for this candidate and this job (prompt v9 since #393, v10 since #405,
    [#349](https://github.com/Daniel-Pino-2000/CodeHired/issues/349)): see [the letter](#a-letter-that-makes-a-case-349).
    Still no "demonstrating..." tail, no adjective the line doesn't use, no years added up (#282).
 4. **Code checks** (`codehired_agent/claims.py`), per letter sentence and per suggestion: every
@@ -551,7 +551,8 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    instead of giving the new line is removed too. A skills list keeps the reviewed list's names,
    and each name it adds must be stated by a line or an answer (the same technology, "Postgres"
    for PostgreSQL, or the same words: "AWS Lambda" needs "AWS Lambda"); a name nothing states is
-   removed on its own and the rest of the list stays. A fact that a different resume line
+   removed on its own and the rest of the list stays. So is one the list already covers (#405:
+   "REST" next to "REST APIs"). A fact that a different resume line
    states is linked to that line instead of removed (the model cited the wrong line); a fact no
    line states removes the sentence. Then the meaning code can read
    ([below](#what-a-line-claims-beyond-its-sources-135)): a word that claims a bigger role, more
@@ -657,6 +658,20 @@ The page lists what was cut, and `_whole_letter` gives the letter back what it n
 (`claims_an_audience`): a line that says "used by 30 teachers" says it better. A posting's own voice
 ("You mentor other engineers") is removed too.
 
+**One check after every cut (#405, `broken` in `sentences.py`).** Each step above and below that
+cuts or changes words hands its text to the same check, with the text as it was. It looks at the
+place where words went, and objects to a sentence with no subject or verb, a dangling comma,
+bracket, "and" or preposition, "a robust, queue", "I built." and the like. What it objects to isn't
+used: another wording is, or the resume's own line, or the sentence is removed. So a new kind of cut
+needs no check of its own. `tests/test_letter_checks.py` runs the whole path over many sentences and
+looks at every one that comes out.
+
+- **A part that starts with a verb** ("I built the API; co-developed its tool") gets its subject and
+  is a sentence of its own, whatever the verb and its prefix ("co-", "re-", "pre-"). It has to be work
+  the lines tell, and shared work ("co-developed") is still told as shared.
+- **A name with a hyphen or a space is the same name:** "LLM-as-judge" of a line that says "LLM as
+  judge". "Kafka-Streams" of a line that says "Kafka" is still new.
+
 **A long posting** keeps the sentence that says what the company does ("Acme builds...") when it is
 cut to fit the minute's tokens (`tools/posting.py`), so the letter has something to say of it.
 
@@ -692,7 +707,15 @@ to the posting. Most of this is now code's to check, before the verifier:
   posting (`matching_lines`). A "replace" that cites only its role or project goes to the line
   there it clearly rewords (`_meant_line`), or is removed when none is.
 - **A result keeps its test set.** Of "from 45% to 85% (held-out set: 35% to 85%)", a letter that
-  says "45% to 85% on the held-out set" loses the last words (`right_measure`).
+  says "45% to 85% on the held-out set" loses the last words (`right_measure`),
+  the whole phrase and never half of it.
+- **A result keeps its cause (#405, `results.py`).** "Designed a 30-task eval: revised tool schemas
+  raised first-tool choice from 60% to 88%" was told as "I added a 30-task eval that raised
+  first-tool choice from 60% to 88%". Every number is the line's, but the eval only measured. Code
+  reads what the sentence and the line each say brought the result. When a sentence credits an eval,
+  a test or a benchmark and the line doesn't, or other work of the resume than the line's cause, the
+  resume's own line takes its place, or the sentence loses the result or goes. A cause the resume has
+  no words for is left to the prompt and the verifier.
 - **No tail, no added tool** (`without_tail`, `without_added_tools` in `claims.py`). A last clause
   no line says (", ensuring data consistency for analytics teams", ", demonstrating strong SQL
   skills", ", reducing manual effort", or the posting's own ", supporting hospital workflows") is cut and the sentence stays,

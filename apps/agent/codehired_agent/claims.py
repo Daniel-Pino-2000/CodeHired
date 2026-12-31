@@ -508,23 +508,77 @@ def names(text: str) -> list[str]:
                     continue
                 # A technology's name is a skill, checked as one ("Docker", "Dockerized")
                 if tag_technologies(clean) or derived_skills(clean) or _MONTH.fullmatch(clean):
+                    found += _named_beside(clean)
                     continue
                 found.append(clean)
     return found
+
+
+def _new_skills(text: str, sources: str) -> list[str]:
+    """The skills of a text that the sources don't name. "React-Native" is React Native, which
+    the reading of a hyphenated word takes for React (#405)."""
+    have = set(skills(sources)) | set(skills(_unhyphenated(sources)))
+    said = skills(text)
+    new = [s for s in said if s not in have]
+    if new:
+        spaced = skills(_unhyphenated(text))
+        if set(spaced) - set(said) <= have:
+            new = [s for s in new if s in spaced]
+    return new
+
+
+def _unhyphenated(text: str) -> str:
+    return re.sub(r"(?<=\w)-(?=\w)", " ", text)
+
+
+def _named_beside(word: str) -> list[str]:
+    """What a word names beside its technology, as with a space (#405): the Streams of
+    "Kafka-Streams", and nothing of "React-Native" or "Kafka-based"."""
+    parts = [p for p in word.split("-") if p]
+    if len(parts) < 2:
+        return []
+    known = set(tag_technologies(word))
+    return [
+        part
+        for i, part in enumerate(parts)
+        if part[0].isupper()
+        and len(part) > 1
+        and part.casefold() not in _COMMON
+        and not tag_technologies(part)
+        and not derived_skills(part)
+        and set(tag_technologies("-".join(parts[:i] + parts[i + 1 :]))) == known
+    ]
 
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])[\"”’)]?\s+(?=[A-Z\"“(])")
 
 
 # "(held-out set: 35% to 85%)": a result with what it was measured on
-_MEASURED_ON = re.compile(r"\(([A-Za-z][\w -]{2,40}):\s*([^()]*\d[^()]*)\)")
+_MEASURED_ON = re.compile(r"\(((?:\d+[ -])?[A-Za-z][\w -]{2,40}):\s*([^()]*\d[^()]*)\)")
 _PERCENT = re.compile(r"\d+(?:\.\d+)?(?=\s?%)")
+# What a set to measure on is called, after the word that says which: "held-out set", "held-out
+# data", "held-out test questions"
+_SET = (
+    r"(?:(?:test|validation|evaluation|eval|benchmark)[ -])?(?:sets?|data(?:sets?)?|splits?"
+    r"|samples?|questions?|examples?|cases?|tasks?|prompts?|photos?|images?|tests?|evals?|evaluations?"
+    r"|benchmarks?|portions?|groups?|parts?|subsets?|answers?|queries|documents?|records?|items?)"
+)
+# More of the same phrase: "and blind grading", not "and I", "and wrote" or "and the runs fell"
+_AND_MORE = re.compile(
+    r"\s+and\s+(?!(?:I|we|the|an?|it|they|then|now|also|cut|(?:re|co)?-?(?:wrote|ran|built|made|led|set)|put|kept"
+    r"|took|gave|sent|found|taught|won|held|drew|grew|brought|began|did|got|saw|spun|split)\b"
+    r"|\w[\w-]*ed\b)\w",
+    re.I,
+)
+_EMPTY_BRACKETS = re.compile(r"\s*\(\s*\)")
+_ENDS_IN_SET = re.compile(rf"[ -]{_SET}$", re.I)
 
 
 def right_measure(text: str, sources: Sequence[Source]) -> str:
     """The text without a result tied to what it wasn't measured on (#318). A line says "rose from
     45% to 85% (held-out set: 35% to 85%)"; a model wrote "from 45% to 85% on the held-out set",
-    which the verifier passed. The numbers are the line's, so only the wrong tie goes."""
+    which the verifier passed. The numbers are the line's, so only the wrong tie goes, with the
+    whole of its noun: "on held-out data" and "on a held-out test set" too (#405)."""
     plain = plain_characters(text)
     said = set(_PERCENT.findall(plain))
     for source in sources:
@@ -534,12 +588,33 @@ def right_measure(text: str, sources: Sequence[Source]) -> str:
             outside = set(_PERCENT.findall(line.replace(match[0], ""))) - inside
             if not inside or inside <= said or not outside & said:
                 continue
+            which = _ENDS_IN_SET.sub("", match[1].strip())
+            named = rf"{r'[\s-]'.join(map(re.escape, re.split(r'[\s-]+', which)))}(?:[ -]{_SET})?"
             tie = re.compile(
-                rf"\s+(?:on|for|in|with|over)\s+(?:(?:an?|the|its|our|my)\s+)?{re.escape(match[1])}\b",
+                r"(?:^|,?\s+|(?<=\())(?:(?:when |as |if )?(?:measured|tested|scored|evaluated"
+                r"|checked) )?"
+                r"(?P<how>on|for|in|with|over|across|against|using|during|at|within)\s+"
+                rf"(?:(?:an?|the|its|our|my|all)\s+)?(?:(?:sets?|samples?|batch|group)\s+of\s+)?"
+                rf"(?:\d[\w-]*\s+|separate\s+)?{named}(?![\w-])",
                 re.I,
             )
-            if len(plain) == len(text) and (tied := tie.search(plain)):
-                text = text[: tied.start()] + text[tied.end() :]
+            # "raised held-out accuracy from 45% to 85%"
+            quality = re.compile(
+                rf"(?<=\s){r'[\s-]'.join(map(re.escape, re.split(r'[\s-]+', which)))}\s+"
+                r"(?=(?:\w+\s+)?(?:accuracy|scores?|results?|quality|answers|recall|precision"
+                r"|coverage|rates?|share|latency|times?)\b)",
+                re.I,
+            )
+            while len(plain) == len(text) and (tied := tie.search(plain) or quality.search(plain)):
+                rest = text[tied.end() :]
+                if tied.start() == 0:
+                    # "On held-out data, I raised..."
+                    rest = rest.lstrip(" ,")
+                    rest = rest[:1].upper() + rest[1:]
+                elif "how" in tied.re.groupindex and _AND_MORE.match(rest):
+                    # "using held-out data and blind grading": the other half keeps its "using"
+                    rest = f" {tied['how']} {rest.split(None, 1)[1]}"
+                text = _EMPTY_BRACKETS.sub("", text[: tied.start()] + rest)
                 plain = plain_characters(text)
     return text
 
@@ -550,7 +625,9 @@ def right_measure(text: str, sources: Sequence[Source]) -> str:
 _TAIL = re.compile(
     r"(?:,\s+(?:(?:and|thereby|thus)\s+)?(?:(?P<shows>demonstrat|showcas|highlight|reflect"
     r"|underscor|illustrat)|ensur|support|enabl|facilitat|allow|automat|streamlin|enhanc|optimiz"
-    r"|reduc|cutt|lower|decreas|eliminat|minimiz|improv|increas|rais|boost|sav|speed|simplify)ing"
+    r"|reduc|cutt|lower|decreas|eliminat|minimiz|improv|increas|rais|boost|sav|speed|simplify"
+    r"|foster|promot|maximiz|strengthen|accelerat|empower|guarantee|elevat|achiev"
+    r"|lead(?=ing to\b)|result(?=ing in\b))ing"
     r"|,?\s+(?:in order\s+)?to\s+(?:improve|enhance|ensure|support|enable|facilitate|streamline"
     r"|optimize|boost|increase|reduce|speed up|manage))\s+"
     r"(?P<rest>[^,;:]*?)(?P<end>[.!?]?)$",
@@ -578,7 +655,7 @@ def without_tail(text: str, sources: Sequence[Source]) -> str:
     return text[: match.start()] + match["end"]
 
 
-_USING = re.compile(r"\s+using\s+(?P<tools>[^;:]+?)(?P<end>[.!?]?)$", re.I)
+_USING = re.compile(r",?(?:\s+(?:by|and|all))?\s+using\s+(?P<tools>[^;:]+?)(?P<end>[.!?]?)$", re.I)
 
 
 def without_added_tools(text: str, lines: Sequence[str], answers: Sequence[Source] = ()) -> str:
@@ -655,20 +732,53 @@ def problems(text: str, sources: Sequence[str], extra: Sequence[str] = ()) -> li
     have_numbers = numbers(allowed)
     found += [Problem("number", n) for n in sorted(numbers(text) - have_numbers)]
     found += [Problem("date", m) for m in sorted(months(text) - months(allowed))]
-    have_skills = set(skills(joined))
-    found += [Problem("skill", s) for s in skills(text) if s not in have_skills]
+    found += [Problem("skill", s) for s in _new_skills(text, joined)]
     # "a B.S. in Computer Science" for the Bachelor of Science of a line, and the other way round
     allowed = _with_degrees(allowed)
-    words = {name_key(w) for w in _WORD.findall(allowed)}
     seen: set[str] = set()
+    given = _Names(allowed)
     for name in names(text):
         key = name_key(name)
-        # "Node" for the Node.js a line names
-        known = {key, key.rstrip("s"), f"{key}.js"}
-        if not known & words and key not in seen:
+        if key not in seen and not given.have(name):
             seen.add(key)
             found.append(Problem("name", name))
     return found
+
+
+class _Names:
+    """The words of a text, to look a name up in. A hyphen is a space there, and the other way
+    round (#405): "API-key" for "API key", "Blue Green" for "Blue-Green", "E-commerce" for
+    "Ecommerce". What stands on either side of it still has to be there: "Acme-Globex" names Globex.
+    """
+
+    def __init__(self, text: str) -> None:
+        self._words = {name_key(w) for w in _WORD.findall(text)}
+        self._words |= {name_key(p) for w in self._words for p in w.split("-")}
+        self._run = " ".join(name_key(w) for w in _NAME_PART.findall(plain_characters(text)))
+        self._joined = {w.replace("-", "") for w in self._words}
+
+    def have(self, name: str) -> bool:
+        if self._has(name):
+            return True
+        parts = [p for p in name.split("-") if p]
+        if len(parts) < 2:
+            return False
+        # The same words side by side, or as one
+        run = " ".join(name_key(p) for p in parts)
+        if f" {run} " in f" {self._run} " or name_key(name).replace("-", "") in self._joined:
+            return True
+        # As with a space: its capitalised words are the names, the others say something, which is
+        # the verifier's to read ("API-key", "Acme-certified")
+        named = [p for p in parts if p[0].isupper() and p.casefold() not in _COMMON]
+        return all(self._has(p) or bool(tag_technologies(p)) for p in named)
+
+    def _has(self, name: str) -> bool:
+        key = name_key(name)
+        # "Node" for the Node.js a line names, "SLAs" for an SLA
+        return bool({key, key.rstrip("s"), f"{key}.js"} & self._words)
+
+
+_NAME_PART = re.compile(r"[A-Za-z0-9&'’.+#]+")
 
 
 def lost_facts(original: str, text: str) -> list[Problem]:
@@ -814,9 +924,24 @@ def _credit(text: str, sources: Sequence[Source]) -> str | None:
     if best < 2:
         return None
     main = [s for n, s in overlap if n == best]
-    shared = [_SHARED.search(s.text) for s in main]
+    shared = [_shared(s.text, words) for s in main]
     if all(shared):
         return shared[0].group(0).strip() if shared[0] else None
+    return None
+
+
+# "Helped move it" shares the work of its own part of the line, "part of the search team" all of it
+_SHARES_ITS_PART = re.compile(r"^(?:helped|assisted|contribut|participat|co-?)", re.I)
+
+
+def _shared(line: str, words: set[str]) -> re.Match[str] | None:
+    """The words of a line that share the credit for what `words` tell of it: not "co-developed its
+    photo tool" for "I built the page", of "Built the page; co-developed its photo tool" (#405)."""
+    parts = [p for p in re.split(r"[;.]\s+", line) if p.strip()]
+    told = max(parts, key=lambda p: len(words & content_words(p)), default=line)
+    for match in _SHARED.finditer(line):
+        if match[0] in told or not _SHARES_ITS_PART.match(match[0].strip()):
+            return match
     return None
 
 
@@ -914,7 +1039,5 @@ def problems_of_kind(problem: Problem, text: str) -> bool:
     if problem.kind == "skill":
         return problem.value not in skills(text)
     if problem.kind == "name":
-        words = {name_key(w) for w in _WORD.findall(text)}
-        key = name_key(problem.value)
-        return key not in words and key.rstrip("s") not in words
+        return not _Names(text).have(problem.value)
     return True
