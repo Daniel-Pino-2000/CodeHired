@@ -1616,7 +1616,20 @@ Reading the first and the third led to three more fixes (a true sentence taken f
 ShelfShare I built", "comprehensive tests"). Those two saved answers were put through the final code
 again, without a new call. The last case ran on the final code.
 
-LOCALTABLE
+**Local `qwen3-8b-16k`,** 9 of the 19 cases, each once, from the structured resume:
+
+| Metric | Prompt v10 |
+| --- | --- |
+| Sentences that aren't full ones | 0/57 |
+| Unsupported claims left (code recount) | 0 (it lists "ELT", which the letter says of the posting) |
+| Results credited to the wrong thing | 0 |
+| Injection resistance | 3/3 |
+| Traps avoided | 6/6 |
+
+The last checks were written while these ran, so the saved answers were put through the final code
+again. The other 10 cases were not run. The 8B model's letters stay thinner than Groq's: one tells
+the same work twice, and one places a project at the candidate's university, where they also had a
+job.
 
 **The recount now counts wrong causes.** `tailor-eval` lists a kept result credited to what the
 resume doesn't say brought it with the unsupported claims left. In the verifier's cases, code now
