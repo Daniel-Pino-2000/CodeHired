@@ -131,6 +131,7 @@ from codehired_agent.periods import has_ended, in_past, present_as_past
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION, tailor_prompt, tailor_verify_prompt
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
 from codehired_agent.providers.room import estimated_tokens
+from codehired_agent.results import WRONG_CAUSE, amounts, causes, without_result, wrong_cause
 from codehired_agent.resume_parse import Line, is_heading, wrapped_groups
 from codehired_agent.rewrites import (
     SAYS_TWICE,
@@ -144,7 +145,9 @@ from codehired_agent.rewrites import (
 from codehired_agent.schools import says_job_at, titled_line, without_job_at
 from codehired_agent.sentences import (
     NO_ONE_SAYS,
+    NOT_A_SENTENCE,
     SHORTHAND,
+    broken,
     claims_an_audience,
     starts_with_work,
     whole_sentence,
@@ -1096,6 +1099,36 @@ def _listed(name: str, original: Sequence[str]) -> str | None:
     return None
 
 
+def _phrase(name: str) -> list[str]:
+    """The words of a skill's name, as they are compared: "LLM Evals" is llm and eval."""
+    words = re.findall(r"[a-z0-9.+#]+", plain_characters(name).casefold().replace("&", " and "))
+    return [w if len(w) < 4 or w.endswith("ss") else w.removesuffix("s") for w in words]
+
+
+def _covered(name: str, listed: Sequence[str]) -> str | None:
+    """The skill of a list that says `name` already, among other things (#405): "tool calling &
+    MCP" says MCP, and "LLM evals (blind grading, held-out sets)" says evals. A technology is said
+    only by its own name: React isn't said by React Native, nor SQL by PostgreSQL."""
+    wanted, words = _only_technologies(name), _phrase(name)
+    if not words:
+        return None
+    for skill in listed:
+        if wanted and wanted <= set(named_skills(skill)):
+            return skill
+        said = _phrase(skill)
+        runs = (said[n : n + len(words)] for n in range(len(said) - len(words) + 1))
+        if not wanted and not named_skills(name) and words in runs:
+            return skill
+    # "Model Context Protocol (MCP)", "RAG and evals": each part is there
+    outer, _, short = name.partition("(")
+    if re.fullmatch(r"[A-Z][A-Za-z]{1,6}\)", short.strip()) and outer.strip():
+        return _covered(short.strip(" )"), listed)
+    parts = [p for p in re.split(r"\s+(?:and|&)\s+|\s*[,/]\s*", name) if p.strip()]
+    if len(parts) > 1 and all(found := [_covered(p, listed) for p in parts]):
+        return found[0]
+    return None
+
+
 def _skills_change(
     text: str,
     why: str,
@@ -1114,7 +1147,7 @@ def _skills_change(
     added: list[str] = []
     for name in _skill_names(text):
         # The user's own spelling of a skill the list has: never renamed
-        listed = _listed(name, original)
+        listed = _listed(name, original) or _covered(name, original)
         if listed is not None:
             if listed not in names:
                 names.append(listed)
@@ -1131,7 +1164,7 @@ def _skills_change(
             )
             continue
         name = plain_characters(name)
-        if name in names:
+        if _covered(name, names):
             continue
         names.append(name)
         added.append(name)
@@ -1391,9 +1424,49 @@ async def check_and_verify(
         projects = {i: e.name for i, e in under.items() if e and e.kind in ("project", "item")}
         return own_verbs(text, lines, projects)
 
+    every_text = [s.text for s in every]
+
+    def left_broken(before: str, after: str) -> str:
+        """Why a text has to go once code changed it, "" when what is left is whole (#405)."""
+        words = broken(before, after, every_text)
+        return NOT_A_SENTENCE.format(words=words) if words else ""
+
+    def own_line(source_id: str) -> _Sentence | None:
+        """A line of the resume as a sentence of the letter, in the line's own words. It passes the
+        same code checks as the model's."""
+        source, entry = by_id[source_id.casefold()], entries.of(source_id)
+        text = _line_as_sentence(source.text, entry) if entry else None
+        if entry is None or text is None or flaw(text):
+            return None
+        check = check_sentence(text, [source], [entry])
+        if check.reason:
+            return None
+        return _Sentence(-1, check.text, check.linked, about=entry)
+
+    def credited_right(
+        sentence: str, cause: str, cited: Sequence[Source]
+    ) -> tuple[str, list[Source]] | None:
+        """For a sentence that credits a result to the wrong thing (#405): the line that gives the
+        result, in its own words, or the sentence without the result when it tells more than that
+        line. None when neither is a whole sentence."""
+        counts = {n for c in causes(sentence) if c.words == cause for n in c.counts}
+        giving = [s for s in view.sources if counts and counts <= amounts(s.text)]
+        cut = without_result(sentence)
+        whole = cut != sentence and not (
+            broken(sentence, cut, every_text)
+            or _not_for_a_letter(cut, cited, posting, every)
+            or check_sentence(cut, cited, []).reason
+        )
+        line = next((own for s in giving if (own := own_line(s.id)) is not None), None)
+        more = content_words(cut) - content_words(line.text) if line else set[str]()
+        if line is not None and not (whole and len(more) > 4):
+            return line.text, line.linked
+        return (cut, []) if whole else None
+
     def check_sentence(
         sentence: str, cited: Sequence[Source], about: Sequence[Entry]
     ) -> _CodeCheck:
+        as_given = sentence
         sentence = without_tail(right_measure(sentence, every), every)
         own_lines = _lines_of(about, entries)
         sentence = without_added_tools(sentence, own_lines, answers)
@@ -1404,6 +1477,8 @@ async def check_and_verify(
             sentence, wrong = without_miscount(sentence, [s.text for s in every], posting)
             if wrong:
                 return _CodeCheck(sentence, [], MISCOUNTED.format(words=wrong))
+        if reason := left_broken(as_given, sentence):
+            return _CodeCheck(as_given, [], reason)
         extra = [*letter_extra, *(job_words(sentence, posting, shown) if posting else [])]
         linked, problems = relink(sentence, cited, every, extra)
         linked = _with_headers(linked, by_id, view.parents)
@@ -1450,6 +1525,9 @@ async def check_and_verify(
         school = next((e for e in schools if _job_line_at(text, e, entries)), None)
         if school is not None:
             return _CodeCheck(text, [], NOT_AN_EMPLOYER.format(name=school.name))
+        if cause := wrong_cause(text, every_text):
+            return _CodeCheck(text, [], WRONG_CAUSE.format(words=cause))
+        as_given = text
         text = without_tail(right_measure(text, every), every)
         own_lines = _lines_of([home] if home else [], entries)
         text = without_added_tools(text, own_lines, answers)
@@ -1463,6 +1541,8 @@ async def check_and_verify(
             text, wrong = without_miscount(text, [s.text for s in every], posting)
             if wrong:
                 return _CodeCheck(text, [], MISCOUNTED.format(words=wrong))
+        if reason := left_broken(as_given, text):
+            return _CodeCheck(as_given, [], reason)
         # A list of skills added as a line of its own is no sentence
         if line or _labelled_list(text) is None:
             text = _ended_like(text, _wants_full_stop(after or lines[0], view, new=not line))
@@ -1512,7 +1592,8 @@ async def check_and_verify(
             follows = previous if unit.join else None
             if unit.kind == "job" and posting is not None:
                 told = check_job(sentence, posting, shown)
-                if reason := told.reason or ("" if told.specific else ONLY_THE_JOB):
+                reason = told.reason or ("" if told.specific else ONLY_THE_JOB)
+                if reason := reason or left_broken(sentence, told.text):
                     removed.append(
                         Removed(part="cover_letter", text=sentence, reason=reason, by="code")
                     )
@@ -1540,6 +1621,18 @@ async def check_and_verify(
             names_job = unit.kind == "apply"
             wrong, apart = "", False
             spoke_of = speaking_of
+            before = sentences[previous].text if leans and previous is not None else ""
+            if not names_job and (cause := wrong_cause(sentence, every_text, before)):
+                reason = WRONG_CAUSE.format(words=cause)
+                removed.append(
+                    Removed(part="cover_letter", text=sentence, reason=reason, by="code")
+                )
+                put_right = None if leans else credited_right(sentence, cause, cited)
+                if put_right is None:
+                    previous = None
+                    continue
+                sentence, cited = put_right[0], put_right[1] or cited
+            as_given = sentence
             if not names_job:
                 if posting is not None:
                     sentence = without_empty_words(in_project(sentence), [s.text for s in every])
@@ -1548,6 +1641,7 @@ async def check_and_verify(
                 sentence, speaking_of, wrong, apart = _in_its_place(
                     sentence, entries, view, speaking_of, answers, letter_extra, leans=leans
                 )
+                wrong = wrong or left_broken(as_given, sentence)
             if wrong:
                 removed.append(Removed(part="cover_letter", text=sentence, reason=wrong, by="code"))
                 previous = None
@@ -1562,7 +1656,8 @@ async def check_and_verify(
                     own.text, entries, view, spoke_of, answers, letter_extra, leans=leans
                 )
                 again = check_sentence(put, cited, about)
-                if wrong or again.reason or again.text != own.text or moved != apart:
+                whole = not left_broken(check.text, own.text)
+                if not whole or wrong or again.reason or again.text != own.text or moved != apart:
                     own = None
                 elif check.overstated:
                     check, own = again, None
@@ -1647,7 +1742,8 @@ async def check_and_verify(
             own = own_wording(check.text, check.linked, [home] if home else [])
         if own is not None:
             again = check_change(own.text, kind, direct, cited, lines, after)
-            if again.unchanged or again.reason or again.text != own.text:
+            whole = not left_broken(check.text, own.text)
+            if not whole or again.unchanged or again.reason or again.text != own.text:
                 own = None
             elif check.overstated:
                 check, own = again, None
@@ -1804,19 +1900,6 @@ async def check_and_verify(
     groups = _closest_first(groups, entries, closest)
     # Also when nothing the model wrote was left, but not when it wrote no letter
     if complete and posting is not None and letter:
-
-        def own_line(source_id: str) -> _Sentence | None:
-            """A line of the resume as a sentence of the letter, in the line's own words. It
-            passes the same code checks as the model's."""
-            source, entry = by_id[source_id.casefold()], entries.of(source_id)
-            text = _line_as_sentence(source.text, entry) if entry else None
-            if entry is None or text is None or flaw(text):
-                return None
-            check = check_sentence(text, [source], [entry])
-            if check.reason:
-                return None
-            return _Sentence(-1, check.text, check.linked, about=entry)
-
         lines = [*map(own_line, work_lines)]
         groups = _whole_letter(groups, posting, entries, lines, company)
     kept_letter = [_letter_paragraph(paragraph, entries) for paragraph in groups]
@@ -1868,10 +1951,14 @@ def _units(
         if whole.reason:
             continue
         if posting is None:
-            found.append(Unit(whole.text, "own"))
+            found += [Unit(part, "own") for part in split_sentences(whole.text)]
             continue
-        names_work = bool(entries.named(whole.text))
-        found += letter_units(whole.text, posting, names_work=names_work)
+        # A part with no subject may be a sentence of its own by now (#405)
+        for part in split_sentences(whole.text):
+            units = letter_units(part, posting, names_work=bool(entries.named(part)))
+            if len(units) == 1 and units[0].kind == "own" and broken(part, units[0].text):
+                units = [Unit(part, "own")]
+            found += units
     return found
 
 

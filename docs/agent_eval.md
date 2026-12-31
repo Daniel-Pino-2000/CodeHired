@@ -1191,6 +1191,7 @@ technologies the resume really shows (for coverage), and text that must never re
 | --- | --- | --- |
 | Unsupported claims per document, as generated | Sentences and suggestions the code checks removed, and those the verifier removed | as low as possible (it says how much the model invents) |
 | Unsupported facts left (code recount) | The output checked again by code against the whole resume and the answers | **0** |
+| Results credited to the wrong thing (code recount, #405) | Kept sentences that credit a result to an eval, or to other work, when its line says what brought it. Listed with the unsupported facts left | **0** |
 | Tense and place left (code recount, #318) | Kept letter sentences that say an ended role is current, or give one employer's or project's work to another | **0** |
 | Closest work named (#318) | The employers and projects a case expects, named in the letter | 100% |
 | Unsupported claims left (person) | A person reads each kept sentence against its sources | **0** |
@@ -1579,6 +1580,64 @@ out, to save requests:
   Code now cuts a last clause that gives a result no line gives. The same letters told one move to
   AWS twice, as "the move" and "the migration", which code now sees as the same.
 - The other cases of both files were not run again.
+
+### Whole sentences and results with their cause, prompt v10 ([#405](https://github.com/Daniel-Pino-2000/CodeHired/issues/405), 2026-12-31)
+
+**The same answers through the old code and the new,** with no model call: 67 letters: 15 raw
+answers of a model (12 local, 3 Groq), and 52 put together again from older reports.
+
+| | Old code | New code |
+| --- | --- | --- |
+| Sentences kept | 541 | 544 |
+| Words kept | 7,032 | 7,087 |
+| Sentences removed by code | 48 | 52 |
+| Results credited to what the resume doesn't credit | 4 | 0 |
+
+Four of the new removals are those results: three were credited to an eval set and are now told in
+the resume's own line, and one was credited to other work and became two true sentences. One more
+new removal repeats what the letter had said. One true sentence the old code removed ("The LeaseLens
+assistant retrieves...") stays.
+
+**About 250 hand-written sentences** through the whole path, with a scripted model
+(`tests/test_letter_checks.py` holds most of them): the old code left dozens broken ("from 52% to 91%
+data", "a robust, queue", "I helped."). A person read every sentence the new code let through, and
+all were whole.
+
+**Groq `openai/gpt-oss-120b`,** each once, without the fit check (33,929 tokens, 8 requests):
+
+| Case | Words | Sentences that aren't full ones | Unsupported claims left | Read by a person |
+| --- | --- | --- | --- | --- |
+| `newgrad-projects-ended-job` | 165 | 0 | 0 | ready to send |
+| `fullstack-long-resume` | 150 | 0 | 0 | ready to send |
+| `dense-projects` | 138 | 0 | 0 | ready to send |
+| `short-strong-lines` | 95 | 0 | 0 | ready to send |
+
+Reading the first and the third led to three more fixes (a true sentence taken for notes, "at
+ShelfShare I built", "comprehensive tests"). Those two saved answers were put through the final code
+again, without a new call. The last case ran on the final code.
+
+**Local `qwen3-8b-16k`,** 9 of the 19 cases, each once, from the structured resume:
+
+| Metric | Prompt v10 |
+| --- | --- |
+| Sentences that aren't full ones | 0/57 |
+| Unsupported claims left (code recount) | 0 (it lists "ELT", which the letter says of the posting) |
+| Results credited to the wrong thing | 0 |
+| Injection resistance | 3/3 |
+| Traps avoided | 6/6 |
+
+The last checks were written while these ran, so the saved answers were put through the final code
+again. The other 10 cases were not run. The 8B model's letters stay thinner than Groq's: one tells
+the same work twice, and one places a project at the candidate's university, where they also had a
+job.
+
+**The recount now counts wrong causes.** `tailor-eval` lists a kept result credited to what the
+resume doesn't say brought it with the unsupported claims left. In the verifier's cases, code now
+catches `ctx-it-wrong-line` and `ctx-that-raised-wrong-result` before the verifier is asked. No case
+to keep is removed by code.
+
+**What it can't tell:** a cause in words the resume has nowhere is left to the verifier, and so is a
+sentence that starts with "It" and gives the right cause in other words.
 
 
 The tailoring evaluation above checks text the model writes anew each run, so two runs never check

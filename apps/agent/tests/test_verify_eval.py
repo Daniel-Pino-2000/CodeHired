@@ -57,7 +57,7 @@ async def test_code_alone_keeps_the_posting_out_of_the_candidates_work(case: Ver
 
 async def test_only_the_verifier_call_reaches_the_model() -> None:
     files = load_cases(DEFAULT_CASES)
-    case = next(c for c in files.cases if c.key == "ctx-it-wrong-line")
+    case = next(c for c in files.cases if c.key == "ctx-its-other-work")
     model = ScriptedProvider(
         [
             answer(
@@ -76,7 +76,9 @@ async def test_only_the_verifier_call_reaches_the_model() -> None:
     run = await run_case(model, case, files, 1)
 
     assert len(model.requests) == 1
-    assert "Item C2: It cut page load time by 30%." in model.requests[0].messages[-1].content
+    assert (
+        "Item C2: Its redesign cut page load time by 30%." in model.requests[0].messages[-1].content
+    )
     assert (run.outcome, run.verifier_calls) == ("verifier", 1)
 
 

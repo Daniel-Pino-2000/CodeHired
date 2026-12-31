@@ -235,12 +235,24 @@ FLAW_REASONS: dict[Flaw, str] = {
 
 
 # What a letter calls the work and the resume doesn't. Taken out, the sentence says the same
+_EMPTY_WORD = (
+    r"(?:scalable|robust|seamless|innovative|impactful|dynamic"
+    r"|high[- ]quality|user[- ]friendly|efficient|modern|powerful|extensive|strong|solid|proven"
+    r"|comprehensive)"
+)
+# What follows one that no noun does: "made it efficient for", "made it robust and wrote tests"
+_NO_NOUN = (
+    r"(?!(?:and|or|but|for|in|on|at|to|of|with|by|from|as|than|when|while|enough|that|which|so"
+    r"|then|now|I|my|it|its|the|an?|this|they|we|wrote|built|ran|led|made|kept|took|gave|cut|set"
+    r"|put)\b|\w+ed (?:the|an?|it|its|them|my|our|their|\d+)\b)"
+)
 _EMPTY = re.compile(
-    r"\b(?:(?P<article>an?) )?(?P<word>scalable|robust|seamless|innovative|impactful|dynamic"
-    r"|high[- ]quality|user[- ]friendly|efficient|modern|powerful|extensive|strong|solid|proven)"
-    r" (?=(?P<next>[A-Za-z]))",
+    rf"\b(?:(?P<article>an?) )?(?P<word>{_EMPTY_WORD})(?:, and |, | and | ){_NO_NOUN}"
+    r"(?=(?P<next>[A-Za-z]))",
     re.I,
 )
+# "fast and robust APIs": the word goes with its "and"
+_EMPTY_LAST = re.compile(rf"(?:,? and|,) (?P<word>{_EMPTY_WORD})(?= [A-Za-z])(?= {_NO_NOUN})", re.I)
 
 
 def without_empty_words(text: str, sources: Sequence[str]) -> str:
@@ -255,7 +267,14 @@ def without_empty_words(text: str, sources: Sequence[str]) -> str:
         article = "an" if match["next"].casefold() in "aeio" else "a"
         return f"{article.capitalize() if match['article'][0].isupper() else article} "
 
-    return _EMPTY.sub(cut, text)
+    def cut_last(match: re.Match[str]) -> str:
+        return match[0] if match["word"].casefold().replace("-", " ") in known else ""
+
+    text = _EMPTY_LAST.sub(cut_last, text)
+    # Of "scalable, robust APIs", the second word stands alone once the first is gone
+    while (shorter := _EMPTY.sub(cut, text)) != text:
+        text = shorter
+    return text
 
 
 def flaw(text: str, sources: Sequence[str] = ()) -> tuple[Flaw, str] | None:
@@ -419,11 +438,12 @@ _A_NEED = re.compile(
     r"|\bthe (?:required|requested|desired|needed) \w+",
     re.I,
 )
-_AT_PROJECT = re.compile(r"^At my (?=(?:[\w.'’-]+ ){1,4}project\b)")
+_AT_PROJECT = re.compile(r"^At (?:my|the) (?=(?:[\w.'’-]+ ){1,4}project\b)")
 
 
 def in_project(sentence: str) -> str:
-    """ "At my RecipeBox project I built" as "In my RecipeBox project I built"."""
+    """ "At my RecipeBox project I built" as "In my RecipeBox project I built", and so for "At the
+    RecipeBox project"."""
     return _AT_PROJECT.sub("In my ", sentence)
 
 
@@ -739,7 +759,7 @@ def miscounted(text: str, sources: Sequence[str], posting: Posting) -> str:
 
 _RESULT_CLAUSE = re.compile(
     r",?\s+(?:(?:and|thus|thereby)\s+)?(?:resulting in|achieving|yielding|leading to|giving"
-    r"|reaching|producing|with)\s+[^,;]*$",
+    r"|reaching|producing|with)\s+(?=[^,;]*$)",
     re.I,
 )
 MISCOUNTED = 'Your resume counts something else than "{words}".'
@@ -752,9 +772,12 @@ def without_miscount(text: str, sources: Sequence[str], posting: Posting) -> tup
     if not wrong:
         return text, ""
     end = "." if text.rstrip().endswith(".") else ""
-    cut = _RESULT_CLAUSE.sub("", text.rstrip(" .")) + end
-    left = miscounted(cut, sources, posting)
-    return (cut, "") if not left else (text, left)
+    # The last clause that will do: "a page with React, giving zero..." keeps its React
+    for clause in reversed(list(_RESULT_CLAUSE.finditer(text.rstrip(" .")))):
+        cut = text[: clause.start()] + end
+        if not miscounted(cut, sources, posting):
+            return cut, ""
+    return text, wrong
 
 
 # --- A letter that is whole --------------------------------------------------------------------

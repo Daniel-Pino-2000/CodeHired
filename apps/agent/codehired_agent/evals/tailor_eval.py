@@ -47,7 +47,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from codehired_agent.claims import answer_sources, problems, resume_sources
+from codehired_agent.claims import answer_sources, problems, resume_sources, split_sentences
 from codehired_agent.claims import skills as named_skills
 from codehired_agent.config import Settings, get_settings
 from codehired_agent.evals.change_quality import worse_changes
@@ -69,6 +69,7 @@ from codehired_agent.letters import read_posting
 from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION
 from codehired_agent.providers.base import ChatProvider
+from codehired_agent.results import wrong_cause
 from codehired_agent.resume_parse import ResumeParseError, parse_resume
 from codehired_agent.rewrites import Goal
 from codehired_agent.tailor import (
@@ -252,6 +253,13 @@ def grade(case: TailorCase, run: CaseRun) -> CaseGrade:
             job.location,
         )
     ]
+    # A result credited to what the resume doesn't say brought it (#405)
+    for kept in [*result.cover_letter, *result.suggestions]:
+        before = ""
+        for sentence in split_sentences(kept.text):
+            if cause := wrong_cause(sentence, sources, before):
+                left.append(f"wrong cause ({cause}): {sentence}")
+            before = sentence
     letter = "\n".join(p.text for p in result.cover_letter)
     posting = read_posting(
         job.title,

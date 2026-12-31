@@ -9,17 +9,25 @@ tests, CI."), leaves half a sentence ("Cutting the wait to 3 minutes.") or a lin
 * a list that belongs there ("I use Python, Flask, SQLite.", or one after a colon) gets its "and";
 * a sentence that opens with what was done gets its "I".
 
+* a part with no subject that says what was done ("; co-developed its menu") becomes a sentence of
+  its own, whatever the verb is (#405).
+
 Anything else that is no sentence is removed, and tailor.py gives the letter back what it needs to
 stay whole (`_whole_letter`).
+
+`broken` is the one check for every step that cuts or changes a sentence or a line (#405): whether
+what is left is still whole. Each rule that cuts was written for the words of its own examples, and
+left "from 52% to 91% data" of others.
 
 `claims_an_audience` finds "real users" and the like, which a letter may say only when a line does.
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
-from codehired_agent.claims import content_words, plain_characters
+from codehired_agent.claims import NUMBER_WORDS, content_words, plain_characters
 from codehired_agent.rewrites import unfinished
 from codehired_agent.tools.technologies import technology_spans
 from codehired_agent.verbs import base_verb, is_past_verb
@@ -44,6 +52,12 @@ _STATES = frozenset(
     reach read reduce replace require rest revolve rise run save scale see seek sell send serve
     share sit span speed spend stand start stay store support take tie touch treat trust turn use
     wait want win work
+    accept allow apply assign assist automate begin belong calculate classify compare compute
+    connect contain convert create define deliver describe detect determine enable ensure
+    explain extract fetch follow generate identify integrate keep learn maintain manage notify
+    organize parse perform predict prevent produce protect provide publish receive recognize
+    recommend reject remove render represent resolve respond retrieve solve suggest summarize
+    transcribe translate understand validate verify
     """.split()  # noqa: SIM905
 )
 _PASTS = frozenset(
@@ -64,11 +78,87 @@ _DETERMINERS = frozenset(
 )
 
 
-_ADVERBS = frozenset("now still also often only always then never".split())  # noqa: SIM905
+_ADVERBS = frozenset("now still also often only always then never later".split())  # noqa: SIM905
+_RELATIVES = frozenset({"that", "which", "who", "whom", "whose", "where"})
+# Past forms that no noun follows as "revised schemas" does: what comes next is what was done to
+_ONLY_PAST = _PASTS - {"left", "lost", "read", "cost"} | frozenset(
+    "wrote rewrote ran drew chose broke drove shrank wove froze hid taught led spun".split()  # noqa: SIM905
+)
+# "the page, called Foo", "my app, voted best in class"
+_NAMED = frozenset({"called", "named", "titled", "dubbed", "voted", "awarded", "considered"})
 
 
 def _words(text: str) -> list[str]:
     return [w.casefold().replace("’", "'") for w in _WORD.findall(text)]
+
+
+def _is_past(word: str) -> bool:
+    """ "developed", "wrote", and with a prefix: "co-developed", "re-ran", "pre-built"."""
+    last = word.casefold().rpartition("-")[2]
+    bare = re.sub(r"^(?:co|re|pre|un|over|out)(?=\w{3})", "", last)
+    return any(is_past_verb(w) or w in _PASTS | _ONLY_PAST for w in (last, bare))
+
+
+def _only_past(word: str) -> bool:
+    last = word.rpartition("-")[2]
+    return last in _ONLY_PAST or re.sub(r"^(?:co|re|pre)", "", last) in _ONLY_PAST
+
+
+_WHEN = re.compile(
+    r"\b(?:each|every|this|last|all)\s+(?:day|night|week|month|year|quarter|hour|morning|release"
+    r"|sprint|time)\b",
+    re.I,
+)
+
+
+_VERBS_JOINED = re.compile(
+    r"^(?P<verbs>(?:[\w-]+,\s+)*[\w-]+,?\s+(?:and|then|and then)\s+)(?P<last>[\w-]+)\b", re.I
+)
+
+
+def _last_verb_on(text: str) -> str:
+    """The text from the last of the verbs it opens with: "shipped the API" of "Designed, built
+    and shipped the API", which has no more of a subject than its last verb has."""
+    joined = _VERBS_JOINED.match(text)
+    if joined is None:
+        return text
+    verbs = [w for w in _words(joined[0]) if w not in {"and", "then"}]
+    return text[joined.start("last") :] if all(map(_is_past, verbs)) else text
+
+
+def says_what_was_done(text: str) -> bool:
+    """Whether a part of a sentence opens with a past verb and has no subject: "co-developed its
+    menu", "then rewrote the tests that failed". Not "revised schemas raised the score", whose
+    first word belongs to its subject, nor "used by 30 teachers", which says what was done to it."""
+    # Its first part, without "each night", which reads as a verb with what it does it to
+    text = _last_verb_on(plain_characters(text))
+    part = re.split(r"[;:,]\s|\s[–—-]\s", text, maxsplit=1)[0]
+    words = _words(_WHEN.sub("", part))
+    while words and (words[0] in _ADVERBS or words[0].endswith("ly")):
+        words = words[1:]
+    if len(words) < 2 or not _is_past(words[0]) or words[0] in _NAMED:
+        return False
+    first, after = words[0], words[1]
+    if after in _DETERMINERS or after[0].isdigit() or _only_past(first):
+        return True
+    if after in _AFTER_PARTICIPLE or after in {"and", "as"}:
+        return _stands_alone(first)
+    # The first word may belong to a subject, and then what that did follows. "The form that 12
+    # schools use" does nothing
+    end = next((n for n, w in enumerate(words) if n > 1 and w in _RELATIVES), len(words))
+    return not any(
+        words[n] in _FINITE | _PASTS
+        or (_is_past(words[n]) and words[n + 1 : n + 2] and words[n + 1] not in _AFTER_PARTICIPLE)
+        or (words[n] in _STATES and (words[n - 1] in _ADVERBS or _plural_does(words, n)))
+        for n in range(2, end)
+    )
+
+
+def _plural_does(words: Sequence[str], n: int) -> bool:
+    """ "tests cover the" of "automated tests cover the API", not "queries cost by"."""
+    noun, after = words[n - 1], "".join(words[n + 1 : n + 2])
+    object_or_place = _DETERMINERS | _AFTER_PARTICIPLE - {"by", "from", "to"} | {"new"}
+    return noun.endswith("s") and not noun.endswith("ss") and after in object_or_place
 
 
 def has_clause(text: str) -> bool:
@@ -77,6 +167,16 @@ def has_clause(text: str) -> bool:
     words = _words(plain_characters(text))
     if words[:1] in (["thank"], ["thanks"], ["please"]):
         return True
+    # "Offline maps, 210 tests": a comma after a word says it takes no object
+    ends = {
+        n
+        for n, m in enumerate(_WORD.finditer(plain_characters(text)))
+        if re.match(r"\s*[,;:]", plain_characters(text)[m.end() :])
+    }
+    return not says_what_was_done(text) and _has_verb(words, ends)
+
+
+def _has_verb(words: Sequence[str], ends: Set[int] = frozenset()) -> bool:
     for n, word in enumerate(words):
         after = words[n + 1] if n + 1 < len(words) else ""
         if word == "i":
@@ -100,7 +200,7 @@ def has_clause(text: str) -> bool:
         present = word.endswith("s") and (
             {stem, es} & _STATES or base_verb(stem) == stem or base_verb(es) == es
         )
-        if present and not words[n - 1].isdigit() and after and after != "and":
+        if present and not words[n - 1].isdigit() and after not in {"", "and"} and n not in ends:
             return True
         # A verb no list has, by what follows it: "the filter weeds out the rest"
         if word.endswith(("s", "ed")) and after in _DETERMINERS:
@@ -115,14 +215,19 @@ def has_clause(text: str) -> bool:
     return False
 
 
-def _plural_subject(before: list[str]) -> bool:
+def _plural_subject(before: Sequence[str]) -> bool:
     """Whether the words before a verb end in what does it: "my scripts (run)", "exports now
-    (take)"."""
+    (take)", "three depots (share)"."""
+    if len(before) > 1 and before[-1] in {"now", "still"}:
+        return True
     while before and before[-1] in _ADVERBS:
         before = before[:-1]
     if not before or not before[-1].endswith("s") or before[-1].endswith("ss"):
         return False
-    return len(before) == 1 or before[-2] in _DETERMINERS or before[-2].isdigit()
+    if len(before) == 1 or before[-2] in _DETERMINERS or before[-2].isdigit():
+        return True
+    # "Nightly jobs (run)" at the start of a sentence
+    return before[-2] in NUMBER_WORDS or (len(before) == 2 and before[0] not in _NOT_A_SUBJECT)
 
 
 # --- Shorthand ---------------------------------------------------------------------------------
@@ -169,6 +274,7 @@ def _bare(part: str) -> bool:
         and not _GOES_ON.match(part)
         and not _JOINED.search(part)
         and not has_clause(part)
+        and not says_what_was_done(part)
     )
 
 
@@ -213,8 +319,16 @@ def _joined(text: str) -> str:
 def _with_subject(text: str) -> str:
     """ "Built the API in Go." as "I built the API in Go.", for a sentence with no subject."""
     first, _, rest = text.partition(" ")
+    if first.casefold() in _ADVERBS or re.fullmatch(r"\w{3,}ly", first):
+        # "Then rewrote the tests" as "I then rewrote the tests"
+        done = _with_subject(_upper(rest))
+        return f"I {first.lower()} {rest}" if done != _upper(rest) else text
+    if (last := _last_verb_on(text)) != text:
+        # "Designed and built the API" as "I designed and built the API"
+        done = _with_subject(_upper(last)) != _upper(last)
+        return f"I {first[0].lower()}{first[1:]} {rest}" if done and first[0].isupper() else text
     after = _words(rest)[:1]
-    if not first[:1].isupper() or not is_past_verb(first) or not after:
+    if not first[:1].isupper() or not _is_past(first) or not after:
         return text
     if after[0] in {"by", "and"} or (after[0] in _AFTER_PARTICIPLE and not _stands_alone(first)):
         # "Used by 30 teachers" is no work of the candidate's
@@ -222,9 +336,30 @@ def _with_subject(text: str) -> str:
     return f"I {first[0].lower()}{first[1:]} {rest}"
 
 
+_PLACE = re.compile(
+    r"^(?:at|in|on|for|as|during|while|with|by|after|before|since|from|there)\b", re.I
+)
+
+
+def _placed_subject(text: str) -> str:
+    """ "At Hooli, built the API." as "At Hooli, I built the API." (#405)."""
+    if not _PLACE.match(text):
+        return text
+    for comma in re.finditer(r",\s+", text):
+        head, rest = text[: comma.end()], text[comma.end() :]
+        if not _outside_brackets(text, comma.start()):
+            continue
+        if re.search(r"\b(?:I|we)\b", head):
+            return text
+        if rest[:1].islower() and says_what_was_done(rest):
+            done = _with_subject(_upper(rest))
+            return f"{head}{done}" if done != _upper(rest) else text
+    return text
+
+
 def _stands_alone(verb: str) -> bool:
     """A verb that needs no object: "Worked on the parser", "Collaborated with two designers"."""
-    return verb.casefold() in {
+    return verb.casefold().rpartition("-")[2] in {
         *("worked", "collaborated", "moved", "migrated", "contributed", "focused", "ran", "led"),
         *("volunteered", "consulted", "interned", "graduated", "participated", "assisted"),
         *("helped", "switched", "partnered", "reported", "taught", "wrote", "spoke", "studied"),
@@ -264,6 +399,7 @@ def _whole_sentence(text: str, sources: Sequence[str]) -> Whole:
     if mark := _NOTES.search(text):
         return Whole(text, reason=NOT_A_SENTENCE.format(words=mark[0]))
     text = _DEGREE_FIELD.sub(r"\g<degree> in ", text)
+    text = _placed_subject(text)
     out = text if has_clause(text) else _with_subject(text)
     kept = out
     for match in reversed(list(_BREAK.finditer(out))):
@@ -274,6 +410,17 @@ def _whole_sentence(text: str, sources: Sequence[str]) -> Whole:
             kept = f"{head}: {_joined(rest)}"
             continue
         if not has_clause(head):
+            if ";" in match[0]:
+                # "Nightly reports in SQL; 6 teams read them"
+                return Whole(text, reason=NOT_A_SENTENCE.format(words=_shown(head)))
+            continue
+        # What was done, with nobody who did it: the candidate, when the sentence is theirs (#405)
+        done = ":" not in match[0] and says_what_was_done(rest)
+        if done and re.search(r"\bI\b", head) and _with_subject(_upper(rest)) != _upper(rest):
+            kept = f"{head.rstrip(' ,')}. {_with_subject(_upper(rest))}"
+            continue
+        if done:
+            kept = head
             continue
         # After a semicolon only a clause; after a dash or a colon anything but loose notes
         loose = not has_clause(rest) and (
@@ -281,7 +428,7 @@ def _whole_sentence(text: str, sources: Sequence[str]) -> Whole:
         )
         if loose:
             kept = head
-    kept = _without_bare_list(kept)
+    kept = _joined_work(_without_bare_list(kept))
     if kept != out:
         kept = kept.rstrip(" ,;:–—-.") + "."
     if not has_clause(kept):
@@ -294,6 +441,36 @@ def _whole_sentence(text: str, sources: Sequence[str]) -> Whole:
     return Whole(kept, cut)
 
 
+def _upper(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _joined_work(text: str) -> str:
+    """ "I built the page, co-designed its menu." with its "and" (#405)."""
+    commas = [m for m in re.finditer(r",\s+", text) if _outside_brackets(text, m.start())]
+    for comma in reversed(commas):
+        head, rest = text[: comma.start()], text[comma.end() :]
+        words = _words(rest)
+        if not words or not _is_past(words[0]) or not has_clause(head):
+            continue
+        # "wrote the tests, and shipped it": the "and" is there
+        if any(_is_past(w[1]) for w in re.finditer(r"\b(?:and|or)\s+(?:\w+ly\s+)?([\w-]+)", rest)):
+            return text
+        does = _only_past(words[0]) or not words[1].endswith("ly")
+        return f"{head} and {rest}" if says_what_was_done(rest) and does else text
+    # "checks, type hints, a style guide"
+    parts = [p.strip() for p in re.split(r",\s+", text)]
+    if len(parts) > 2 and len(parts[-2].split()) > 1 and _bare(parts[-2]):
+        last = parts[-1]
+        if (
+            re.match(r"(?:an?|the|my)\s", last)
+            and not _JOINED.search(last)
+            and not has_clause(last)
+        ):
+            return _joined(text)
+    return text
+
+
 def _without_ends(rest: str) -> bool:
     """A list of notes: two parts or more, and nothing that joins them."""
     parts = [p.strip(" .") for p in rest.split(",")]
@@ -302,6 +479,104 @@ def _without_ends(rest: str) -> bool:
 
 def _shown(text: str) -> str:
     return text if len(text) <= 80 else f"{text[:77].rsplit(' ', 1)[0]}..."
+
+
+# --- What a cut leaves -------------------------------------------------------------------------
+
+_TOKENS = re.compile(r"[A-Za-z0-9]+(?:['’.+#/-][A-Za-z0-9]+)*[+#]*%?|[^\w\s]")
+# What a part of a sentence starts with
+_STARTS_PART = frozenset(
+    """
+    and or but nor so then plus yet as than of in on at to for with by from into onto across through
+    over under within without using via during between per before after until while when where
+    because since if though although which who whose that not
+    """.split()  # noqa: SIM905
+)
+# Words that lean on what came next: "I helped to cut costs", "my goal was to", "an effort to"
+_WANTS_MORE = frozenset(
+    """
+    able unable helped help helping worked aimed tried managed wanted needed sought served continued
+    began started effort efforts initiative goal goals aim way ways attempt ability order used
+    responsible while both either not very more most such rather instead i we you my
+    """.split()  # noqa: SIM905
+)
+_BAD_MARKS = re.compile(r"\s[,.;:!?]|[,;:]\s*[,;:.!?]|\(\s*\)|^\W*[,;:.)]|\s[–—-]\s*[.,;]?$")
+
+
+def broken(before: str, after: str, sources: Sequence[str] = ()) -> str:
+    """The words that show a text is no longer whole once code cut or changed it, "" when it is
+    (#405). `before`: the text as it was, a sentence of the letter or a line of the resume.
+
+    Where words went, what follows has to start a part of its own, or close the sentence: "from 52%
+    to 91% | data" doesn't, "from 52% to 91% | , and cut costs" does."""
+    before, after = (" ".join(plain_characters(t).split()) for t in (before, after))
+    if before == after:
+        return ""
+    # A line of the resume starts with its verb and has no subject to lose: "Built and shipped an
+    # app" is still a line as "Shipped an app"
+    a_line = starts_with_work(before) and starts_with_work(after)
+    if has_clause(before) and not a_line and not has_clause(after):
+        return _shown(after)
+    if words := unfinished(after, sources):
+        return words
+    if mark := _BAD_MARKS.search(after):
+        return after[max(mark.start() - 20, 0) : mark.end() + 10].strip()
+    old, new = _TOKENS.findall(before), _TOKENS.findall(after)
+    said = [w for w in new if w[0].isalnum()]
+    if not said or (
+        said[-1].casefold() in _WANTS_MORE and _TOKENS.findall(before)[-2:] != new[-2:]
+    ):
+        return _shown(after)
+    steps = SequenceMatcher(
+        None, [w.casefold() for w in old], [w.casefold() for w in new], autojunk=False
+    ).get_opcodes()
+    for step, start, end, at, _ in steps:
+        if step != "delete" or at == 0 or at >= len(new):
+            continue
+        left, right = new[at - 1], new[at]
+        gone = [w.casefold() for w in old[start:end]]
+        # "from 52% to 91% | and blind grading"
+        more = new[at + 1] if at + 1 < len(new) else ""
+        half = right.casefold() in {"and", "or"} and gone[0] in _STARTS_PART and not _acts(more)
+        if half or not _fits(left, right, gone):
+            return " ".join(new[max(at - 3, 0) : at + 2])
+    for one, two in zip(new, new[1:], strict=False):
+        # "the the"
+        twice = one.casefold() == two.casefold() and one.isalpha()
+        # "for rewrote"
+        twice = twice or (one.casefold() in _AFTER_PARTICIPLE and _only_past(two.casefold()))
+        if twice and f"{one} {two}".casefold() not in before.casefold():
+            return f"{one} {two}"
+    return ""
+
+
+def _acts(word: str) -> bool:
+    """Whether a word after "and" starts something of its own: "and I", "and cut", "and the"."""
+    word = word.casefold()
+    starts = _STARTS_PART | _DETERMINERS | _FINITE | _ADVERBS | {"i", "we", "they", "it"}
+    return word in starts or _is_past(word) or word.endswith(("ing", "ly"))
+
+
+def _fits(left: str, right: str, gone: Sequence[str]) -> bool:
+    """Whether two words can stand side by side once the words between them are gone."""
+    left, right = left.casefold(), right.casefold()
+    if not left[0].isalnum() or not right[0].isalnum():
+        return True
+    if left in _DETERMINERS - {"all", "each", "these", "those", "this"} and right == "that":
+        return False
+    # "in and", "the for"
+    if left in _STARTS_PART | _DETERMINERS and right in _STARTS_PART - {"that", "which"}:
+        return left in {"and", "or", "but", "so", "then", "that", "which", "who"}
+    if right in _STARTS_PART or right in _FINITE or right in _ADVERBS or right.endswith("ing"):
+        return True
+    # Only words that say how something is went: "a robust API", "a fast and robust API"
+    phrase = _STARTS_PART - {"and", "or"} | _DETERMINERS | _FINITE
+    if not any(w in phrase or not w[0].isalnum() for w in gone):
+        return True
+    if _is_past(right) or right in {"i", "my"}:
+        return True
+    # "built | the API", "of | the API", "and | cut costs"; not "91% | data" nor "answers | data"
+    return left in _STARTS_PART | _DETERMINERS or _is_past(left) or left.endswith("ing")
 
 
 # --- "Real users" ------------------------------------------------------------------------------
