@@ -52,6 +52,12 @@ _STATES = frozenset(
     reach read reduce replace require rest revolve rise run save scale see seek sell send serve
     share sit span speed spend stand start stay store support take tie touch treat trust turn use
     wait want win work
+    accept allow apply assign assist automate begin belong calculate classify compare compute
+    connect contain convert create define deliver describe detect determine enable ensure
+    explain extract fetch follow generate identify integrate keep learn maintain manage notify
+    organize parse perform predict prevent produce protect provide publish receive recognize
+    recommend reject remove render represent resolve respond retrieve solve suggest summarize
+    transcribe translate understand validate verify
     """.split()  # noqa: SIM905
 )
 _PASTS = frozenset(

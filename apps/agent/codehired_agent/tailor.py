@@ -1443,14 +1443,20 @@ async def check_and_verify(
             return None
         return _Sentence(-1, check.text, check.linked, about=entry)
 
-    def credited_right(sentence: str, cause: str) -> tuple[str, list[Source]] | None:
+    def credited_right(
+        sentence: str, cause: str, cited: Sequence[Source]
+    ) -> tuple[str, list[Source]] | None:
         """For a sentence that credits a result to the wrong thing (#405): the line that gives the
         result, in its own words, or the sentence without the result when it tells more than that
         line. None when neither is a whole sentence."""
         counts = {n for c in causes(sentence) if c.words == cause for n in c.counts}
         giving = [s for s in view.sources if counts and counts <= amounts(s.text)]
         cut = without_result(sentence)
-        whole = cut != sentence and not broken(sentence, cut, every_text)
+        whole = cut != sentence and not (
+            broken(sentence, cut, every_text)
+            or _not_for_a_letter(cut, cited, posting, every)
+            or check_sentence(cut, cited, []).reason
+        )
         line = next((own for s in giving if (own := own_line(s.id)) is not None), None)
         more = content_words(cut) - content_words(line.text) if line else set[str]()
         if line is not None and not (whole and len(more) > 4):
@@ -1621,7 +1627,7 @@ async def check_and_verify(
                 removed.append(
                     Removed(part="cover_letter", text=sentence, reason=reason, by="code")
                 )
-                put_right = None if leans else credited_right(sentence, cause)
+                put_right = None if leans else credited_right(sentence, cause, cited)
                 if put_right is None:
                     previous = None
                     continue

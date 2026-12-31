@@ -13,7 +13,7 @@ from itertools import product
 import pytest
 
 from codehired_agent.claims import Source, problems, right_measure, without_tail
-from codehired_agent.letters import without_empty_words
+from codehired_agent.letters import in_project, without_empty_words
 from codehired_agent.models import JobDetail
 from codehired_agent.providers.base import ChatResponse, Message
 from codehired_agent.providers.scripted import ScriptedProvider, answer
@@ -548,3 +548,29 @@ def test_a_result_is_compared_with_its_unit() -> None:
     assert not wrong_cause("I dropped idle servers, cutting costs by 45%.", lines)
     assert wrong_cause("I tuned the MySQL queries, cutting checkout errors by 18%.", lines)
     assert wrong_cause("I added indexes, cutting runtime from 6 hours to 50 minutes.", lines)
+
+
+def test_what_a_thing_does_is_a_sentence_and_a_list_is_not() -> None:
+    said = "The LeaseLens assistant retrieves lease clauses using pgvector on PostgreSQL."
+    assert whole_sentence(said).text == said
+    for notes in ["file sorts, search filters.", "data stores, load tests, CI."]:
+        assert whole_sentence(f"I built the API; {notes}").text == "I built the API."
+
+
+def test_a_project_is_not_a_place() -> None:
+    for said in ["At the RecipeBox project I built it.", "At my RecipeBox project I built it."]:
+        assert in_project(said) == "In my RecipeBox project I built it."
+
+
+async def test_a_result_goes_to_its_line_when_the_rest_of_the_sentence_cant_stay() -> None:
+    """Without its result this sentence still names a tool no line has, so it would go too, and the
+    letter would lose its best result."""
+    said = (
+        "I designed evaluation runs on Kubernetes that check every answer twice each night, "
+        "raising first-tool choice from 60% to 88%."
+    )
+    result = await checked(EVAL, said)
+
+    assert text_of(result) == (
+        "I designed a 30-task eval: revised tool schemas raised first-tool choice from 60% to 88%."
+    )

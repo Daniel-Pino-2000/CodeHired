@@ -437,11 +437,12 @@ _A_NEED = re.compile(
     r"|\bthe (?:required|requested|desired|needed) \w+",
     re.I,
 )
-_AT_PROJECT = re.compile(r"^At my (?=(?:[\w.'’-]+ ){1,4}project\b)")
+_AT_PROJECT = re.compile(r"^At (?:my|the) (?=(?:[\w.'’-]+ ){1,4}project\b)")
 
 
 def in_project(sentence: str) -> str:
-    """ "At my RecipeBox project I built" as "In my RecipeBox project I built"."""
+    """ "At my RecipeBox project I built" as "In my RecipeBox project I built", and so for "At the
+    RecipeBox project"."""
     return _AT_PROJECT.sub("In my ", sentence)
 
 
