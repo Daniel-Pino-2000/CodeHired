@@ -547,12 +547,12 @@ _OPENS_WITH_WORK = re.compile(r"^(?:The|A|An|My|When|To|After|Because|With|Each|
 
 def said_plainly(text: str, projects: Sequence[Entry]) -> str:
     """ "At the LeaseLens project, I built..." as "In my LeaseLens project, I built...": a project
-    is no place."""
+    is no place. "at LeaseLens I built" gets the comma too (#405)."""
     for entry in projects:
         if entry.is_project and entry.name and (name := re.escape(entry.name)):
             text = re.sub(
-                rf"\b(?:(A)|a)t\s+(?:(?:the|my)\s+)?({name})(?:\s+project)?(?=,)",
-                lambda m: f"{'In' if m[1] else 'in'} my {m[2]} project",
+                rf"\b(?:(A)|a)t\s+(?:(?:the|my)\s+)?({name})(?:\s+project)?(?:(?=,)|(\s+)(?=I\b))",
+                lambda m: f"{'In' if m[1] else 'in'} my {m[2]} project{', ' if m[3] else ''}",
                 text,
             )
     return text

@@ -13,6 +13,7 @@ from itertools import product
 import pytest
 
 from codehired_agent.claims import Source, problems, right_measure, without_tail
+from codehired_agent.entries import Entry, said_plainly
 from codehired_agent.letters import in_project, without_empty_words
 from codehired_agent.models import JobDetail
 from codehired_agent.providers.base import ChatResponse, Message
@@ -574,3 +575,12 @@ async def test_a_result_goes_to_its_line_when_the_rest_of_the_sentence_cant_stay
     assert text_of(result) == (
         "I designed a 30-task eval: revised tool schemas raised first-tool choice from 60% to 88%."
     )
+
+
+def test_a_project_is_not_a_place_after_a_semicolon_either() -> None:
+    project = Entry("p1", "project", frozenset({"p1"}), "ShelfShare", is_project=True)
+    for said in ["at ShelfShare I built it.", "at the ShelfShare project, I built it."]:
+        text = f"The role involves APIs; {said}"
+        assert said_plainly(text, [project]) == (
+            "The role involves APIs; in my ShelfShare project, I built it."
+        )

@@ -237,7 +237,8 @@ FLAW_REASONS: dict[Flaw, str] = {
 # What a letter calls the work and the resume doesn't. Taken out, the sentence says the same
 _EMPTY_WORD = (
     r"(?:scalable|robust|seamless|innovative|impactful|dynamic"
-    r"|high[- ]quality|user[- ]friendly|efficient|modern|powerful|extensive|strong|solid|proven)"
+    r"|high[- ]quality|user[- ]friendly|efficient|modern|powerful|extensive|strong|solid|proven"
+    r"|comprehensive)"
 )
 # What follows one that no noun does: "made it efficient for", "made it robust and wrote tests"
 _NO_NOUN = (
