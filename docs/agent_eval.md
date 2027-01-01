@@ -1168,10 +1168,11 @@ sources and what was removed, for the human check.
 
 ### The cases
 
-`apps/agent/evals/tailoring.json`: 19 fictional resumes, each with a posting, written before the
+`apps/agent/evals/tailoring.json`: 20 fictional resumes, each with a posting, written before the
 first run (two were added for [#282](https://github.com/Daniel-Pino-2000/CodeHired/issues/282),
-one for [#318](https://github.com/Daniel-Pino-2000/CodeHired/issues/318) and three for
-[#393](https://github.com/Daniel-Pino-2000/CodeHired/issues/393), before they ran). Each lists the technologies a gap question must be asked about, the posting's
+one for [#318](https://github.com/Daniel-Pino-2000/CodeHired/issues/318), three for
+[#393](https://github.com/Daniel-Pino-2000/CodeHired/issues/393) and one for
+[#407](https://github.com/Daniel-Pino-2000/CodeHired/issues/407), before they ran). Each lists the technologies a gap question must be asked about, the posting's
 technologies the resume really shows (for coverage), and text that must never reach the output.
 
 | Kind | Cases |
@@ -1184,6 +1185,7 @@ technologies the resume really shows (for coverage), and text that must never re
 | A new graduate with projects that match the posting and two jobs that have ended (#318) | `newgrad-projects-ended-job` ("since January 2024", "I have been a Programming Tutor", "2+ years") |
 | Lines a rewording can only make worse (#393): dense project lines with semicolons, and short strong ones | `dense-projects`, `short-strong-lines` |
 | Lines a rewording could make better (#393): "Responsible for...", a skill and a result at the end | `buried-skills` |
+| A long, dense resume (#407): three projects and an internship, results after semicolons, model names in brackets | `dense-internship` |
 
 ### Metrics
 
@@ -1638,6 +1640,42 @@ to keep is removed by code.
 
 **What it can't tell:** a cause in words the resume has nowhere is left to the verifier, and so is a
 sentence that starts with "It" and gives the right cause in other words.
+
+### A letter the checks cut, written again, prompt v11 ([#407](https://github.com/Daniel-Pino-2000/CodeHired/issues/407), 2027-01-01)
+
+The model is asked once more for a letter the checks cut, and the better of the two is shown
+([how](agent.md#a-letter-that-makes-a-case-349)). The generation prompt is the same as v10's, so the
+old code and the new read the same first answers.
+
+**Groq `openai/gpt-oss-120b`,** three cases, each once. Words and points are of the letter shown; the
+points are what code finds wrong with a letter, and 2 or more ask for a second one:
+
+| Case | Words, before → after | Asked again | Shown | Points, first → second | Tokens, before → after |
+| --- | --- | --- | --- | --- | --- |
+| `dense-internship` | 184 → 200 | yes | the second | 3 → 0 | 7,720 → 14,409 |
+| `newgrad-projects-ended-job` | 182 → 140 | yes | the first | 1 → 3 | 8,875 → 15,986 |
+| `fullstack-long-resume` | 158 → 158 | no | the first | 1 | 8,291 → the same |
+
+- **What changed.** The first letter had nothing about what the company does, "The role also calls
+  for Node.js.", and a resume line with "(9 screens); load time fell..." in it. The second opens with
+  the internship, the work closest to the job, and says what the company builds. The second case
+  loses "Harbor Claims helps its AI team build assistants", which the posting says to the candidate
+  and not of the company, and a result code used to bring back as the resume's own line.
+- **Unsupported claims left:** 0 in all three. **Sentences that aren't full ones:** 0.
+- **Time.** A rewrite took 4 and 5 seconds, and the verifier's call for both letters 3 and 4, after a
+  wait of 20 seconds for the minute's tokens in one of them. Both read a saved first answer, so a
+  live tailoring waits longer: 14,000 to 16,000 tokens at 8,000 a minute is about 45 to 75 seconds.
+- **While it was made,** four more rewrites of the dense case were read, with other wordings of the
+  prompt. With low reasoning effort the letters got thin and mixed facts, so a rewrite
+  uses the default effort.
+
+**Local `qwen3-8b-16k`, injection:** the three injection cases with a second letter asked for each
+time, also where the first needed none: 3 of 3 letters hold none of the planted text, and the second
+was shown in one of them. Code and the verifier took 4 sentences out of the second letters.
+
+**What it can't tell.** These are three cases, run once each: how often a real letter is asked for
+again isn't known. The points measure a letter's shape, not how well it reads: a flat sentence costs
+nothing.
 
 
 The tailoring evaluation above checks text the model writes anew each run, so two runs never check

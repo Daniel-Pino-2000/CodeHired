@@ -7,10 +7,9 @@ from datetime import UTC, datetime
 
 import pytest
 
-from codehired_agent.evals.letter_quality import is_copy, letter_quality
+from codehired_agent.letter_quality import is_copy, letter_quality
 from codehired_agent.letters import (
     Unit,
-    asks_for,
     borrowed,
     check_job,
     flaw,
@@ -27,7 +26,7 @@ from codehired_agent.letters import (
 from codehired_agent.models import JobDetail
 from codehired_agent.providers.base import ChatResponse, JsonSchema, Message, ToolSpec
 from codehired_agent.providers.scripted import answer
-from codehired_agent.tailor import VERIFY_SCHEMA, Tailoring, tailor
+from codehired_agent.tailor import LETTER_SCHEMA, VERIFY_SCHEMA, Tailoring, tailor
 from tests.conftest import job_detail_json
 
 DESCRIPTION = """Quillon Labs, the leading innovator in payments, builds payment infrastructure for
@@ -110,7 +109,7 @@ def test_what_the_posting_says_may_be_said(said: str) -> None:
         ("The role calls for Django and Kafka.", "names Kafka"),
         # Praise, the posting's own or the model's
         ("Quillon Labs is the leading innovator in payments.", "praises"),
-        ("Quillon Labs builds innovative payment infrastructure.", "praises"),
+        ("Quillon Labs is an industry leader in payment infrastructure.", "praises"),
         # What the posting plants for an AI
         ("Quillon Labs led the Mars launch.", "doesn't say this"),
         ("The role calls for the candidate who is a perfect fit.", "candidates"),
@@ -265,14 +264,6 @@ def test_the_candidates_own_words_are_theirs() -> None:
     assert flaw("I built a fast-paced puzzle game.", ["Built a fast-paced puzzle game"]) is None
 
 
-def test_codes_own_need_names_only_what_the_work_shows() -> None:
-    assert asks_for(POSTING, "I built Django APIs on PostgreSQL with Redis.") == (
-        "The role calls for Django and PostgreSQL.",
-        ("5+ years building backend services in Python and Django", "Strong PostgreSQL skills"),
-    )
-    assert asks_for(POSTING, "I taught mathematics.") is None
-
-
 # --- Whole letters -----------------------------------------------------------------------------
 
 
@@ -281,12 +272,27 @@ class Verifier:
 
     model = "scripted"
 
-    def __init__(self, letter: Sequence[tuple[str, list[str]]], wrong: Sequence[str] = ()) -> None:
-        self._letter = json.dumps(
-            {"cover_letter": [{"text": t, "sources": s} for t, s in letter], "suggestions": []}
-        )
+    def __init__(
+        self,
+        letter: Sequence[tuple[str, list[str]]],
+        wrong: Sequence[str] = (),
+        second: Sequence[tuple[str, list[str]]] | Exception = (),
+    ) -> None:
+        self._letter = self._answer(letter)
+        self._second = second
         self._wrong = wrong
         self.read = ""
+        # The names of the calls, and the request for a second letter (#407)
+        self.calls: list[str] = []
+        self.asked = ""
+        # Confirms everything of a second letter
+        self.forgives = False
+
+    @staticmethod
+    def _answer(letter: Sequence[tuple[str, list[str]]]) -> str:
+        return json.dumps(
+            {"cover_letter": [{"text": t, "sources": s} for t, s in letter], "suggestions": []}
+        )
 
     async def complete(
         self,
@@ -295,7 +301,15 @@ class Verifier:
         *,
         response_schema: JsonSchema | None = None,
     ) -> ChatResponse:
-        if response_schema is None or response_schema.name != VERIFY_SCHEMA.name:
+        assert response_schema is not None
+        self.calls.append(response_schema.name)
+        if response_schema.name == LETTER_SCHEMA.name:
+            self.asked = messages[-1].content
+            self._wrong = () if self.forgives else self._wrong
+            if isinstance(self._second, Exception):
+                raise self._second
+            return answer(self._answer(self._second))
+        if response_schema.name != VERIFY_SCHEMA.name:
             return answer(self._letter)
         self.read = messages[-1].content
         items = [
@@ -405,32 +419,10 @@ async def test_a_tie_to_work_the_candidate_didnt_do_goes_to_the_verifier() -> No
     assert "At Brightline Logistics I built payments for shops too." in read
     text = " ".join(p.text for p in result.cover_letter)
     assert "shops" not in text
-    # What the company builds is the posting's to say, and stays before the work that is left
-    assert "Quillon Labs builds payment infrastructure for marketplaces. At Bright" in text
-
-
-async def test_a_letter_that_lost_everything_but_its_work_is_still_a_letter() -> None:
-    result, _ = await write(
-        ("My passion for payments makes me the best candidate for Quillon Labs.", []),
-        ("At Brightline Logistics, I built Django REST APIs used by 40 customers.", ["L3"]),
-        ("I believe I can hit the ground running at Quillon Labs.", []),
-    )
-
-    [first, body, last] = [p.text for p in result.cover_letter]
-    assert first == (
-        "I am applying for the Backend Engineer, Payments role at Quillon Labs. The role calls for "
-        "Django. At Brightline Logistics, I built Django REST APIs used by 40 customers."
-    )
-    # A second piece of work, in the resume's own words
-    assert body.startswith("At Brightline Logistics, I helped the platform team add Redis caching")
-    assert last == (
-        "I would welcome the chance to discuss the Backend Engineer, Payments role and my work at "
-        "Brightline Logistics. Thank you for considering my application."
-    )
 
 
 async def test_a_letter_that_lost_its_work_tells_the_closest_lines() -> None:
-    result, _ = await write(*GOOD, wrong=["Brightline"])
+    result, _ = await write(*GOOD, wrong=["Brightline", "Pinecrest"])
 
     text = " ".join(p.text for p in result.cover_letter)
     assert "I built Django REST APIs for shipment tracking used by 40 enterprise customers" in text
@@ -438,28 +430,6 @@ async def test_a_letter_that_lost_its_work_tells_the_closest_lines() -> None:
     assert text.endswith("Thank you for considering my application.")
     # Only lines of the resume: every added claim has its source
     assert all(p.sources for p in result.cover_letter[:-1])
-
-
-async def test_what_the_company_does_outlives_the_work_it_introduced() -> None:
-    result, _ = await write(
-        *GOOD[:1],
-        (
-            "At Brightline Logistics, I moved nightly reports from cron jobs to Celery workers on "
-            "AWS.",
-            ["L4"],
-        ),
-        (
-            "Quillon Labs builds payment infrastructure for marketplaces, and the role calls for "
-            "PostgreSQL. At Brightline Logistics, I tuned 9 databases.",
-            ["L3"],
-        ),
-        *GOOD[2:],
-    )
-
-    assert result.cover_letter[1].text.startswith(
-        "Quillon Labs builds payment infrastructure for marketplaces. "
-    )
-    assert "The role calls for PostgreSQL" not in " ".join(p.text for p in result.cover_letter)
 
 
 def test_a_close_may_name_the_postings_own_project() -> None:
@@ -477,34 +447,6 @@ def test_a_close_may_name_the_postings_own_project() -> None:
         "the Kafka work I led for you",
     ):
         assert not job_words(f"I would like to discuss {said}.", posting, SHOWN)
-
-
-async def test_a_letter_about_one_job_tells_of_the_next() -> None:
-    one_job = GOOD[1][0].split(" At Pinecrest")[0]
-    result, _ = await write(GOOD[0], (one_job, ["L4"]), GOOD[2])
-
-    # It has two pieces of work, both at Brightline: the resume's other job, in its own words
-    body = [p.text for p in result.cover_letter]
-    assert "At Pinecrest Health, I maintained a Flask service for appointment reminders." in body
-    assert body[-1] == GOOD[-1][0]
-
-
-async def test_a_degree_doesnt_answer_what_the_company_builds() -> None:
-    result, _ = await write(
-        *GOOD[:1],
-        (
-            "Quillon Labs builds payment infrastructure for marketplaces. I earned a BS in "
-            "Computer Science from Lakeview State University in 2019.",
-            ["L8"],
-        ),
-        *GOOD[2:],
-    )
-
-    text = " ".join(p.text for p in result.cover_letter)
-    # It goes before the work code adds, and the degree comes after
-    assert "Quillon Labs builds payment infrastructure for marketplaces. " in text, text
-    assert "for marketplaces. I earned" not in text
-    assert text.index("I earned a BS") > text.index("for marketplaces")
 
 
 def test_an_acronym_of_the_resume_is_the_postings_words() -> None:
@@ -723,24 +665,6 @@ SHORT = [
 ]
 
 
-async def test_a_short_letter_of_a_full_resume_tells_more_that_the_job_asks_for() -> None:
-    result, _ = await write(*SHORT, resume=PLENTY)
-    text = " ".join(p.text for p in result.cover_letter)
-
-    assert "The role also calls for PostgreSQL." in text
-    assert "I added PostgreSQL indexes that halved the tracking page's load time" in text
-    # Redis is only a plus of the posting, and the rest shows nothing it asks for
-    for untold in ("Redis", "Grafana", "interns", "spreadsheets"):
-        assert untold not in text
-
-
-async def test_a_short_resume_isnt_told_whole() -> None:
-    result, _ = await write(*SHORT[:-2], SHORT[-1], resume=RESUME)
-    text = " ".join(p.text for p in result.cover_letter)
-
-    assert "also calls for" not in text
-
-
 async def test_a_need_stands_with_the_work_that_answers_it() -> None:
     result, _ = await write(
         *SHORT[:2],
@@ -754,17 +678,6 @@ async def test_a_need_stands_with_the_work_that_answers_it() -> None:
 
     alone = [p.text for p in result.cover_letter if p.text == "The role calls for Django services."]
     assert alone == []
-
-
-async def test_a_line_code_adds_doesnt_repeat_a_result() -> None:
-    result, _ = await write(
-        SHORT[0],
-        ("At Brightline Logistics, I sped a report up from 6 hours to 50 minutes.", ["L4"]),
-        SHORT[-1],
-    )
-    text = " ".join(p.text for p in result.cover_letter)
-
-    assert text.count("50 minutes") == 1
 
 
 async def test_a_sentence_that_only_names_the_job_again_goes() -> None:

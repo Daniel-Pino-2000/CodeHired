@@ -25,7 +25,7 @@ from codehired_agent.structured import CUT_OFF_MESSAGE
 from codehired_agent.tailor import RESUME_TOO_LARGE, TAILOR_SCHEMA, TailorError, tailor
 from tests.conftest import job_detail_json, job_json
 from tests.test_fit_check_endpoint import AgentFactory, make_agent
-from tests.test_tailor_endpoint import CHECKED, LETTER, mock_api, post
+from tests.test_tailor_endpoint import CHECKED, LETTER, NO_SECOND, mock_api, post
 
 __all__ = ["make_agent"]
 
@@ -243,7 +243,7 @@ async def test_a_request_too_large_gives_the_messages_back(
                 raise ProviderTooLarge
             return await super().complete(*args, **kwargs)
 
-    provider = TooLargeOnce([answer(LETTER), answer(CHECKED)])
+    provider = TooLargeOnce([answer(LETTER), NO_SECOND, answer(CHECKED)])
     agent = make_agent(provider, agent_chats_per_user_per_day=2)
 
     failed = await post(agent, "/agent/tailor")

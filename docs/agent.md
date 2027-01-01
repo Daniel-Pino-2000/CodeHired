@@ -540,7 +540,7 @@ It is a fixed workflow, not the chat loop (`codehired_agent/tailor.py`), each st
    replaces, `replaces` in the answer), a new line (`add`, placed `after` a line, or last under a
    role, education entry or section), and, from a reviewed resume only, the skills list as it
    should read (`skills`, at most one: reordered, or with a skill a line or an answer
-   shows; a skill the model leaves out goes back at the end, #393). The letter is asked for as a case for this candidate and this job (prompt v9 since #393, v10 since #405,
+   shows; a skill the model leaves out goes back at the end, #393). The letter is asked for as a case for this candidate and this job (prompt v11 since #407,
    [#349](https://github.com/Daniel-Pino-2000/CodeHired/issues/349)): see [the letter](#a-letter-that-makes-a-case-349).
    Still no "demonstrating..." tail, no adjective the line doesn't use, no years added up (#282).
 4. **Code checks** (`codehired_agent/claims.py`), per letter sentence and per suggestion: every
@@ -640,20 +640,47 @@ services, and at Hooli I built..."):
 - **A resume line keeps its verb.** A change that turns "Wrote Cypress tests" into "Cypress tests were
   written" is removed: it hides who did the work.
 
-**It stays a letter when something is removed** (`_whole_letter`). Code gives back what is missing,
-in words that claim nothing new: the opening ("I am applying for the X role at Y."), up to three of
-the resume's own lines as sentences when fewer than two about the candidate's work are left, up to
-two of the next closest job or project when the letter tells of only one, "The role calls for X and
-Y." with technologies both the posting and the letter's work name, and the close. When the work a
-sentence about the job introduced is removed, what the company does moves before other work, and a
-need goes. A letter under 200 words, of a resume that has plenty left, gets up to three more lines
-that show a technology the posting asks for (`_with_more_work`); at least half of the resume's lines
-always stay out. A short resume gives a short letter.
+**A letter the checks cut is asked for once more (#407, `letter_rewrite.py`).** What the checks leave
+is true, and often no letter: nothing about the company, one job of the three that matter. Code used
+to fill those gaps with stock sentences and the resume's own lines, and a letter of a long, dense
+resume read like a list. Now the model writes the whole letter again:
+
+- **Only when it is needed.** `Rewrite.faults` gives a letter points for what is wrong with it:
+  sentences code had to write, nothing about the company or the job, a sentence that lists facts,
+  lines copied from the resume, too little work, too few words for that resume, the work closest to
+  the job missing or not first, sentences removed. At 2 points (`WORTH_ASKING`) it is asked for
+  again, once. A letter that passes costs nothing more.
+- **With what it needs:** the resume's lines closest to the job, a few lines of the posting, what is
+  left of the first letter, each removed sentence with its reason, and what to put right. The
+  posting, the letter and the removed sentences are data between markers, and no line that speaks to
+  an AI or holds a link is among them.
+- **Checked like the first:** the same code checks and the same verifier. When code alone cut the
+  first letter too much, the second is asked for before the verifier's call, and one call reads both.
+  When the verifier cut it, the second letter costs a verifier call of its own.
+- **The better one is shown, whole,** by the same points without the removed sentences, which a
+  reader never sees. Never a mix. The first stays when neither is better.
+- **When it fails, the first letter stays:** a limit, a timeout, an unreadable answer, fewer than
+  7,000 tokens left in the tailoring's budget, or too little time. A second letter that the
+  verifier's call still has to follow is over 50 seconds after the start, and everything after 95:
+  the function stops at 120. It never waits for the minute's tokens longer than that
+  (`longest_wait` in `providers/retry.py`). The user still pays 2 messages.
+
+**Code fills only what a letter can't be without** (`_whole_letter`), when neither letter has it: the
+opening ("I am applying for the X role at Y."), up to three of the resume's own lines when no work is
+left, and the close.
+
+**What the company does, in plain words (#407).** Of "Acme is the country's leading shopping
+platform", a letter may say "Acme is a shopping platform" or "Acme builds a shopping platform": code
+cuts the praise (`without_praise`), and "builds", "runs" and "offers" stand for "is" when the posting
+says what the company is. Any other word the posting doesn't have still removes the sentence. An
+employer has one name in a letter (`one_name`: "Fennimore Rail" and not "Fennimore Rail + Logistics"
+two sentences later), a technical tag in brackets goes ("(granite4:tiny)"), and a clause after a
+semicolon is a sentence of its own.
 
 **Every sentence is a full one (#393, `sentences.py`).** Resume shorthand after a clause is cut ("I
 built the booking API in Go; token login, 18 tests, CI." keeps its first half), a list that belongs
 there gets its "and", "Built the API." gets its "I", and what has no subject and verb is removed.
-The page lists what was cut, and `_whole_letter` gives the letter back what it needs. The job's own title is never cut
+The page lists what was cut. The job's own title is never cut
 ("Software Engineer II - Payments"). "Real users", "in production" and the like need a line that says so
 (`claims_an_audience`): a line that says "used by 30 teachers" says it better. A posting's own voice
 ("You mentor other engineers") is removed too.
@@ -714,7 +741,7 @@ to the posting. Most of this is now code's to check, before the verifier:
   first-tool choice from 60% to 88%". Every number is the line's, but the eval only measured. Code
   reads what the sentence and the line each say brought the result. When a sentence credits an eval,
   a test or a benchmark and the line doesn't, or other work of the resume than the line's cause, the
-  resume's own line takes its place, or the sentence loses the result or goes. A cause the resume has
+  sentence loses the result or goes. A cause the resume has
   no words for is left to the prompt and the verifier.
 - **No tail, no added tool** (`without_tail`, `without_added_tools` in `claims.py`). A last clause
   no line says (", ensuring data consistency for analytics teams", ", demonstrating strong SQL
@@ -755,7 +782,8 @@ Limits: signed-in users only (401), a resume with text (422; locally, without up
 `AGENT_RESUME_PATH`), the per-IP rate limit, the day's token budget, `AGENT_TAILOR_TOKEN_BUDGET`
 (24,000) per tailoring, and on the hosted demo `AGENT_TAILOR_CHAT_UNITS` (2) of the user's daily
 chat messages, given back when it fails (#316). A tailoring costs about 5,000 to 7,500 tokens on `qwen3:8b`, 8,000 to 10,000 with a
-posting the fit check hasn't read yet (results in
+posting the fit check hasn't read yet, and 14,000 to 16,000 on Groq when the letter is written again
+(results in
 [agent_eval.md](agent_eval.md#tailoring-evaluation-135)).
 
 ### Strengthen my resume for my target roles (#135)

@@ -42,12 +42,15 @@ Privacy: the resume is personal data. Contact details never reach the model, and
 logs any of its text or the answers.
 """
 
+import asyncio
 import hashlib
+import logging
 import re
-from collections.abc import Callable, Sequence, Set
+import time
+from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -87,12 +90,24 @@ from codehired_agent.entries import (
     Entry,
     file_entries,
     is_placed,
+    name_pattern,
+    one_name,
     placed,
     said_plainly,
     structured_entries,
     without_place,
 )
 from codehired_agent.fitcheck import FitCheck
+from codehired_agent.letter_rewrite import (
+    ALL_SECONDS,
+    BEFORE_VERIFIER_SECONDS,
+    LEAST_SECONDS,
+    REWRITE_TOKENS,
+    WORTH_ASKING,
+    Metered,
+    Rewrite,
+    points,
+)
 from codehired_agent.letters import (
     BORROWED,
     FLAW_REASONS,
@@ -101,7 +116,6 @@ from codehired_agent.letters import (
     THANKS,
     Posting,
     Unit,
-    asks_for,
     borrowed,
     calls_to_action,
     check_job,
@@ -116,9 +130,9 @@ from codehired_agent.letters import (
     read_posting,
     tells_again,
     unknown_words,
-    what_it_does,
     without_empty_words,
     without_miscount,
+    without_tags,
 )
 from codehired_agent.models import (
     JobDetail,
@@ -128,10 +142,16 @@ from codehired_agent.models import (
     ReviewedResume,
 )
 from codehired_agent.periods import has_ended, in_past, present_as_past
-from codehired_agent.prompts import TAILOR_PROMPT_VERSION, tailor_prompt, tailor_verify_prompt
-from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, Usage
-from codehired_agent.providers.room import estimated_tokens
-from codehired_agent.results import WRONG_CAUSE, amounts, causes, without_result, wrong_cause
+from codehired_agent.prompts import (
+    TAILOR_PROMPT_VERSION,
+    letter_rewrite_prompt,
+    tailor_prompt,
+    tailor_verify_prompt,
+)
+from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, ProviderError, Usage
+from codehired_agent.providers.retry import longest_wait
+from codehired_agent.providers.room import estimated_tokens, prompt_tokens
+from codehired_agent.results import WRONG_CAUSE, wrong_cause
 from codehired_agent.resume_parse import Line, is_heading, wrapped_groups
 from codehired_agent.rewrites import (
     SAYS_TWICE,
@@ -164,6 +184,8 @@ from codehired_agent.tools.technologies import (
 )
 from codehired_agent.verbs import Correction, own_verbs
 
+logger = logging.getLogger(__name__)
+
 MAX_QUESTIONS = 8
 MAX_PARAGRAPHS = 5
 # Changes to lines (replaced or added), and one to the skills list
@@ -171,13 +193,8 @@ MAX_SUGGESTIONS = 10
 MAX_SKILLS = 60
 # The close comes on top of it: a letter of one page, 350 words or so at most (#349)
 MAX_LETTER_WORDS = 330
-# The lines of the resume code tells itself when the checks leave a letter with less work than this
-LEAST_WORK = 2
-# A letter of a resume with plenty to tell has at least this many words, from up to three more of
-# its lines that show what the posting asks for
-LEAST_LETTER_WORDS = 200
-MOST_ADDED = 3
-MOST_ABOUT_JOB = 2
+# The lines of the resume code tells itself when the checks leave a letter with no work at all
+MOST_LINES = 3
 MAX_ITEM_CHARS = 600
 # The structured resume's lines and headers the model reads; the file's lines stop at 120
 MAX_STRUCTURED_SOURCES = 160
@@ -278,6 +295,7 @@ ONLY_THE_JOB = "It says nothing of the job but its name."
 # The same work told twice in a short letter (#349)
 SAID_BEFORE = "The letter already says it."
 # What the job needs, with no work of the candidate's left to answer it (#349)
+TOO_LONG = "Left out to keep the letter to one page."
 NOTHING_ANSWERS = "The sentence about your work that it introduced was removed."
 # A letter sentence that leans on the one before ("It cut...", "My work there..."), now removed
 LEANS_ON_REMOVED = (
@@ -630,6 +648,10 @@ class ModelTailoring(BaseModel):
     suggestions: list[ModelSuggestion] = Field(default_factory=lambda: [])
 
 
+class ModelLetter(BaseModel):
+    cover_letter: list[ModelParagraph]
+
+
 class ModelItemCheck(BaseModel):
     id: str
     supported: bool
@@ -648,6 +670,13 @@ TAILOR_SCHEMA = JsonSchema(
     brief_when_tight=True,
     needs=3_000,
     shorter_answer="Give at most 4 changes and a letter of at most 200 words.",
+)
+# The second letter alone (#407)
+LETTER_SCHEMA = JsonSchema(
+    name="letter_rewrite",
+    schema=ModelLetter.model_json_schema(),
+    needs=3_000,
+    shorter_answer="Give a letter of at most 200 words.",
 )
 # With less room than `needs`, the verifier doesn't read the corrected wordings (#330)
 VERIFY_SCHEMA = JsonSchema(
@@ -725,6 +754,8 @@ class Tailoring(BaseModel):
     answers_used: int
     model: str
     prompt_version: str
+    # The model wrote the letter a second time, after the checks cut the first too much (#407)
+    letter_written_again: bool = False
     input_tokens: int
     output_tokens: int
     generated_at: str
@@ -1221,12 +1252,14 @@ async def tailor(
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     complete: bool = True,
     only_better: bool = True,
+    clock: Callable[[], float] = time.monotonic,
 ) -> Tailoring:
     """Tailors from the structured resume when the user reviewed one (`reviewed`), else from the
     file's lines. `profile_skills` (names, as the profile shows them) are background only: never
     a source. `complete`: False leaves a letter as the checks left it, for the evaluation of the
     checks. `only_better`: False keeps a true change that is no better than the line it replaces
     (#393), also for that evaluation. Raises `TailorError`, or the provider's `ProviderError`."""
+    started = clock()
     today = now().date()
     view = resume_view(resume_text, reviewed, today)
     answers = answer_sources((fact_label(f), f.answer) for f in facts)
@@ -1279,6 +1312,25 @@ async def tailor(
         closest=closest_entries(job, view),
         work_lines=work_lines(job, view),
         complete=complete,
+        rewrite=Rewrite(
+            system=letter_rewrite_prompt(structured=reviewed is not None),
+            resume=letter_lines(job, view),
+            answers=[f"{a.id}: {a.text}" for a in answers],
+            today=today_line(today),
+            posting=read,
+            lines=[s.text for s in (*view.sources, *answers)],
+            shown=named_skills("\n".join(s.text for s in (*view.sources, *answers))),
+            work=len(work_lines(job, view)),
+            closest=[
+                (e.name, name)
+                for e in letter_work(job, view)[:2]
+                if e.name and (name := name_pattern(e))
+            ],
+            clock=clock,
+            started=started,
+        )
+        if complete
+        else None,
         today=today,
         verify_intro=[
             f'The candidate is applying for this role: "{role}". Naming the role or the company,'
@@ -1301,6 +1353,7 @@ async def tailor(
         answers_used=len(answers),
         model=provider.model,
         prompt_version=TAILOR_PROMPT_VERSION,
+        letter_written_again=checked.written_again,
         input_tokens=checked.usage.input_tokens,
         output_tokens=checked.usage.output_tokens,
         generated_at=now().isoformat(timespec="seconds"),
@@ -1344,6 +1397,66 @@ class Checked:
     removed: list[Removed]
     sources: list[SourceLine]
     usage: Usage
+    # The letter is the model's second one (#407)
+    written_again: bool = False
+
+
+@dataclass(frozen=True)
+class _Draft:
+    """A letter of the model's after the code checks, before the verifier."""
+
+    # Its sentences' ids in the verifier's request: C1, C2..., or D1, D2... of a second letter
+    mark: str
+    written: Sequence[ModelParagraph]
+    sentences: list[_Sentence]
+    removed: list[Removed]
+
+    def item(self, number: int) -> str:
+        return f"{self.mark}{number + 1}"
+
+
+@dataclass(frozen=True)
+class _Letter:
+    """A draft put together: as the page shows it, and as the checks left it."""
+
+    paragraphs: list[LetterParagraph]
+    left: list[str]
+    removed: list[Removed]
+    # The sentences code wrote in it
+    filled: int
+
+
+# What the checks take out without a loss
+_SAYS_NOTHING_LOST = (SAID_BEFORE, SHORTHAND, ONLY_THE_JOB, NOTHING_ANSWERS, TOO_LONG)
+
+
+def _to_verify(
+    drafts: Sequence[_Draft], changes: Sequence[_Change]
+) -> tuple[list[_Item], list[_Item]]:
+    """What the verifier reads: the sentences and the changes that claim something, and apart,
+    their wordings with the verbs of the lines (#330).
+
+    A sentence that only names the job claims nothing to check: an 8B verifier still removed "I am
+    applying for the X role at Y" now and then (#205), and the sentence leaning on it too. A skills
+    list that only drops or reorders names claims nothing new either."""
+    items: list[_Item] = []
+    owned: list[_Item] = []
+    for draft in drafts:
+        for number, sentence in enumerate(draft.sentences):
+            if sentence.claims_nothing:
+                continue
+            items.append(_letter_item(draft.item(number), number, draft.sentences))
+            if (own := sentence.own) is not None and len(owned) < MAX_CORRECTED:
+                own.id = f"V{draft.item(number)}"
+                put = replace(sentence, text=own.correction.text, linked=own.linked)
+                owned.append(_letter_item(own.id, number, [*draft.sentences[:number], put]))
+    for number, change in enumerate(changes, 1):
+        if change.claim:
+            items.append(_Item(f"S{number}", change.claim, change.linked))
+        if (own := change.own) is not None and len(owned) < MAX_CORRECTED:
+            own.id = f"VS{number}"
+            owned.append(_Item(own.id, own.correction.text, own.linked))
+    return items, owned
 
 
 async def check_and_verify(
@@ -1363,6 +1476,7 @@ async def check_and_verify(
     closest: Sequence[str] = (),
     work_lines: Sequence[str] = (),
     complete: bool = False,
+    rewrite: Rewrite | None = None,
     goal: Goal | None = None,
     usage: Usage,
     token_budget: int,
@@ -1383,7 +1497,16 @@ async def check_and_verify(
     the ids of the roles and projects closest to the job, closest first, for a letter that lost the
     paragraph it led with (#330);
     `complete`: a letter the checks left without an opening, a body or a close gets code's own, its
-    body from `work_lines`, the bullets closest to the job (#349)."""
+    body from `work_lines`, the bullets closest to the job (#349); `rewrite`: how the model is asked
+    once more for a letter the checks cut too much (#407)."""
+    meter = Metered(provider)
+
+    def spent() -> Usage:
+        return Usage(
+            usage.input_tokens + meter.used.input_tokens,
+            usage.output_tokens + meter.used.output_tokens,
+        )
+
     # The page shows each line as the user wrote it
     as_written = {s.id: s.text for s in [*view.sources, *answers]}
     view, answers = plain_view(view), plain_sources(answers)
@@ -1442,26 +1565,6 @@ async def check_and_verify(
         if check.reason:
             return None
         return _Sentence(-1, check.text, check.linked, about=entry)
-
-    def credited_right(
-        sentence: str, cause: str, cited: Sequence[Source]
-    ) -> tuple[str, list[Source]] | None:
-        """For a sentence that credits a result to the wrong thing (#405): the line that gives the
-        result, in its own words, or the sentence without the result when it tells more than that
-        line. None when neither is a whole sentence."""
-        counts = {n for c in causes(sentence) if c.words == cause for n in c.counts}
-        giving = [s for s in view.sources if counts and counts <= amounts(s.text)]
-        cut = without_result(sentence)
-        whole = cut != sentence and not (
-            broken(sentence, cut, every_text)
-            or _not_for_a_letter(cut, cited, posting, every)
-            or check_sentence(cut, cited, []).reason
-        )
-        line = next((own for s in giving if (own := own_line(s.id)) is not None), None)
-        more = content_words(cut) - content_words(line.text) if line else set[str]()
-        if line is not None and not (whole and len(more) > 4):
-            return line.text, line.linked
-        return (cut, []) if whole else None
 
     def check_sentence(
         sentence: str, cited: Sequence[Source], about: Sequence[Entry]
@@ -1573,119 +1676,130 @@ async def check_and_verify(
                 return _CodeCheck(text, linked, REPEATS_LINES, own_line_better=True)
         return _CodeCheck(text, linked)
 
-    removed: list[Removed] = []
-    # The letter's sentences and the suggestions that pass the code checks
-    sentences: list[_Sentence] = []
-    # The sentence before, as written, when it passed: its place in `sentences`
-    previous: int | None = None
-    written = 0
-    # The role or project the letter is speaking of, as a reader would take it (#318)
-    speaking_of: list[Entry] = []
-    for index, paragraph in enumerate(_paragraphs(letter)):
-        _, cited = _cited(paragraph.sources, by_id, view.parents)
-        # Source ids belong in `sources`, not in the letter's text
-        text = SOURCE_IDS.sub("", paragraph.text[: MAX_ITEM_CHARS * 4])
-        for unit in _units(text, posting, entries, [s.text for s in every], removed):
-            sentence = unit.text
-            written += 1
-            # The half of a sentence follows the other half, when that one is still there
-            follows = previous if unit.join else None
-            if unit.kind == "job" and posting is not None:
-                told = check_job(sentence, posting, shown)
-                reason = told.reason or ("" if told.specific else ONLY_THE_JOB)
-                if reason := reason or left_broken(sentence, told.text):
+    def check_letter(paragraphs: Sequence[ModelParagraph], mark: str) -> _Draft:
+        """A letter's sentences that pass the code checks, and the others with the reason."""
+        removed: list[Removed] = []
+        sentences: list[_Sentence] = []
+        # The sentence before, as written, when it passed: its place in `sentences`
+        previous: int | None = None
+        written = 0
+        # The role or project the letter is speaking of, as a reader would take it (#318)
+        speaking_of: list[Entry] = []
+        for index, paragraph in enumerate(_paragraphs(paragraphs)):
+            _, cited = _cited(paragraph.sources, by_id, view.parents)
+            # Source ids belong in `sources`, not in the letter's text
+            text = SOURCE_IDS.sub("", paragraph.text[: MAX_ITEM_CHARS * 4])
+            for unit in _units(text, posting, entries, [s.text for s in every], removed):
+                sentence = unit.text
+                written += 1
+                # The half of a sentence follows the other half, when that one is still there
+                follows = previous if unit.join else None
+                if unit.kind == "job" and posting is not None:
+                    told = check_job(sentence, posting, shown)
+                    reason = told.reason or ("" if told.specific else ONLY_THE_JOB)
+                    if reason := reason or left_broken(sentence, told.text):
+                        removed.append(
+                            Removed(part="cover_letter", text=sentence, reason=reason, by="code")
+                        )
+                        previous = None
+                        continue
+                    sentences.append(
+                        _Sentence(
+                            index,
+                            told.text,
+                            [],
+                            job=True,
+                            posting=told.lines,
+                            unit=unit,
+                            follows=follows,
+                        )
+                    )
+                    previous = len(sentences) - 1
+                    continue
+                leans = written > 1 and leans_on_previous(sentence)
+                if leans and previous is None:
+                    removed.append(
+                        Removed(
+                            part="cover_letter", text=sentence, reason=LEANS_ON_REMOVED, by="code"
+                        )
+                    )
+                    continue
+                names_job = unit.kind == "apply"
+                wrong, apart = "", False
+                spoke_of = speaking_of
+                before = sentences[previous].text if leans and previous is not None else ""
+                if not names_job and (cause := wrong_cause(sentence, every_text, before)):
+                    reason = WRONG_CAUSE.format(words=cause)
                     removed.append(
                         Removed(part="cover_letter", text=sentence, reason=reason, by="code")
+                    )
+                    previous = None
+                    continue
+                as_given = sentence
+                if not names_job:
+                    if posting is not None:
+                        sentence = without_tags(in_project(sentence))
+                        sentence = without_empty_words(sentence, [s.text for s in every])
+                    wrong = _not_for_a_letter(sentence, cited, posting, every)
+                if not names_job and not wrong:
+                    sentence, speaking_of, wrong, apart = _in_its_place(
+                        sentence, entries, view, speaking_of, answers, letter_extra, leans=leans
+                    )
+                    wrong = wrong or left_broken(as_given, sentence)
+                if wrong:
+                    removed.append(
+                        Removed(part="cover_letter", text=sentence, reason=wrong, by="code")
+                    )
+                    previous = None
+                    continue
+                check = check_sentence(sentence, cited, speaking_of)
+                own = None
+                if not names_job and (check.overstated or not check.reason):
+                    own = own_wording(check.text, check.linked, speaking_of)
+                if own is not None:
+                    # The corrected sentence is checked as if the model had written it
+                    put, about, wrong, moved = _in_its_place(
+                        own.text, entries, view, spoke_of, answers, letter_extra, leans=leans
+                    )
+                    again = check_sentence(put, cited, about)
+                    whole = not left_broken(check.text, own.text)
+                    if (
+                        not whole
+                        or wrong
+                        or again.reason
+                        or again.text != own.text
+                        or moved != apart
+                    ):
+                        own = None
+                    elif check.overstated:
+                        check, own = again, None
+                    else:
+                        own = _Own(own, again.linked)
+                sentence, linked = check.text, check.linked
+                if check.reason:
+                    removed.append(
+                        Removed(part="cover_letter", text=sentence, reason=check.reason, by="code")
                     )
                     previous = None
                     continue
                 sentences.append(
                     _Sentence(
                         index,
-                        told.text,
-                        [],
-                        job=True,
-                        posting=told.lines,
+                        sentence,
+                        linked,
+                        previous if leans else None,
+                        names_job=names_job,
+                        about=None if names_job else _subject(sentence, linked, entries),
+                        apart=apart,
+                        own=own,
                         unit=unit,
                         follows=follows,
                     )
                 )
                 previous = len(sentences) - 1
-                continue
-            leans = written > 1 and leans_on_previous(sentence)
-            if leans and previous is None:
-                removed.append(
-                    Removed(part="cover_letter", text=sentence, reason=LEANS_ON_REMOVED, by="code")
-                )
-                continue
-            names_job = unit.kind == "apply"
-            wrong, apart = "", False
-            spoke_of = speaking_of
-            before = sentences[previous].text if leans and previous is not None else ""
-            if not names_job and (cause := wrong_cause(sentence, every_text, before)):
-                reason = WRONG_CAUSE.format(words=cause)
-                removed.append(
-                    Removed(part="cover_letter", text=sentence, reason=reason, by="code")
-                )
-                put_right = None if leans else credited_right(sentence, cause, cited)
-                if put_right is None:
-                    previous = None
-                    continue
-                sentence, cited = put_right[0], put_right[1] or cited
-            as_given = sentence
-            if not names_job:
-                if posting is not None:
-                    sentence = without_empty_words(in_project(sentence), [s.text for s in every])
-                wrong = _not_for_a_letter(sentence, cited, posting, every)
-            if not names_job and not wrong:
-                sentence, speaking_of, wrong, apart = _in_its_place(
-                    sentence, entries, view, speaking_of, answers, letter_extra, leans=leans
-                )
-                wrong = wrong or left_broken(as_given, sentence)
-            if wrong:
-                removed.append(Removed(part="cover_letter", text=sentence, reason=wrong, by="code"))
-                previous = None
-                continue
-            check = check_sentence(sentence, cited, speaking_of)
-            own = None
-            if not names_job and (check.overstated or not check.reason):
-                own = own_wording(check.text, check.linked, speaking_of)
-            if own is not None:
-                # The corrected sentence is checked as if the model had written it
-                put, about, wrong, moved = _in_its_place(
-                    own.text, entries, view, spoke_of, answers, letter_extra, leans=leans
-                )
-                again = check_sentence(put, cited, about)
-                whole = not left_broken(check.text, own.text)
-                if not whole or wrong or again.reason or again.text != own.text or moved != apart:
-                    own = None
-                elif check.overstated:
-                    check, own = again, None
-                else:
-                    own = _Own(own, again.linked)
-            sentence, linked = check.text, check.linked
-            if check.reason:
-                removed.append(
-                    Removed(part="cover_letter", text=sentence, reason=check.reason, by="code")
-                )
-                previous = None
-                continue
-            sentences.append(
-                _Sentence(
-                    index,
-                    sentence,
-                    linked,
-                    previous if leans else None,
-                    names_job=names_job,
-                    about=None if names_job else _subject(sentence, linked, entries),
-                    apart=apart,
-                    own=own,
-                    unit=unit,
-                    follows=follows,
-                )
-            )
-            previous = len(sentences) - 1
+        return _Draft(mark, paragraphs, sentences, removed)
 
+    removed: list[Removed] = []
     changes: list[_Change] = []
     skills_seen = False
     for suggestion in suggestions:
@@ -1767,52 +1881,58 @@ async def check_and_verify(
             _Change(kind, check.text, why, check.linked, replaces=replaces, after=after, own=own)
         )
 
-    # A sentence that only names the job claims nothing to check: an 8B verifier still removed
-    # "I am applying for the X role at Y" now and then (#205), and the sentence leaning on it too
-    items = [_letter_item(n, sentences) for n, s in enumerate(sentences) if not s.claims_nothing]
-    # A skills list that only drops or reorders names claims nothing new: no check to make
-    items += [_Item(f"S{i}", c.claim, c.linked) for i, c in enumerate(changes, 1) if c.claim]
-    # The corrected wordings, in the same call (#330): a call of their own would be one more of the
-    # day's requests, and often another minute's wait
-    corrected: list[_Item] = []
-    for number, one in [*enumerate(sentences), *enumerate(changes)]:
-        if one.own is None or len(corrected) >= MAX_CORRECTED:
-            continue
-        one.own.id = f"V{len(corrected) + 1}"
-        text = one.own.correction.text
-        if isinstance(one, _Sentence):
-            put = replace(one, text=text, linked=one.own.linked)
-            item = _letter_item(number, [*sentences[:number], put])
-            corrected.append(replace(item, id=one.own.id))
-        else:
-            corrected.append(_Item(one.own.id, text, one.own.linked))
     verdicts: dict[str, ModelItemCheck] = {}
 
-    def ask(asked: Sequence[_Item]) -> list[Message]:
-        request = _verify_request([today_line(today), *verify_intro], asked, view)
-        return [
-            Message(role="system", content=tailor_verify_prompt()),
-            Message(role="user", content=request),
-        ]
+    async def verify(
+        items: Sequence[_Item], owned: Sequence[_Item], least: Sequence[_Item] = ()
+    ) -> bool:
+        """The verifier's verdict on each item. `owned`: the corrected wordings, in the same call
+        (#330): one of their own would be one more of the day's requests, and often another
+        minute's wait. They are left out first when the request leaves the answer too little room,
+        then everything but `least`."""
+        if not items:
+            return True
 
-    if items:
-        verification, usage = await ask_json(
-            provider,
-            ask([*items, *corrected]),
+        def ask(asked: Sequence[_Item]) -> list[Message]:
+            request = _verify_request([today_line(today), *verify_intro], asked, view)
+            return [
+                Message(role="system", content=tailor_verify_prompt()),
+                Message(role="user", content=request),
+            ]
+
+        whole = ask([*items, *owned])
+        fewer = [*([items] if owned else []), *([least] if least else [])]
+
+        def shorter(missing: int) -> list[Message]:
+            tokens = prompt_tokens(whole, VERIFY_SCHEMA)
+            for asked in fewer[:-1]:
+                if tokens - prompt_tokens(ask(asked), VERIFY_SCHEMA) >= missing:
+                    return ask(asked)
+            return ask(fewer[-1])
+
+        verification, _ = await ask_json(
+            meter,
+            whole,
             VERIFY_SCHEMA,
             ModelVerification,
-            usage,
+            spent(),
             token_budget,
             "The check of the tailored text could not be completed, so nothing is shown. "
             "Try again in a moment.",
             error=TailorError,
             over_budget=OVER_BUDGET,
             too_large=RESUME_TOO_LARGE,
-            shorter=(lambda _: ask(items)) if corrected else None,
+            shorter=shorter if fewer else None,
         )
-        verdicts = {v.id.strip(): v for v in verification.items}
+        verdicts.update({v.id.strip(): v for v in verification.items})
+        return True
 
-    def confirmed(item_id: str, part: Literal["cover_letter", "suggestion"], text: str) -> bool:
+    def confirmed(
+        item_id: str,
+        part: Literal["cover_letter", "suggestion"],
+        text: str,
+        removed: list[Removed],
+    ) -> bool:
         verdict = verdicts.get(item_id)
         if verdict is not None and verdict.supported:
             return True
@@ -1832,62 +1952,149 @@ async def check_and_verify(
             return False
         return again.supported and own.correction.answers(verdict.unsupported)
 
-    words = 0
-    kept: set[int] = set()
-    letter_sentences: list[_Sentence] = []
-    for number, sentence in enumerate(sentences):
-        if sentence.before is not None and sentence.before not in kept:
-            removed.append(
-                Removed(part="cover_letter", text=sentence.text, reason=LEANS_ON_REMOVED, by="code")
-            )
-            continue
-        if sentence.own and verb_only(f"C{number + 1}", sentence.own):
-            sentence = replace(
-                sentence, text=sentence.own.correction.text, linked=sentence.own.linked
-            )
-        elif not sentence.claims_nothing and not confirmed(
-            f"C{number + 1}", "cover_letter", sentence.text
-        ):
-            continue
-        told = [s.text for s in letter_sentences if _is_work(s)]
-        if posting is not None and _is_work(sentence) and says_again(sentence.text, told):
-            removed.append(
-                Removed(part="cover_letter", text=sentence.text, reason=SAID_BEFORE, by="code")
-            )
-            continue
-        words += len(sentence.text.split())
-        if words > MAX_LETTER_WORDS and not closes(sentence.text):
-            removed.append(
-                Removed(
-                    part="cover_letter",
-                    text=sentence.text,
-                    reason="Left out to keep the letter to one page.",
-                    by="code",
+    def put_together(draft: _Draft, trust: bool = False) -> _Letter:
+        """The letter of a draft, with what the verifier confirmed of it. `trust`: with all of it,
+        to see before the verifier's call whether the letter is worth one."""
+        removed = [*draft.removed]
+        words = 0
+        kept: set[int] = set()
+        letter_sentences: list[_Sentence] = []
+        for number, sentence in enumerate(draft.sentences):
+            if sentence.before is not None and sentence.before not in kept:
+                removed.append(
+                    Removed(
+                        part="cover_letter", text=sentence.text, reason=LEANS_ON_REMOVED, by="code"
+                    )
                 )
-            )
-            continue
-        kept.add(number)
-        letter_sentences.append(replace(sentence, number=number))
+                continue
+            if not trust and sentence.own and verb_only(draft.item(number), sentence.own):
+                sentence = replace(
+                    sentence, text=sentence.own.correction.text, linked=sentence.own.linked
+                )
+            elif not (trust or sentence.claims_nothing) and not confirmed(
+                draft.item(number), "cover_letter", sentence.text, removed
+            ):
+                continue
+            told = [s.text for s in letter_sentences if _is_work(s)]
+            if posting is not None and _is_work(sentence) and says_again(sentence.text, told):
+                removed.append(
+                    Removed(part="cover_letter", text=sentence.text, reason=SAID_BEFORE, by="code")
+                )
+                continue
+            words += len(sentence.text.split())
+            if words > MAX_LETTER_WORDS and not closes(sentence.text):
+                removed.append(
+                    Removed(
+                        part="cover_letter",
+                        text=sentence.text,
+                        reason=TOO_LONG,
+                        by="code",
+                    )
+                )
+                continue
+            kept.add(number)
+            letter_sentences.append(replace(sentence, number=number))
 
-    company: _Sentence | None = None
-    if posting is not None:
-        letter_sentences, unanswered = _answered(letter_sentences)
-        if complete and not any(s.job for s in letter_sentences):
-            # What the company does can stand before other work; what the role needs can't
-            for sentence in unanswered:
-                if does := what_it_does(sentence.text, posting, shown):
-                    company = _Sentence(-1, does.text, [], job=True, posting=does.lines)
-                    unanswered = [s for s in unanswered if s is not sentence]
-                    break
-        removed += [
-            Removed(part="cover_letter", text=s.text, reason=NOTHING_ANSWERS, by="code")
-            for s in unanswered
-        ]
+        if posting is not None:
+            letter_sentences, unanswered = _answered(letter_sentences)
+            removed += [
+                Removed(part="cover_letter", text=s.text, reason=NOTHING_ANSWERS, by="code")
+                for s in unanswered
+            ]
+        groups = _regrouped(letter_sentences, in_paragraphs=len(draft.written) <= MAX_PARAGRAPHS)
+        groups = _closest_first(groups, entries, closest)
+        left = [_letter_paragraph(paragraph, entries) for paragraph in groups]
+        filled = 0
+        # Also when nothing the model wrote was left, but not when it wrote no letter
+        if complete and posting is not None and draft.written:
+            groups, filled = _whole_letter(groups, posting, entries, [*map(own_line, work_lines)])
+        paragraphs = [_letter_paragraph(p, entries) for p in groups]
+        for paragraph, text in zip(
+            paragraphs, one_name([p.text for p in paragraphs], entries, letter_extra), strict=True
+        ):
+            paragraph.text = text
+        return _Letter(paragraphs, [p.text for p in left], removed, filled)
+
+    asked_again = False
+
+    async def written_again(first: _Letter, until: float) -> _Draft | None:
+        """The model's second letter, when the first is worth one call more and there is the time
+        and the tokens for it. Asked for once: when it fails, the first letter stays (#407)."""
+        nonlocal asked_again
+        if rewrite is None or asked_again or spent().total + REWRITE_TOKENS > token_budget:
+            return None
+        matters = [r for r in first.removed if r.reason not in _SAYS_NOTHING_LOST]
+        faults = rewrite.faults(first.left, first.filled, len(matters))
+        if points(faults) < WORTH_ASKING:
+            return None
+        if rewrite.seconds_left(until) < LEAST_SECONDS:
+            return None
+        asked_again = True
+        asked = rewrite.messages(first.left, [(r.text, r.reason) for r in matters], faults)
+        answer = await in_time(
+            ask_json(
+                meter,
+                asked,
+                LETTER_SCHEMA,
+                ModelLetter,
+                spent(),
+                token_budget,
+                UNREADABLE,
+                error=TailorError,
+                over_budget=OVER_BUDGET,
+                too_large=RESUME_TOO_LARGE,
+            ),
+            until,
+        )
+        second = answer[0].cover_letter if answer else []
+        return check_letter(second, "D") if any(p.text.strip() for p in second) else None
+
+    async def in_time[T](call: Coroutine[Any, Any, T], until: float) -> T | None:
+        """What the call gives, or None when it fails or isn't there in time."""
+        seconds = rewrite.seconds_left(until) if rewrite else 0.0
+        if seconds < LEAST_SECONDS:
+            call.close()
+            return None
+        # A wait that leaves the call no time isn't worth starting
+        token = longest_wait.set(seconds - LEAST_SECONDS / 2)
+        try:
+            async with asyncio.timeout(seconds):
+                return await call
+        except (TailorError, ProviderError, TimeoutError) as exc:
+            logger.info("The letter was not written again (%s)", type(exc).__name__)
+            return None
+        finally:
+            longest_wait.reset(token)
+
+    def points_of(one: _Letter) -> int:
+        assert rewrite is not None
+        return points(rewrite.faults([p.text for p in one.paragraphs], one.filled))
+
+    drafts = [check_letter(letter, "C")]
+    # A letter that code cut too much is written again before the verifier's call, which then reads
+    # both: a request and a wait less than asking it twice (#407)
+    again = await written_again(put_together(drafts[0], trust=True), BEFORE_VERIFIER_SECONDS)
+    drafts += [again] if again else []
+    # With no room for both letters, the verifier reads the first
+    least = _to_verify(drafts[:1], changes)[0] if again else []
+    await verify(*_to_verify(drafts, changes), least)
+    letters = [put_together(d) for d in drafts]
+    if (
+        again is None
+        and (again := await written_again(letters[0], ALL_SECONDS))
+        # What the verifier took out took a call more
+        and await in_time(verify(*_to_verify([again], [])), ALL_SECONDS)
+    ):
+        letters.append(put_together(again))
+    # The better of the two, whole. The first when neither is
+    chosen = min(letters, key=points_of) if len(letters) > 1 else letters[0]
+    removed = [*chosen.removed, *removed]
+
     kept_suggestions: list[Suggestion] = []
     for number, change in enumerate(changes, 1):
         if change.own and verb_only(f"S{number}", change.own):
             change = replace(change, text=change.own.correction.text, linked=change.own.linked)
-        elif change.claim and not confirmed(f"S{number}", "suggestion", change.claim):
+        elif change.claim and not confirmed(f"S{number}", "suggestion", change.claim, removed):
             if change.kind != "skills":
                 continue
             # The skills it adds go; the order and the names it dropped can stay
@@ -1896,13 +2103,7 @@ async def check_and_verify(
                 continue
         kept_suggestions.append(change.suggestion(f"S{len(kept_suggestions) + 1}"))
 
-    groups = _regrouped(letter_sentences, in_paragraphs=len(letter) <= MAX_PARAGRAPHS)
-    groups = _closest_first(groups, entries, closest)
-    # Also when nothing the model wrote was left, but not when it wrote no letter
-    if complete and posting is not None and letter:
-        lines = [*map(own_line, work_lines)]
-        groups = _whole_letter(groups, posting, entries, lines, company)
-    kept_letter = [_letter_paragraph(paragraph, entries) for paragraph in groups]
+    kept_letter = chosen.paragraphs
     # With the line or header a new line goes after, so the page can check it is still there
     cited_ids = {i for p in kept_letter for i in p.sources} | {
         i for s in kept_suggestions for i in [*s.sources, s.after] if i
@@ -1916,7 +2117,8 @@ async def check_and_verify(
             for s in every
             if s.id in cited_ids
         ],
-        usage=usage,
+        usage=spent(),
+        written_again=chosen is not letters[0],
     )
 
 
@@ -2283,44 +2485,24 @@ def _whole_letter(
     posting: Posting,
     entries: Entries,
     lines: Sequence[_Sentence | None],
-    company: _Sentence | None = None,
-) -> list[list[_Sentence]]:
-    """The letter with what the checks took from it, or the model left out, in code's own words
-    (#349): the job applied for, the work closest to it, what the job asks for, a close with a
-    call to action. `company`: what the model said the company does, when the work it introduced was
-    removed. All of it is the job's name, the resume's own lines and the posting's own
-    technologies, so there is nothing to verify."""
+) -> tuple[list[list[_Sentence]], int]:
+    """The last resort for a letter without an opening, a body or a close (#349, #407): code's own,
+    from the job's name and the resume's own lines, so there is nothing to verify. And how many
+    sentences that took."""
     ending = groups[-1] if groups else []
     close = [s for s in ending if closes(s.text)]
     body = [g for g in [*groups[:-1], [s for s in ending if not closes(s.text)]] if g]
-    apply = next((s for g in body for s in g if s.names_job), None)
-    if apply is None:
-        apply = _Sentence(-1, opening(posting), [], names_job=True)
-        body = [[apply], *body]
-
-    # A line the letter cites but tells little of can still be told
-    spare = _untold(body, lines)
-    missing = LEAST_WORK - sum(_is_work(s) for g in body for s in g)
-    told = {s.about.id for g in body for s in g if _is_work(s) and s.about}
-    if missing > 0:
-        more = spare[: missing + 1]
-    else:
-        # A letter about one job or project, of a resume that has more: the next closest
-        others = [s for s in spare if s.about and s.about.id not in told] if len(told) == 1 else []
-        more = [s for s in others if s.about == others[0].about][:2]
-    if more:
-        # Before the degree, when it comes last
-        at = len(body)
-        while at > 1 and not any(_is_work(s) or s.job for s in body[at - 1]):
-            at -= 1
-        body.insert(at, more)
+    filled = 0
+    if not any(s.names_job for g in body for s in g):
+        body = [[_Sentence(-1, opening(posting), [], names_job=True)], *body]
+        filled += 1
+    if not any(_is_work(s) for g in body for s in g):
+        work = [s for s in lines if s is not None][:MOST_LINES]
+        body[1:1] = [work] if work else []
+        filled += len(work)
     # The strongest work comes straight after the opening, not in a paragraph of its own
-    if len(body) > 1 and body[0] == [apply] and any(_is_work(s) for s in body[1]):
-        body[:2] = [[apply, *body[1]]]
-
-    if not any(s.job for g in body for s in g):
-        body = _with_the_need(body, posting, company)
-    body = _with_more_work(body, posting, lines)
+    if len(body) > 1 and all(s.names_job for s in body[0]) and any(_is_work(s) for s in body[1]):
+        body[:2] = [[*body[0], *body[1]]]
     # What the job needs stands with the work that answers it, not in a paragraph of its own
     for n in range(len(body) - 2, 0, -1):
         if all(s.job for s in body[n]):
@@ -2331,86 +2513,12 @@ def _whole_letter(
         name = about.name if about else ""
         where = f"on {name}" if about and about.is_project else f"at {name}"
         close.insert(0, _Sentence(-1, closing(posting, where if name else ""), []))
+        filled += 1
         if not any(s.text.lower().startswith("thank") for s in close):
             close.append(_Sentence(-1, THANKS, []))
     while len(body) >= MAX_PARAGRAPHS:
         body[-2:] = [[*body[-2], *body[-1]]]
-    return [*body, close]
-
-
-def _is_new(text: str, said: Set[str]) -> bool:
-    words = content_words(text)
-    return len(words & said) < len(words) / 2
-
-
-def _untold(
-    body: Sequence[Sequence[_Sentence]], lines: Sequence[_Sentence | None]
-) -> list[_Sentence]:
-    """The resume's lines that would tell the letter's reader something new."""
-    told = [s.text for g in body for s in g if not s.claims_nothing]
-    said = content_words(" ".join(told))
-    return [
-        s
-        for s in lines
-        if s is not None and _is_new(s.text, said) and not tells_again(s.text, told)
-    ]
-
-
-def _with_more_work(
-    body: list[list[_Sentence]], posting: Posting, lines: Sequence[_Sentence | None]
-) -> list[list[_Sentence]]:
-    """A letter too short for the resume it is of, with the closest lines it hasn't told that show
-    a technology the posting asks for, each beside the work of the same job. At least half of the
-    resume's lines stay out: a letter isn't the resume again."""
-    known = [s for s in lines if s is not None]
-    body = [[*g] for g in body]
-    for _ in range(MOST_ADDED):
-        text = " ".join(s.text for g in body for s in g)
-        if len(text.split()) >= LEAST_LETTER_WORDS:
-            break
-        spare = _untold(body, known)
-        shown = set(named_skills(text))
-        # One that shows a technology the letter hasn't named says more than another of the same
-        close = [s for s in spare if asks_for(posting, s.text)]
-        close.sort(key=lambda s: not (set(named_skills(s.text)) & posting.technologies) - shown)
-        if not close or 2 * (len(spare) - 1) < len(known):
-            break
-        line = close[0]
-        beside = [n for n, g in enumerate(body) if any(s.about == line.about for s in g)]
-        need = asks_for(posting, line.text)
-        new = need is not None and not set(named_skills(need[0])) & shown
-        added = [line]
-        if need and new and sum(s.job for g in body for s in g) < MOST_ABOUT_JOB:
-            words = need[0].replace("The role calls for", "The role also calls for", 1)
-            added.insert(0, _Sentence(-1, words, [], job=True, posting=need[1]))
-        if beside:
-            body[beside[-1]] += added
-        else:
-            at = len(body)
-            while at > 1 and not any(_is_work(s) or s.job for s in body[at - 1]):
-                at -= 1
-            body.insert(at, added)
-    return body
-
-
-def _with_the_need(
-    body: list[list[_Sentence]], posting: Posting, company: _Sentence | None = None
-) -> list[list[_Sentence]]:
-    """The letter with what the company does and the role calls for, before the first work that
-    shows it."""
-    for n in [*range(1, len(body)), 0]:
-        group = body[n]
-        at = next((i for i, s in enumerate(group) if _is_work(s) and s.before is None), None)
-        if at is None or (at > 0 and not group[at - 1].names_job):
-            continue
-        need = asks_for(posting, " ".join(s.text for s in group if _is_work(s)))
-        if need is None and company is None:
-            continue
-        said = [company] if company else []
-        if need is not None:
-            said.append(_Sentence(group[at].paragraph, need[0], [], job=True, posting=need[1]))
-        return [*body[:n], [*group[:at], *said, *group[at:]], *body[n + 1 :]]
-    return body
+    return [*body, close], filled
 
 
 def _closest_first(
@@ -2478,7 +2586,12 @@ def _letter_paragraph(sentences: Sequence[_Sentence], entries: Entries) -> Lette
             sources += [s.id for s in sentence.linked if s.id not in sources]
         posting += [line for line in sentence.posting if line not in posting]
         before, last = about, sentence
-    return LetterParagraph(text=" ".join(texts), sources=sources, posting=posting)
+    # After a semicolon stands a clause by now (sentences.py): in a letter, a sentence (#407)
+    text = _SEMICOLON.sub(lambda m: f". {m['next'].upper()}", " ".join(texts))
+    return LetterParagraph(text=text, sources=sources, posting=posting)
+
+
+_SEMICOLON = re.compile(r";\s+(?P<next>\w)(?![^()]*\))")
 
 
 def _cited(
@@ -2551,15 +2664,15 @@ def background_skills(skills: Sequence[str]) -> list[str]:
     return kept
 
 
-def _letter_item(number: int, sentences: Sequence[_Sentence]) -> _Item:
+def _letter_item(item_id: str, number: int, sentences: Sequence[_Sentence]) -> _Item:
     """The verifier's item for a letter sentence. One that leans on the sentence before comes
     with it, and with its sources: "It cut load time by 30%" is checked as what "it" is."""
     sentence = sentences[number]
     if sentence.before is None:
-        return _Item(f"C{number + 1}", sentence.text, sentence.linked)
+        return _Item(item_id, sentence.text, sentence.linked)
     before = sentences[sentence.before]
     sources = [*sentence.linked, *(s for s in before.linked if s not in sentence.linked)]
-    return _Item(f"C{number + 1}", sentence.text, sources, before.text)
+    return _Item(item_id, sentence.text, sources, before.text)
 
 
 def _source_line(source: Source, sources: Sequence[Source], view: ResumeView) -> str:
@@ -2645,6 +2758,31 @@ def _generate_request(
     return "\n".join(parts)
 
 
+def letter_work(job: JobDetail, view: ResumeView) -> list[Entry]:
+    """The jobs and projects a letter should tell of: those of the lines closest to the posting."""
+    entries = Entries(view.entries, view.sources)
+    found = dict.fromkeys(e.id for i in work_lines(job, view) if (e := entries.of(i)))
+    return [e for i in [*found][:MAX_LETTER_WORK] for e in view.entries if e.id == i]
+
+
+def letter_lines(job: JobDetail, view: ResumeView) -> list[str]:
+    """The resume's lines a second letter is written from (#407): those closest to the posting, of
+    up to three jobs and projects, with what each is under and the candidate's education. Fewer
+    lines than the first letter had: the model picks less, and mixes up less."""
+    wanted = {i for e in view.entries if e.kind == "education" for i in e.ids}
+    closest = work_lines(job, view)
+    for entry in letter_work(job, view):
+        lines = [line for line in closest if line in entry.ids][:MAX_LETTER_LINES]
+        wanted |= {entry.id, *entry.header, *lines, *_above(lines[0], view.parents)}
+    return [
+        "The candidate's lines to write from, those closest to the job (each under its job, project"
+        " or school):",
+        RESUME_START,
+        *(row for row in view.listing if row.strip().partition(":")[0] in wanted),
+        RESUME_END,
+    ]
+
+
 def late_lines(ids: Sequence[str], view: ResumeView, goal: Goal) -> str:
     """What the model is told of the lines another order of words could make better, so it leaves
     the others alone (#393); "" when there are none."""
@@ -2677,6 +2815,9 @@ _POSTING_WORDS = frozenset(
 )
 MAX_CLOSEST = 4
 MAX_MATCHING = 6
+# What a second letter is written from: so many jobs and projects, and lines of each
+MAX_LETTER_WORK = 3
+MAX_LETTER_LINES = 3
 
 
 def closest_entries(job: JobDetail, view: ResumeView) -> list[str]:

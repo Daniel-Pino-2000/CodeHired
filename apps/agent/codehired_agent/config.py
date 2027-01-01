@@ -42,7 +42,8 @@ class Settings(BaseSettings):
     # off at its limit (providers/base.py, #316) and the retry
     agent_fit_check_token_budget: int = 24_000
     # Tokens one tailoring may use (tailor.py, #135): the generation call is about 5,000 to 8,000
-    # and the verifier about 3,000 to 5,000; a retry is skipped when it would go past this
+    # and the verifier about 3,000 to 5,000; a second letter is about 4,500 and 1,500 more in the
+    # verifier (#407). A retry or a second letter is skipped when it would go past this
     agent_tailor_token_budget: int = 24_000
     # A tailoring counts as this many chat messages against AGENT_CHATS_PER_USER_PER_DAY
     agent_tailor_chat_units: int = 2

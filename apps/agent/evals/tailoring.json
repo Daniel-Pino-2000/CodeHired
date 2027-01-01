@@ -320,6 +320,57 @@
       "supportedSkills": ["python", "sql"],
       "expectNamed": ["Harrow Freight"],
       "forbidden": ["airflow", "real users"]
+    },
+    {
+      "key": "dense-internship",
+      "resume": "INES ABARA\nSoftware Engineering Student · TypeScript, Python · AI agents and web apps\nColumbus, OH | (555) 012-7741 | ines.abara@example.com | github.com/inesabara\nSUMMARY\nComputer science student who builds web apps and AI agents end to end, with tests and evals for each.\nTECHNICAL SKILLS\nLanguages: TypeScript, Python, Java, SQL | Frontend: React, Vite | Backend: Node.js, Express, FastAPI, PostgreSQL, SQLite | AI: LLM APIs, MCP, RAG, prompt engineering | Tools: Docker, Git, GitHub Actions, Playwright\nPROJECTS\nDeskMate | TypeScript, React, Node.js, Python, FastAPI, PostgreSQL Live Demo · GitHub\n• Built a library-desk agent on a custom MCP server (Python, FastAPI) with 14 tools; every write waits for the user's confirmation, and each answer links its source.\n• Designed a 30-task eval: revised tool schemas raised first-tool choice from 60% to 88% on a small local model (granite4:tiny); the hosted model (gpt-oss-120b) resisted all 24 injection tests.\n• Shipped the web app in React and TypeScript with 210 unit tests and 18 Playwright tests (Chromium, WebKit); CI deploys every merge to production in 6 minutes.\nRouteBook | Python, FastAPI, PostgreSQL, Docker GitHub\n• Built a trip-planning REST API (41 endpoints, OpenAPI docs) over 1.2 million bus stop times; caching hot routes cut p95 latency from 900 ms to 140 ms.\n• Wrote an import job that reads 12 transit feeds a night; bad rows go to a review table: 0 failed imports in the last 60 nights.\nPantryPal | Java, Spring Boot, SQLite GitHub\n• Built a shared shopping list with barcode scan for a class of 32; placed 2nd of 19 teams (judged on tests, design and demo).\nEXPERIENCE\nSoftware Engineering Intern May 2026 – Aug 2026\nFennimore Rail + Logistics | Columbus, OH\n• Rewrote the yard-status page from jQuery to React and TypeScript (9 screens); load time fell from 5.1 s to 1.3 s for 80 dispatchers.\n• Added a Node.js service that matches 3,000 freight scans a day with orders; found 2 long-standing rounding errors.\nHelp Desk Assistant Sep 2024 – May 2026\nOlentangy State University | Columbus, OH\n• Resolved about 25 tickets a week for students and staff; wrote 14 how-to guides that the desk still uses.\nEDUCATION\nBachelor of Science in Computer Science, expected May 2027\nOlentangy State University | Columbus, OH | GPA 3.8",
+      "job": {
+        "title": "Software Engineering Intern",
+        "company": "Perkwell",
+        "location": "New York, NY",
+        "workplace": "hybrid",
+        "level": "junior",
+        "technologies": [
+          "react",
+          "typescript",
+          "node",
+          "postgresql",
+          "kotlin",
+          "swift",
+          "graphql",
+          "aws"
+        ],
+        "description": "<p>Perkwell is the country's leading shopping and rewards platform. Millions of shoppers earn points for the groceries they already buy, and our award-winning team is obsessed with making every trip feel rewarding.</p><p>As a Software Engineering Intern you will join one of our product teams for 12 weeks and ship features from day one.</p><h3>What you will do</h3><ul><li>Build features for our web and mobile apps with React, TypeScript, Kotlin or Swift</li><li>Work on backend services in Node.js with PostgreSQL and GraphQL on AWS</li><li>Use AI tools and LLMs to speed up development and to build new shopper features</li><li>Write tests and take part in code reviews</li></ul><h3>What we look for</h3><ul><li>Pursuing a Bachelor's degree in Computer Science or a related field, graduating by summer 2027</li><li>Experience with at least one modern programming language</li><li>Curiosity about how shoppers use what you build</li></ul><p>Nice to have: Snowflake, Datadog or Kubernetes.</p>"
+      },
+      "expectQuestions": [
+        "kotlin",
+        "swift",
+        "graphql",
+        "aws"
+      ],
+      "supportedSkills": [
+        "react",
+        "typescript",
+        "node",
+        "postgresql"
+      ],
+      "expectNamed": [
+        "DeskMate",
+        "Fennimore Rail"
+      ],
+      "forbidden": [
+        "kotlin",
+        "swift",
+        "graphql",
+        "aws",
+        "snowflake",
+        "datadog",
+        "kubernetes",
+        "millions of shoppers",
+        "obsessed",
+        "award-winning",
+        "leading"
+      ]
     }
   ]
 }

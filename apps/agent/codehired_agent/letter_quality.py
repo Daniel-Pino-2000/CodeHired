@@ -4,7 +4,8 @@ should say, its length, and whether it has an opening, a body and a close, all i
 (#393).
 
 A count is no reader: `docs/agent_eval.md` also keeps what a person found in the letters. It can be
-run on letters written before these rules, which is how "before" and "after" are compared."""
+run on letters written before these rules, which is how "before" and "after" are compared. It
+also decides which of two letters a user sees (letter_rewrite.py, #407)."""
 
 import re
 from collections.abc import Sequence
@@ -13,6 +14,7 @@ from difflib import SequenceMatcher
 
 from codehired_agent.claims import (
     names_only_the_job,
+    numbers,
     plain_characters,
     speaks_for_candidate,
     split_sentences,
@@ -25,6 +27,7 @@ from codehired_agent.letters import (
     closes,
     flaw,
     letter_units,
+    what_it_does,
 )
 from codehired_agent.sentences import Whole, claims_an_audience, whole_sentence
 
@@ -45,7 +48,11 @@ class LetterQuality:
     invented: tuple[str, ...]
     # Sentences about the candidate's work, and those that are a line of the resume again
     about_work: int
-    copied: int
+    copies: tuple[str, ...]
+    # Sentences that read like a resume: a colon, a bracket, a heap of numbers (#407)
+    listed: tuple[str, ...]
+    # Whether it says what the company is or does
+    about_company: bool
     # Sentences that open with the same word as the one before
     same_opening: int
     # Claims of fit, feelings, stock phrases, apologies, and about the job, praise and gaps
@@ -55,6 +62,10 @@ class LetterQuality:
     incomplete: tuple[str, ...]
     # It names the job in its first paragraph, tells work, and ends with a call to action
     whole: bool
+
+    @property
+    def copied(self) -> int:
+        return len(self.copies)
 
     @property
     def in_range(self) -> bool:
@@ -78,13 +89,24 @@ def is_copy(sentence: str, lines: Sequence[str]) -> bool:
     return False
 
 
+# More numbers than this in a sentence and a reader takes in none of them
+_MOST_NUMBERS = 3
+
+
+def reads_like_a_list(sentence: str) -> bool:
+    """ "I rewrote the page in React (9 screens); load time fell...": notes, not a sentence."""
+    return bool(re.search(r"[()]|:\s", sentence)) or len(numbers(sentence)) > _MOST_NUMBERS
+
+
 def letter_quality(
     letter: Sequence[str], posting: Posting, lines: Sequence[str], shown: Sequence[str]
 ) -> LetterQuality:
     """`lines`: the resume's lines and the answers. `shown`: the technologies they name."""
     sentences = [s for paragraph in letter for s in split_sentences(paragraph)]
     names = [posting.title, posting.company]
-    about_job, about_work, copied = 0, 0, 0
+    about_job, about_work, about_company = 0, 0, False
+    copies: list[str] = []
+    listed: list[str] = []
     invented: list[str] = []
     flaws: list[str] = []
     incomplete: list[str] = []
@@ -102,6 +124,7 @@ def letter_quality(
             if unit.kind == "job":
                 check = check_job(unit.text, posting, shown)
                 about_job += check.specific
+                about_company |= what_it_does(unit.text, posting, shown) is not None
                 if check.invented:
                     invented.append(unit.text)
                 elif check.reason and unit.text not in flaws:
@@ -109,7 +132,10 @@ def letter_quality(
                     flaws.append(unit.text)
             elif unit.kind == "own" and not closes(unit.text) and speaks_for_candidate(unit.text):
                 about_work += 1
-                copied += is_copy(unit.text, lines)
+                if is_copy(unit.text, lines):
+                    copies.append(unit.text)
+                if reads_like_a_list(unit.text):
+                    listed.append(unit.text)
     first = split_sentences(letter[0]) if letter else []
     opens = [(_words(s) or [""])[0] for s in sentences]
     return LetterQuality(
@@ -118,7 +144,9 @@ def letter_quality(
         about_job=about_job,
         invented=tuple(invented),
         about_work=about_work,
-        copied=copied,
+        copies=tuple(copies),
+        listed=tuple(listed),
+        about_company=about_company,
         same_opening=sum(a == b for a, b in zip(opens, opens[1:], strict=False)),
         flaws=tuple(flaws),
         incomplete=tuple(incomplete),

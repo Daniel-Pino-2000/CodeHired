@@ -66,7 +66,7 @@ from tests.test_resume_parse import mock_api as mock_resume_api
 from tests.test_resume_parse import reading
 from tests.test_strengthen_endpoint import CHANGES, mock_targets
 from tests.test_strengthen_endpoint import CHECKED as STRENGTHEN_CHECKED
-from tests.test_tailor_endpoint import CHECKED, LETTER, REVIEWED
+from tests.test_tailor_endpoint import CHECKED, LETTER, NO_SECOND, REVIEWED
 from tests.test_tailor_endpoint import mock_api as mock_tailor_api
 
 COLUMNS = (
@@ -170,7 +170,9 @@ async def test_tailoring_questions_and_tailoring_write_their_own_features(
     make_agent: MakeAgent, api: respx.MockRouter
 ) -> None:
     mock_tailor_api(api)
-    agent, db = make_agent(ScriptedProvider([answer(REPORT), answer(LETTER), answer(CHECKED)]))
+    agent, db = make_agent(
+        ScriptedProvider([answer(REPORT), answer(LETTER), NO_SECOND, answer(CHECKED)])
+    )
 
     questions = await agent.post("/agent/tailor/questions", json={"job_id": JOB_ID}, headers=COOKIE)
     tailored = await agent.post("/agent/tailor", json={"job_id": JOB_ID}, headers=COOKIE)
@@ -190,6 +192,8 @@ async def test_tailoring_questions_and_tailoring_write_their_own_features(
             None,
         ),
         ok("tailor", "tailoring", TAILOR_PROMPT_VERSION),
+        # A letter this short is asked for again (#407)
+        ok("tailor", "letter_rewrite", TAILOR_PROMPT_VERSION),
         # The request's last call carries the document's removals: none here
         ok("tailor", "verification", TAILOR_PROMPT_VERSION, removed=(0, 0)),
     ]
@@ -200,7 +204,7 @@ async def test_tailoring_counts_the_lines_the_verifier_removed(
 ) -> None:
     mock_tailor_api(api)
     rejected = json.dumps({"items": [{"id": "C1", "supported": False, "unsupported": "AWS"}]})
-    agent, db = make_agent(ScriptedProvider([answer(LETTER), answer(rejected)]))
+    agent, db = make_agent(ScriptedProvider([answer(LETTER), NO_SECOND, answer(rejected)]))
 
     response = await agent.post("/agent/tailor", json={"job_id": JOB_ID}, headers=COOKIE)
 
@@ -468,13 +472,15 @@ async def test_no_resume_or_model_text_reaches_the_rows(
         user_id=4417,
     )
     letter = LETTER.replace("At Initech", f"At Initech ({SECRET})")
-    agent, db = make_agent(ScriptedProvider([answer(letter), answer(CHECKED)], model="groq-test"))
+    agent, db = make_agent(
+        ScriptedProvider([answer(letter), NO_SECOND, answer(CHECKED)], model="groq-test")
+    )
 
     response = await agent.post("/agent/tailor", json={"job_id": JOB_ID}, headers=COOKIE)
 
     assert response.status_code == 200
     found = await db.execute("SELECT * FROM agent_model_calls")
-    assert len(found.rows) == 2
+    assert len(found.rows) == 3
     dumped = json.dumps(found.rows)
     assert SECRET not in dumped
     assert "Initech" not in dumped

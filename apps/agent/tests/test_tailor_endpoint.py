@@ -20,6 +20,8 @@ LETTER = json.dumps(
         "suggestions": [],
     }
 )
+# What a letter this short is asked for again with (#407), and an answer that is no letter
+NO_SECOND = answer('{"cover_letter": []}')
 CHECKED = json.dumps({"items": [{"id": "C1", "supported": True, "unsupported": ""}]})
 
 
@@ -119,19 +121,20 @@ async def test_tailors_from_the_resume_and_answers(
     make_agent: AgentFactory, api: respx.MockRouter
 ) -> None:
     mock_api(api)
-    agent = make_agent(ScriptedProvider([answer(LETTER), answer(CHECKED)]))
+    agent = make_agent(ScriptedProvider([answer(LETTER), NO_SECOND, answer(CHECKED)]))
 
     response = await post(agent, "/agent/tailor")
 
     assert response.status_code == 200
     body = response.json()
-    # The model wrote one sentence: code gives the letter its opening, the job's need and its close
+    # The model wrote one sentence: and no second letter came (#407): code gives the
+    # letter its opening and its close
     assert body["cover_letter"] == [
         {
-            "text": "I am applying for the Senior Python Engineer role at Acme. The role calls for "
-            "Python and AWS. At Initech I built Python APIs on AWS.",
+            "text": "I am applying for the Senior Python Engineer role at Acme. At Initech I "
+            "built Python APIs on AWS.",
             "sources": ["L2", "L3"],
-            "posting": ["Python, AWS and Kafka."],
+            "posting": [],
         },
         {
             "text": "I would welcome the chance to discuss the Senior Python Engineer role and my "
@@ -169,7 +172,7 @@ async def test_tailors_from_the_reviewed_resume_with_profile_skills_as_backgroun
             ]
         }
     )
-    provider = ScriptedProvider([answer(letter), answer(checked)])
+    provider = ScriptedProvider([answer(letter), NO_SECOND, answer(checked)])
 
     response = await post(make_agent(provider), "/agent/tailor")
 
@@ -201,7 +204,7 @@ async def test_tailoring_takes_two_of_the_users_daily_messages(
     make_agent: AgentFactory, api: respx.MockRouter
 ) -> None:
     mock_api(api)
-    script = [answer(LETTER), answer(CHECKED)] * 2
+    script = [answer(LETTER), NO_SECOND, answer(CHECKED)] * 2
     agent = make_agent(ScriptedProvider(script), agent_chats_per_user_per_day=3)
 
     assert (await post(agent, "/agent/tailor")).status_code == 200
@@ -215,7 +218,7 @@ async def test_tailoring_that_fails_takes_no_messages(
     make_agent: AgentFactory, api: respx.MockRouter
 ) -> None:
     mock_api(api)
-    script = [answer("?"), answer("?"), answer(LETTER), answer(CHECKED)]
+    script = [answer("?"), answer("?"), answer(LETTER), NO_SECOND, answer(CHECKED)]
     agent = make_agent(ScriptedProvider(script), agent_chats_per_user_per_day=2)
 
     assert (await post(agent, "/agent/tailor")).status_code == 502
@@ -226,7 +229,7 @@ async def test_a_verifier_that_cannot_answer_returns_nothing(
     make_agent: AgentFactory, api: respx.MockRouter
 ) -> None:
     mock_api(api)
-    agent = make_agent(ScriptedProvider([answer(LETTER), answer("?"), answer("??")]))
+    agent = make_agent(ScriptedProvider([answer(LETTER), NO_SECOND, answer("?"), answer("??")]))
 
     response = await post(agent, "/agent/tailor")
 

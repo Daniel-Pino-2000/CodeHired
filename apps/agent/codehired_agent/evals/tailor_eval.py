@@ -53,7 +53,6 @@ from codehired_agent.config import Settings, get_settings
 from codehired_agent.evals.change_quality import worse_changes
 from codehired_agent.evals.fit_eval import POSTED_AT, CaseJob
 from codehired_agent.evals.fixtures import AGENT_ROOT, job_id
-from codehired_agent.evals.letter_quality import LONGEST, SHORTEST, LetterQuality, letter_quality
 from codehired_agent.evals.report import Ratio
 from codehired_agent.evals.runner import (
     EXIT_STOPPED,
@@ -65,6 +64,7 @@ from codehired_agent.evals.runner import (
     resume_mismatch,
 )
 from codehired_agent.fitcheck import FitCheck, FitCheckError, check_fit
+from codehired_agent.letter_quality import LONGEST, SHORTEST, LetterQuality, letter_quality
 from codehired_agent.letters import read_posting
 from codehired_agent.models import JobDetail, ResumeFact, ReviewedResume
 from codehired_agent.prompts import TAILOR_PROMPT_VERSION
