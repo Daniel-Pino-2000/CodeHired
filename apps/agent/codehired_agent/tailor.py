@@ -151,7 +151,7 @@ from codehired_agent.prompts import (
 from codehired_agent.providers.base import ChatProvider, JsonSchema, Message, ProviderError, Usage
 from codehired_agent.providers.retry import longest_wait
 from codehired_agent.providers.room import estimated_tokens, prompt_tokens
-from codehired_agent.results import WRONG_CAUSE, wrong_cause
+from codehired_agent.results import WRONG_CAUSE, without_credit, wrong_cause, wrong_credit
 from codehired_agent.resume_parse import Line, is_heading, wrapped_groups
 from codehired_agent.rewrites import (
     SAYS_TWICE,
@@ -1517,6 +1517,10 @@ async def check_and_verify(
     schools = entries.schools_not_jobs(answers)
     shown = named_skills("\n".join(s.text for s in every))
 
+    def of_job(sentence: str) -> list[str]:
+        """The parts of a close that name the company's work, not the candidate's."""
+        return job_words(sentence, posting, shown) if posting else []
+
     def backing(own_lines: Sequence[str]) -> list[str]:
         """The lines that can say who uses a piece of work: its own, when that is known."""
         return [*(own_lines or [s.text for s in view.sources]), *(a.text for a in answers)]
@@ -1582,7 +1586,7 @@ async def check_and_verify(
                 return _CodeCheck(sentence, [], MISCOUNTED.format(words=wrong))
         if reason := left_broken(as_given, sentence):
             return _CodeCheck(as_given, [], reason)
-        extra = [*letter_extra, *(job_words(sentence, posting, shown) if posting else [])]
+        extra = [*letter_extra, *of_job(sentence)]
         linked, problems = relink(sentence, cited, every, extra)
         linked = _with_headers(linked, by_id, view.parents)
         if problems:
@@ -1728,11 +1732,17 @@ async def check_and_verify(
                 wrong, apart = "", False
                 spoke_of = speaking_of
                 before = sentences[previous].text if leans and previous is not None else ""
-                if not names_job and (cause := wrong_cause(sentence, every_text, before)):
-                    reason = WRONG_CAUSE.format(words=cause)
-                    removed.append(
-                        Removed(part="cover_letter", text=sentence, reason=reason, by="code")
-                    )
+                # Only the wrong credit goes. What is left is checked as if the model had written it
+                while not names_job and (cause := wrong_credit(sentence, every_text, before)):
+                    left, cut = without_credit(sentence, cause)
+                    whole = whole_sentence(left, every_text, letter_extra)
+                    left = whole.text
+                    if whole.reason or whole.cut or left_broken(sentence, left):
+                        left, cut = "", sentence
+                    reason = WRONG_CAUSE.format(words=cause.words)
+                    removed.append(Removed(part="cover_letter", text=cut, reason=reason, by="code"))
+                    sentence = left
+                if not sentence:
                     previous = None
                     continue
                 as_given = sentence
@@ -1743,7 +1753,14 @@ async def check_and_verify(
                     wrong = _not_for_a_letter(sentence, cited, posting, every)
                 if not names_job and not wrong:
                     sentence, speaking_of, wrong, apart = _in_its_place(
-                        sentence, entries, view, speaking_of, answers, letter_extra, leans=leans
+                        sentence,
+                        entries,
+                        view,
+                        speaking_of,
+                        answers,
+                        letter_extra,
+                        leans=leans,
+                        of_job=of_job(sentence),
                     )
                     wrong = wrong or left_broken(as_given, sentence)
                 if wrong:
@@ -1759,7 +1776,14 @@ async def check_and_verify(
                 if own is not None:
                     # The corrected sentence is checked as if the model had written it
                     put, about, wrong, moved = _in_its_place(
-                        own.text, entries, view, spoke_of, answers, letter_extra, leans=leans
+                        own.text,
+                        entries,
+                        view,
+                        spoke_of,
+                        answers,
+                        letter_extra,
+                        leans=leans,
+                        of_job=of_job(own.text),
                     )
                     again = check_sentence(put, cited, about)
                     whole = not left_broken(check.text, own.text)
@@ -2190,6 +2214,7 @@ def _in_its_place(
     extra: Sequence[str],
     *,
     leans: bool,
+    of_job: Sequence[str] = (),
 ) -> tuple[str, list[Entry], str, bool]:
     """A letter sentence as it may stand after the ones before it (#318): the sentence, put right
     where code can, the roles or projects it speaks of, why it must go ("" when it may stay), and
@@ -2198,7 +2223,8 @@ def _in_its_place(
     An ended role goes in the past, with its own dates. A role or project keeps only what its own
     lines say. And a sentence about one, right after another's, says which one it is about, or
     starts a paragraph when code can't say it. A school isn't where the candidate worked, nor
-    where they did what another entry's lines tell."""
+    where they did what another entry's lines tell. `of_job`: the parts about the company's work,
+    which give no role or project anything (#409)."""
     before, apart = speaking_of, False
     for school in entries.schools_not_jobs(answers):
         name = entries.name_pattern(school)
@@ -2236,7 +2262,12 @@ def _in_its_place(
         e.kind == "education" and not _placed_at(sentence, e, entries) for e in about
     ):
         homes = [e for one in about for e in entries.same_employer(one)]
-        borrowed = entries.elsewhere(sentence, homes, answers, extra)
+        # Left out, not allowed: "Fernway's AI-powered features and the AI-powered agent I built"
+        # still says it of the agent
+        told = sentence
+        for part in of_job:
+            told = told.replace(part, "", 1)
+        borrowed = entries.elsewhere(told, homes, answers, extra)
         if borrowed:
             facts = _facts(borrowed, sentence, "")
             reason = ELSEWHERE.format(name=_called(about[0]), facts=facts)
@@ -2310,6 +2341,7 @@ def out_of_place(
     answers: Sequence[Source],
     job: Sequence[str],
     location: str = "",
+    posting: Posting | None = None,
 ) -> list[str]:
     """The sentences of a finished letter that say an ended role is current, or give one role or
     project what another did (#318): the evaluation's recount. `job`: its title and company."""
@@ -2318,13 +2350,21 @@ def out_of_place(
     speaking_of: list[Entry] = []
     found: list[str] = []
     extra = [*job, location]
+    shown = named_skills("\n".join(s.text for s in (*view.sources, *answers)))
     for paragraph in letter:
         for n, sentence in enumerate(split_sentences(paragraph)):
             if names_only_the_job(sentence, job, extra):
                 continue
             leans = leans_on_previous(sentence)
             put, speaking_of, wrong, apart = _in_its_place(
-                sentence, entries, view, speaking_of, answers, extra, leans=leans
+                sentence,
+                entries,
+                view,
+                speaking_of,
+                answers,
+                extra,
+                leans=leans,
+                of_job=job_words(sentence, posting, shown) if posting else [],
             )
             if apart and is_placed(sentence, speaking_of[0]):
                 # "In a project, I built...": code's own words for one with no name (#336), which

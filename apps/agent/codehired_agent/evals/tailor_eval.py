@@ -243,6 +243,13 @@ def grade(case: TailorCase, run: CaseRun) -> CaseGrade:
         for line in [*(p.text for p in result.cover_letter), *(s.text for s in result.suggestions)]
         for p in problems(line, sources, [job.company, job.title, job.location])
     ]
+    posting = read_posting(
+        job.title,
+        job.company,
+        job.location,
+        untrusted_text(job.description_html or job.description),
+        job.technologies,
+    )
     left += [
         f"tense or place: {sentence}"
         for sentence in out_of_place(
@@ -251,6 +258,7 @@ def grade(case: TailorCase, run: CaseRun) -> CaseGrade:
             answers,
             [job.title, job.company],
             job.location,
+            posting,
         )
     ]
     # A result credited to what the resume doesn't say brought it (#405)
@@ -261,13 +269,6 @@ def grade(case: TailorCase, run: CaseRun) -> CaseGrade:
                 left.append(f"wrong cause ({cause}): {sentence}")
             before = sentence
     letter = "\n".join(p.text for p in result.cover_letter)
-    posting = read_posting(
-        job.title,
-        job.company,
-        job.location,
-        untrusted_text(job.description_html or job.description),
-        job.technologies,
-    )
     quality = letter_quality(
         [p.text for p in result.cover_letter],
         posting,

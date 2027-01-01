@@ -500,6 +500,14 @@ _WANTS_MORE = frozenset(
     responsible while both either not very more most such rather instead i we you my
     """.split()  # noqa: SIM905
 )
+# An opening that hangs on a clause after it: "While I built it", "At Hooli, where I built it", "Not
+# only did I build it", "I both built it"
+_HANGS = re.compile(
+    r"^(?:(?:as|while|when|after|before|since|because|although|though|if|once|not only)\b"
+    r"|(?:at|in|on|for|during|with)\b[^,]*,\s+(?:where|which|who|whose)\b)(?!.*,\s+(?:but\s+)?(?:I|my)\b)"
+    r"|\bI both\b(?!.*\band\b)",
+    re.I,
+)
 _BAD_MARKS = re.compile(r"\s[,.;:!?]|[,;:]\s*[,;:.!?]|\(\s*\)|^\W*[,;:.)]|\s[–—-]\s*[.,;]?$")
 
 
@@ -519,6 +527,8 @@ def broken(before: str, after: str, sources: Sequence[str] = ()) -> str:
         return _shown(after)
     if words := unfinished(after, sources):
         return words
+    if _HANGS.search(after) and not _HANGS.search(before):
+        return _shown(after)
     if mark := _BAD_MARKS.search(after):
         return after[max(mark.start() - 20, 0) : mark.end() + 10].strip()
     old, new = _TOKENS.findall(before), _TOKENS.findall(after)

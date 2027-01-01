@@ -716,7 +716,10 @@ to the posting. Most of this is now code's to check, before the verifier:
   "I was a Tutor at X from 2024 to 2026"; a sentence code can't put right is removed.
 - **Each role and project keeps its own facts.** A sentence or resume change about one that holds a
   number, tool or name only another one's lines state is removed ("Your resume says this of other
-  work, not of LeaseLens"). A fact no line states is left to the checks above.
+  work, not of LeaseLens"). A fact no line states is left to the checks above. What a close says of
+  the company in the posting's words is left out of this check (#409): "Fernway's AI-powered features
+  and the agent I built at TripBoard" stays when another job's line says "AI-powered", and "...and
+  the AI-powered agent I built at TripBoard" still goes.
 - **Each sentence says whose work it is.** One that follows another employer's, without a name, gets
   it: "I corrected..." becomes "At Fernhill Data, I corrected...". One code can't name (a project
   without a name) starts a paragraph instead. Right after a sentence about the
@@ -741,7 +744,9 @@ to the posting. Most of this is now code's to check, before the verifier:
   first-tool choice from 60% to 88%". Every number is the line's, but the eval only measured. Code
   reads what the sentence and the line each say brought the result. When a sentence credits an eval,
   a test or a benchmark and the line doesn't, or other work of the resume than the line's cause, the
-  sentence loses the result or goes. A cause the resume has
+  credit goes: "raised ... 88%" and what ties it to the work. What the candidate did before it ("I
+  added a 30-task eval.") and after it (", and I wrote the guide") stays when it is a whole sentence,
+  and goes through every later check (#409). A cause the resume has
   no words for is left to the prompt and the verifier.
 - **No tail, no added tool** (`without_tail`, `without_added_tools` in `claims.py`). A last clause
   no line says (", ensuring data consistency for analytics teams", ", demonstrating strong SQL
