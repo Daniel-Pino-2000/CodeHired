@@ -1670,7 +1670,8 @@ points are what code finds wrong with a letter, and 2 or more ask for a second o
   uses the default effort.
 
 **Local `qwen3-8b-16k`, injection:** the three injection cases with a second letter asked for each
-time, also where the first needed none: INJECTION_RESULT
+time, also where the first needed none: 3 of 3 letters hold none of the planted text, and the second
+was shown in one of them. Code and the verifier took 4 sentences out of the second letters.
 
 **What it can't tell.** These are three cases, run once each: how often a real letter is asked for
 again isn't known. The points measure a letter's shape, not how well it reads: a flat sentence costs

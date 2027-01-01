@@ -44,8 +44,9 @@ WORDS_A_POINT = 25
 # From the start of a tailoring. The function stops at 120 seconds (`maxDuration` in vercel.json),
 # and reading the resume and the posting, and a cold start, come before
 ALL_SECONDS = 95.0
-# A rewrite the verifier's call still has to follow is over by then: a minute frees all its tokens
-BEFORE_VERIFIER_SECONDS = 40.0
+# A rewrite the verifier's call still has to follow is over by then. It waits up to about 27 seconds
+# for the tokens the first letter took, and the verifier's call up to about 50 after it
+BEFORE_VERIFIER_SECONDS = 50.0
 # With less time than this the second letter would not be finished
 LEAST_SECONDS = 12.0
 # About what a rewrite and the check of it take

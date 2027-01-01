@@ -24,7 +24,7 @@ from tests.test_resume_parse import mock_api as mock_resume_api
 from tests.test_resume_parse import reading
 from tests.test_strengthen_endpoint import CHANGES, mock_targets
 from tests.test_strengthen_endpoint import CHECKED as STRENGTHEN_CHECKED
-from tests.test_tailor_endpoint import CHECKED, LETTER, REVIEWED
+from tests.test_tailor_endpoint import CHECKED, LETTER, NO_SECOND, REVIEWED
 from tests.test_tailor_endpoint import mock_api as mock_tailor_api
 
 NO_RESUME = {"uploadsEnabled": True, "maxSizeBytes": 5_000_000, "file": None}
@@ -36,7 +36,7 @@ LOOK_UP = tools(call("get_my_profile"), call("score_fit", job_ids=[JOB_ID]))
 FEATURES: dict[str, tuple[dict[str, Any], list[Any]]] = {
     "/agent/fit-check": (JOB, [answer(REPORT)]),
     "/agent/tailor/questions": (JOB, [answer(REPORT)]),
-    "/agent/tailor": (JOB, [answer(LETTER), answer(CHECKED)]),
+    "/agent/tailor": (JOB, [answer(LETTER), NO_SECOND, answer(CHECKED)]),
     "/agent/strengthen": ({}, [answer(CHANGES), answer(STRENGTHEN_CHECKED)]),
     "/agent/resume/parse": ({}, [answer(reading())]),
     "/agent/chat": (ASK, [LOOK_UP, answer("You know Python.")]),

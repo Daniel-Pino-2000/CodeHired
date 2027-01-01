@@ -661,7 +661,7 @@ resume read like a list. Now the model writes the whole letter again:
   reader never sees. Never a mix. The first stays when neither is better.
 - **When it fails, the first letter stays:** a limit, a timeout, an unreadable answer, fewer than
   7,000 tokens left in the tailoring's budget, or too little time. A second letter that the
-  verifier's call still has to follow is over 40 seconds after the start, and everything after 95:
+  verifier's call still has to follow is over 50 seconds after the start, and everything after 95:
   the function stops at 120. It never waits for the minute's tokens longer than that
   (`longest_wait` in `providers/retry.py`). The user still pays 2 messages.
 

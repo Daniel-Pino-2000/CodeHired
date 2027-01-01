@@ -29,6 +29,7 @@ from codehired_agent.tools.job import (
 from codehired_agent.trajectory import TrajectoryLog
 from tests.conftest import API_URL, job_detail_json, me_json
 from tests.test_fit_check_endpoint import JOB_ID, PROFILE
+from tests.test_tailor_endpoint import NO_SECOND
 
 PREVIEW = "We are looking for a talented engineer to join our growing team and delight customers…"
 # A word that is nowhere else, to look for wherever the pasted text must not be
@@ -329,7 +330,7 @@ async def test_a_reading_of_an_older_text_is_not_used(api: respx.MockRouter) -> 
 FEATURES: dict[str, list[Any]] = {
     "/agent/fit-check": [answer(REPORT)],
     "/agent/tailor/questions": [answer(REPORT)],
-    "/agent/tailor": [answer(LETTER), answer(CHECKED)],
+    "/agent/tailor": [answer(LETTER), NO_SECOND, answer(CHECKED)],
 }
 
 

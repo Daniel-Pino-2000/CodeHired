@@ -119,7 +119,7 @@ async def test_one_letter_is_shown_never_a_mix() -> None:
 
 @pytest.mark.parametrize(
     ("seconds", "calls"),
-    [(0, ONE_CALL_MORE), (35, ["tailoring", "verification"]), (200, ["tailoring", "verification"])],
+    [(0, ONE_CALL_MORE), (45, ["tailoring", "verification"]), (200, ["tailoring", "verification"])],
 )
 async def test_no_second_letter_without_the_time_for_it(seconds: float, calls: list[str]) -> None:
     """A rewrite before the verifier's call leaves it the time to run. Later, with the verifier's
