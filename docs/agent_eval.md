@@ -1677,6 +1677,36 @@ was shown in one of them. Code and the verifier took 4 sentences out of the seco
 again isn't known. The points measure a letter's shape, not how well it reads: a flat sentence costs
 nothing.
 
+### Only the wrong part goes ([#409](https://github.com/Daniel-Pino-2000/CodeHired/issues/409), 2027-01-01)
+
+Code took out a whole sentence over a result credited to the wrong thing, and a close over the
+company's own work. Now only the wrong credit goes, and the company's part of a close counts as the
+company's. The prompts are the same.
+
+**The same answers through the old code and the new,** with no model call: 151 letters, 38 of them a
+model's raw answers and 113 put together again from older reports, with a verifier that confirms
+everything.
+
+| | Old code | New code |
+| --- | --- | --- |
+| Sentences kept | 1,103 | 1,115 |
+| Words kept | 14,895 | 15,094 |
+| Sentences or parts removed by code | 135 | 132 |
+| Results credited to what the resume doesn't credit | 0 | 0 |
+
+11 letters changed, all by the first part. A person read each sentence that came back: all are whole
+and true to the resume. "I designed a 64-question evaluation set and a 16-question held-out set with
+blind grading, ~~raising answer correctness from 58% to 81%,~~ and I added code checks that discard
+answers without matching lease quotes." Two are thin ("I designed evaluation sets."). No saved close
+was lost over the company's work, so that part rests on a live letter and on the tests. Two saved
+closes that give a job another job's skill are still removed.
+
+**About 500 more sentences,** 25 ways to credit a result wrongly, through the whole path: none was
+left broken.
+
+**What it can't tell.** Some wordings of a wrong credit are still not seen: after a dash (" – raising
+..."), ", and it raised", "which also raised", ", successfully raising". None is in the 151 letters.
+
 
 The tailoring evaluation above checks text the model writes anew each run, so two runs never check
 the same sentences, and the person's read found what got past: meaning, not facts. This one fixes

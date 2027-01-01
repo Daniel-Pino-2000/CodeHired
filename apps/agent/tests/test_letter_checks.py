@@ -8,13 +8,14 @@ every item. `reads_broken` is this file's own look at a sentence: it shares no c
 import json
 import re
 from collections.abc import Sequence
+from datetime import date
 from itertools import product
 
 import pytest
 
 from codehired_agent.claims import Source, problems, right_measure, without_tail
 from codehired_agent.entries import Entry, said_plainly
-from codehired_agent.letters import in_project, without_empty_words
+from codehired_agent.letters import in_project, read_posting, without_empty_words
 from codehired_agent.models import JobDetail
 from codehired_agent.providers.base import ChatResponse, Message
 from codehired_agent.providers.scripted import ScriptedProvider, answer
@@ -24,6 +25,8 @@ from codehired_agent.tailor import (
     Removed,
     Tailoring,
     _skills_change,  # pyright: ignore[reportPrivateUsage]
+    line_view,
+    out_of_place,
     tailor,
 )
 from tests.conftest import job_detail_json
@@ -294,8 +297,16 @@ KEYS = "Made uploads safe for requests sharing one API key"
         ("Built REST APIs in Go", "I built REST-APIs in Go.", "="),
         (KEYS, "I made uploads safe for requests with an Acme-Globex key.", ""),
         # What raised it, not what measured it
-        (EVAL, "I added a 30-task eval that raised first-tool choice from 60% to 88%.", ""),
-        (EVAL, "I designed a 30-task eval, raising first-tool choice from 60% to 88%.", ""),
+        (
+            EVAL,
+            "I added a 30-task eval that raised first-tool choice from 60% to 88%.",
+            "I added a 30-task eval.",
+        ),
+        (
+            EVAL,
+            "I designed a 30-task eval, raising first-tool choice from 60% to 88%.",
+            "I designed a 30-task eval.",
+        ),
         (EVAL, "By designing a 30-task eval, I raised first-tool choice from 60% to 88%.", ""),
         (
             EVAL,
@@ -307,7 +318,11 @@ KEYS = "Made uploads safe for requests sharing one API key"
             "I revised tool schemas, raising first-tool choice from 60% to 88% on a 30-task eval.",
             "=",
         ),
-        (SEARCH, "I ran a benchmark of 4 search engines that cut search time by 70%.", ""),
+        (
+            SEARCH,
+            "I ran a benchmark of 4 search engines that cut search time by 70%.",
+            "I ran a benchmark of 4 search engines.",
+        ),
         (SEARCH, "I moved search to Typesense, which cut search time by 70%.", "="),
     ],
 )
@@ -354,6 +369,8 @@ def test_a_cut_that_breaks_a_sentence_is_seen(before: str, after: str) -> None:
         ("At Hooli, I am building APIs.", "At Hooli, I built APIs."),
         ("I moved it to AWS to improve speed.", "I moved it to AWS."),
         ("I wrote it.", "At Hooli, I wrote it."),
+        ("I ran it for both teams, cutting cost and risk.", "I ran it for both teams."),
+        ("While at Hooli, I built it, cutting cost.", "While at Hooli, I built it."),
     ],
 )
 def test_a_cut_that_leaves_a_whole_sentence_stands(before: str, after: str) -> None:
@@ -447,6 +464,159 @@ async def test_a_resume_line_keeps_the_cause_of_its_result_too() -> None:
 
     assert result.suggestions == []
     assert "brought the result" in result.removed[0].reason
+
+
+CREDITS = [
+    " that raised first-tool choice from 60% to 88%",
+    ", which raised first-tool choice from 60% to 88%",
+    ", raising first-tool choice from 60% to 88% on a local model",
+    ", thereby raising first-tool choice from 60% to 88%",
+    " to raise first-tool choice from 60% to 88%",
+    "; it raised first-tool choice from 60% to 88%",
+]
+GUIDE = "wrote the on-call guide for 9 developers"
+
+
+@pytest.mark.parametrize("credit", CREDITS)
+async def test_only_the_wrong_credit_goes(credit: str) -> None:
+    """What the candidate did stays, before the credit and after it (#409)."""
+    line = f"{EVAL}; {GUIDE}"
+    did = "I designed a 30-task eval"
+    for said, kept in [
+        (f"{did}{credit}.", f"{did}."),
+        (f"I {GUIDE}, and {did}{credit}.", f"I {GUIDE}, and {did}."),
+        (f"{did}{credit}, and I {GUIDE}.", f"{did}, and I {GUIDE}."),
+    ]:
+        result = await checked(line, said)
+
+        assert text_of(result) == kept
+        assert not reads_broken(text_of(result))
+        cut = next(r for r in result.removed if "brought the result" in r.reason)
+        assert cut.text.rstrip(".") == credit.strip(" ,;")
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        (f"I {GUIDE}, and the eval raised first-tool choice from 60% to 88%.", f"I {GUIDE}."),
+        (f"An eval raised first-tool choice from 60% to 88%, and I {GUIDE}.", f"I {GUIDE}."),
+        (
+            f"I {GUIDE}; by designing a 30-task eval, I raised first-tool choice from 60% to 88%.",
+            f"I {GUIDE}.",
+        ),
+        # The result is the candidate's own: only what it is credited to goes
+        (
+            "I raised first-tool choice from 60% to 88% by adding a 30-task eval.",
+            "I raised first-tool choice from 60% to 88%.",
+        ),
+        # What is left goes through every later check
+        ("I designed a 30-task eval on Kubernetes that raised choice from 60% to 88%.", ""),
+        (
+            f"I {GUIDE}, built dashboards and the eval raised first-tool choice from 60% to 88%.",
+            f"I {GUIDE} and built dashboards.",
+        ),
+        (
+            "I designed a 30-task eval, a change which raised first-tool choice from 60% to 88%, "
+            f"and I {GUIDE}.",
+            f"I designed a 30-task eval, and I {GUIDE}.",
+        ),
+        # Nothing whole is left
+        ("My eval raised first-tool choice from 60% to 88%.", ""),
+    ],
+)
+async def test_what_is_left_without_a_wrong_credit_is_whole(said: str, kept: str) -> None:
+    result = await checked(f"{EVAL}; {GUIDE}", said)
+
+    assert text_of(result) == kept
+    assert result.removed
+
+
+@pytest.mark.parametrize(
+    ("opens", "rest"),
+    [
+        ("While I designed", f", I {GUIDE}"),
+        ("When I designed", f", I {GUIDE}"),
+        ("After I designed", f", I {GUIDE}"),
+        ("Because I designed", f", I {GUIDE}"),
+        ("As the developer who designed", f", I {GUIDE}"),
+        ("At Osprey Clinics, where I designed", f", I {GUIDE}"),
+        ("Not only did I design", f", but I also {GUIDE}"),
+        ("I both designed", f" and {GUIDE}"),
+    ],
+)
+async def test_a_part_that_hangs_on_what_was_cut_goes_too(opens: str, rest: str) -> None:
+    for link in [" that raised", ", which raised", ", raising"]:
+        said = f"{opens} a 30-task eval{link} first-tool choice from 60% to 88%{rest}."
+        result = await checked(f"{EVAL}; {GUIDE}", said)
+
+        assert text_of(result) == ""
+        assert said in [r.text for r in result.removed]
+
+
+# --- A close that names the company's work -----------------------------------------------------
+
+SCHOOLS = JobDetail.model_validate(
+    job_detail_json(
+        title="Backend Engineer",
+        company="Fernway",
+        technologies=["python", "react", "llm"],
+        description="Fernway builds a booking platform for schools.\nYou write tests so you can "
+        "prove that your AI-powered work is good.\nYou will build AI features with LLMs and React.",
+    )
+)
+
+
+async def closes_with(close: str) -> bool:
+    resume = (
+        "Mara Quinn\nProjects\nTripBoard | FastAPI, React\n"
+        "- Built a tool-calling trip-planning agent with a FastAPI API and 30 tests\n"
+        "Experience\nDeveloper | Osprey Clinics | Apr 2023 - Jan 2025\n"
+        "- Built an AI-powered intake form in Vue\n- Wrote the billing service in Django\n"
+    )
+    work = "In my TripBoard project, I built a tool-calling trip-planning agent with 30 tests."
+    letter = [{"text": work, "sources": ["L4"]}, {"text": close, "sources": ["L4"]}]
+    written = answer(json.dumps({"cover_letter": letter, "suggestions": []}))
+    model = ScriptedProvider([written, confirm_all])
+    result = await tailor(model, SCHOOLS, resume, token_budget=100_000, complete=False)
+    graded = out_of_place(
+        [p.text for p in result.cover_letter],
+        line_view(resume, date(2027, 1, 1)),
+        [],
+        [SCHOOLS.title, SCHOOLS.company],
+        posting=read_posting(
+            SCHOOLS.title, SCHOOLS.company, "", SCHOOLS.description, SCHOOLS.technologies
+        ),
+    )
+    # The evaluation's recount agrees with the checks
+    assert graded == []
+    return close in text_of(result)
+
+
+OPENS = ["I would welcome the chance to discuss", "I look forward to talking about"]
+
+
+@pytest.mark.parametrize("opens", OPENS)
+async def test_a_close_may_name_the_companys_work_in_the_postings_words(opens: str) -> None:
+    for theirs, mine in product(
+        ["Fernway's AI-powered features", "Fernway's AI-powered booking platform"],
+        ["the tool-calling agent I built", "my work", "the agent I built"],
+    ):
+        assert await closes_with(f"{opens} {theirs} and {mine} in my TripBoard project.")
+
+
+@pytest.mark.parametrize("opens", OPENS)
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Fernway's AI-powered features and the AI-powered agent I built in my TripBoard project",
+        "Fernway's AI-powered features and the Vue agent I built in my TripBoard project",
+        "Fernway's AI-powered features and my Django work on TripBoard",
+        "the AI-powered agent I built in my TripBoard project",
+        "my AI-powered TripBoard project",
+    ],
+)
+async def test_a_close_gives_a_project_nothing_of_other_work(opens: str, said: str) -> None:
+    assert not await closes_with(f"{opens} {said}.")
 
 
 # --- The skills list ---------------------------------------------------------------------------

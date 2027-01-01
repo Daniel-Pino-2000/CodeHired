@@ -12,6 +12,9 @@ gives the result says. It objects when
 * the line names a cause, and the sentence credits other work of the resume with none of its words.
 
 A cause in words the resume has nowhere is a rewording or an invention: the verifier's to tell.
+
+`without_credit` takes such a credit out of a letter's sentence and leaves what the candidate did
+before and after it (#409).
 """
 
 import re
@@ -20,6 +23,7 @@ from dataclasses import dataclass
 
 from codehired_agent.claims import numbers, plain_characters
 from codehired_agent.letters import stems
+from codehired_agent.sentences import has_clause
 
 WRONG_CAUSE = 'Your resume doesn\'t say that this brought the result: "{words}".'
 
@@ -91,6 +95,13 @@ class Cause:
 
     words: str
     counts: frozenset[str]
+    # Where the text credits the result to it: at the "raised" of "an eval that raised...", or the
+    # "by" of "raised it by adding an eval"
+    start: int = 0
+
+
+def _plain(text: str) -> str:
+    return plain_characters(" ".join(text.split()))
 
 
 def _work(text: str) -> str:
@@ -124,8 +135,11 @@ def causes(text: str, before: str = "", *, line: bool = False) -> list[Cause]:
     """The causes a text gives for its results. `before`: the sentence that "it" points back to.
     `line`: a line of the resume, whose "Cut errors by 18% with better validation" gives one too."""
     found: list[Cause] = []
-    parts = [p for p in _PART.split(plain_characters(" ".join(text.split()))) if p.strip()]
+    text = _plain(text)
+    parts = [p for p in _PART.split(text) if p.strip()]
+    at = 0
     for n, part in enumerate(parts):
+        at = text.index(part, at)
         verbs = list(_VERB.finditer(part))
         for verb in verbs:
             after = next((v.start() for v in verbs if v.start() > verb.start()), None)
@@ -133,7 +147,9 @@ def causes(text: str, before: str = "", *, line: bool = False) -> list[Cause]:
             result = _RESULT.search(told)
             if result is None or not (counts := amounts(result[0])):
                 continue
-            words = _cause(part[: verb.start()], verb["verb"])
+            head = part[: verb.start()]
+            words = _cause(head, verb["verb"])
+            start = at if _BY_FIRST.match(head.rstrip()) else at + verb.start()
             if words and _MOVED.fullmatch(verb["verb"]) and result.start() <= 1:
                 # "Accuracy improved from 60% to 88%": what changed, not what changed it
                 words = None
@@ -145,14 +161,17 @@ def causes(text: str, before: str = "", *, line: bool = False) -> list[Cause]:
                 rest = part[verb.end() + result.end() :]
                 by = _BY.search(rest) or (_WITH.search(rest) if line else None)
                 words = by["how"] if by else None
+                start = at + verb.end() + result.end() + (by.start() if by else 0)
             if words and _said(words):
-                found.append(Cause(words.strip(" ,."), frozenset(counts)))
+                found.append(Cause(words.strip(" ,."), frozenset(counts), start))
         for moved in _MOVED.finditer(part):
             told = part[moved.end() :]
             result = _RESULT.search(told)
             by = _BY.search(told[result.end() :]) if result else None
             if result and by and _said(by["how"]):
-                found.append(Cause(by["how"].strip(" ,."), frozenset(amounts(result[0]))))
+                start = at + moved.end() + result.end() + by.start()
+                found.append(Cause(by["how"].strip(" ,."), frozenset(amounts(result[0])), start))
+        at += len(part)
     return found
 
 
@@ -210,6 +229,12 @@ def _only_measures(words: str) -> bool:
 def wrong_cause(text: str, lines: Sequence[str], before: str = "") -> str:
     """The words `text` credits with a result that its line credits to something else, "" when
     there are none. `lines`: every line and answer of the candidate's."""
+    cause = wrong_credit(text, lines, before)
+    return cause.words if cause else ""
+
+
+def wrong_credit(text: str, lines: Sequence[str], before: str = "") -> Cause | None:
+    """The first cause a text gives that is not the line's, see `wrong_cause`."""
     for cause in causes(text, before):
         giving = [line for line in lines if cause.counts <= amounts(line)]
         if not giving:
@@ -217,7 +242,7 @@ def wrong_cause(text: str, lines: Sequence[str], before: str = "") -> str:
         given = [c for line in giving for c in causes(line, line=True) if cause.counts & c.counts]
         if _only_measures(cause.words):
             if not any(_MEASURES.search(c.words) for c in given):
-                return cause.words
+                return cause
             continue
         said = _said(cause.words)
         if not given or any(said & _said(c.words) for c in given):
@@ -225,5 +250,35 @@ def wrong_cause(text: str, lines: Sequence[str], before: str = "") -> str:
         theirs = {s for c in given for s in _said(c.words)}
         elsewhere = {s for line in lines for s in stems(line)} - theirs
         if len(said & elsewhere) * 2 >= len(said):
-            return cause.words
-    return ""
+            return cause
+    return None
+
+
+# What ties a result to the work before it: ", which", " that", ", thereby", "; it"
+_LINK = re.compile(
+    # ", a change that"
+    r"(?:,\s+an?\s+\w+(?=\s+(?:that|which)$))?"
+    r"(?:[\s,;:–—-]+(?:and|but|so|while|that|which|to|thereby|thus|it|this|they|these|those))*"
+    r"[\s,;:–—-]*$",
+    re.I,
+)
+# ", raising it from 58% to 81%, and I added...": what comes next is work of its own
+_NEXT_WORK = re.compile(r"(?:,\s+and|;(?:\s+and)?)\s+(?=I\b)")
+
+
+def without_credit(text: str, cause: Cause) -> tuple[str, str]:
+    """A sentence without the result it credits to `cause`, and the words that went: "I added a
+    30-task eval that raised..." is "I added a 30-task eval." What the candidate did stays, also
+    after the credit. "" when nothing whole is left."""
+    text = _plain(text)
+    head = text[: cause.start].rstrip()
+    kept = _LINK.sub("", head)
+    if kept == head and head.endswith(cause.words):
+        # "..., and the eval raised": the cause is no work the sentence tells
+        kept = _LINK.sub("", head.removesuffix(cause.words))
+    kept = kept if has_clause(kept) else ""
+    after = _NEXT_WORK.search(text, cause.start)
+    cut = text[len(kept) : after.start() if after else None].strip(" ,;")
+    if after is None:
+        return f"{kept}." if kept else "", cut
+    return (kept + text[after.start() :] if kept else text[after.end() :]), cut
