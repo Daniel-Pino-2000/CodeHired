@@ -36,6 +36,7 @@ from codehired_agent.claims import (
     split_sentences,
     without_bullet,
 )
+from codehired_agent.company import after_company, company_words, says_what_it_does
 from codehired_agent.tools.technologies import (
     technology_label,
     without_technologies,
@@ -364,11 +365,6 @@ _WHICH = re.compile(
 )
 
 
-def _company_words(company: str) -> re.Pattern[str]:
-    plain = re.sub(r",?\s+(?:inc|llc|ltd|corp|co|gmbh|plc|limited|corporation)\.?$", "", company)
-    return re.compile(rf"(?<![\w-]){re.escape(plain.strip())}(?!\w)", re.I)
-
-
 # Of a sentence's words, how many the letter has already for it to say nothing new
 _SAME_WORDS = 0.85
 
@@ -376,7 +372,7 @@ _SAME_WORDS = 0.85
 def mentions_job(text: str, posting: Posting) -> bool:
     text = plain_characters(text)
     return _ABOUT_YOU.search(text) is not None or bool(
-        posting.company and _company_words(posting.company).search(text)
+        posting.company and company_words(posting.company).search(text)
     )
 
 
@@ -571,7 +567,7 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
     for name in sorted((n for n in posting.names if len(n) > 2), key=len, reverse=True):
         bare = re.sub(rf"(?<!\w){re.escape(name)}(?:['’]?s)?(?!\w)", " ", bare, flags=re.I)
     if posting.company:
-        bare = _company_words(posting.company).sub(" ", bare)
+        bare = company_words(posting.company).sub(" ", bare)
     if found := _CANDIDATES.search(bare):
         return JobCheck(text, reason=_CANDIDATE_REASON, invented=True)
     if found := _POSTINGS_VOICE.search(bare):
@@ -630,7 +626,7 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
     if posting.company:
         # A company seeks a person: "Acme seeks a full-stack role on Vue" is said of the job
         text = re.sub(
-            rf"^{_company_words(posting.company).pattern}\s+(?:is\s+)?(?:seeks|needs|wants|requires"
+            rf"^{company_words(posting.company).pattern}\s+(?:is\s+)?(?:seeks|needs|wants|requires"
             rf"|seeking|looking for|hiring for)\s+(?=an?\s+(?:[\w.+#-]+\s+){{0,4}}?{_ROLE}\b)",
             "This is ",
             text,
@@ -650,24 +646,15 @@ _BUILDS = frozenset(stems("build run offer provide"))
 
 def _says_what_it_is(line: PostingLine, posting: Posting) -> bool:
     """A line of the posting that says what the company is: "Acme is the leading...", "We are a"."""
-    said = re.sub(r"^we\b", posting.company, line.text, flags=re.I)
-    name = _company_words(posting.company).match(said) if posting.company else None
-    return (
-        name is not None
-        and re.match(r"(?:,[^,]*,)?\s+(?:is|are)\b", said[name.end() :]) is not None
-    )
+    found = after_company(line.text, posting.company)
+    return found is not None and re.match(r"\s+(?:is|are)\b", found[1], re.I) is not None
 
 
 def about_company(posting: Posting) -> list[PostingLine]:
-    """The posting's lines that say what the company is or does, in its own name or as "we"."""
-    names = _company_words(posting.company) if posting.company else None
-    found: list[PostingLine] = []
-    for line in posting.lines:
-        said = re.sub(r"^(?:at [^,]+, )?we\b", posting.company, line.text, flags=re.I)
-        name = names.match(said) if names else None
-        if name is not None and not _WANTS.match(re.sub(r"^['’]s?", "", said[name.end() :])):
-            found.append(line)
-    return found
+    """The posting's lines that say what the company is or does: those with its name, else as
+    "we", which can also be a team."""
+    said = [(line, says_what_it_does(line.text, posting.company)) for line in posting.lines]
+    return [line for line, by in said if by == "name"] or [line for line, by in said if by]
 
 
 _WANTS = re.compile(
@@ -681,8 +668,10 @@ def what_it_does(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck 
     a letter can say before any work; None for what the company or the role needs."""
     more = _STATEMENTS.search(text)
     first = _sentence(text[: more.start()]) if more else text
-    name = _company_words(posting.company).match(first) if posting.company else None
-    if name is None or _WANTS.match(re.sub(r"^['’]s?", "", first[name.end() :])):
+    name = company_words(posting.company).match(first) if posting.company else None
+    named = name is not None and not _WANTS.match(re.sub(r"^['’]s?", "", first[name.end() :]))
+    # "The Acme Group is..."
+    if not named and says_what_it_does(first, posting.company) != "name":
         return None
     check = check_job(first, posting, shown)
     return check if check.specific else None
