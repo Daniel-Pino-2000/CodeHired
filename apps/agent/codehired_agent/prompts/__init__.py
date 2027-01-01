@@ -19,9 +19,10 @@ def fit_check_prompt() -> str:
     return files(__package__).joinpath("fit_check.md").read_text(encoding="utf-8").strip()
 
 
-# Tailoring (#135): the generation prompt and the verifier's, versioned together. Evaluation reports
+# Tailoring (#135): the generation prompt, the verifier's and the letter rewrite's (#407), versioned
+# together. Evaluation reports
 # name the version they ran with
-TAILOR_PROMPT_VERSION = "10"
+TAILOR_PROMPT_VERSION = "11"
 
 # The ids the prompt's rules and example use: the structured resume's (#135) or the file's lines
 _TAILOR_IDS = {
@@ -55,6 +56,14 @@ _TAILOR_IDS = {
 def tailor_prompt(structured: bool = False) -> str:
     """The tailoring instructions, for a structured resume (ids b12, r1) or the file's lines."""
     text = files(__package__).joinpath("tailor.md").read_text(encoding="utf-8").strip()
+    for marker, value in _TAILOR_IDS[structured].items():
+        text = text.replace(marker, value)
+    return text
+
+
+def letter_rewrite_prompt(structured: bool = False) -> str:
+    """The instructions for writing a letter again that the checks cut (#407), with the same ids."""
+    text = files(__package__).joinpath("letter_rewrite.md").read_text(encoding="utf-8").strip()
     for marker, value in _TAILOR_IDS[structured].items():
         text = text.replace(marker, value)
     return text

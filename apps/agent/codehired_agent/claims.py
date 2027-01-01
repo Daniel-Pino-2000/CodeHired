@@ -414,8 +414,23 @@ _COMMON = frozenset(
 _PLUS = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)*)\s?\+(?!\+)")
 
 
+# "three thousand", "3 thousand": 3,000 (#407)
+_THOUSANDS = re.compile(
+    r"(?<![\w.,])(\d{1,3}|"
+    + "|".join(w for w in NUMBER_WORDS if len(NUMBER_WORDS[w]) < 3)
+    + r") thousand\b",
+    re.I,
+)
+
+
+def _in_digits(match: re.Match[str]) -> str:
+    count = match[1].casefold()
+    return NUMBER_WORDS.get(count, count) + "000"
+
+
 def numbers(text: str) -> set[str]:
     """Every number the text states, normalized: `1,200` and `1200` are one number, `two` is 2."""
+    text = _THOUSANDS.sub(_in_digits, text)
     found = {n.replace(",", "") for n in _NUMBER.findall(text)}
     found |= {NUMBER_WORDS[w.casefold()] for w in _NUMBER_WORD.findall(text)}
     # "2M users" says "million" as much as "2 million users" does

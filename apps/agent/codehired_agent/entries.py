@@ -92,11 +92,11 @@ _ITEM_NAME = re.compile(r"^([A-Z][\w.+#&’' ]{1,40}?)\s*(?::\s|\s[-–—|]\s|\
 
 
 def _aliases(name: str) -> tuple[str, ...]:
-    """The other names of an employer: without its "Inc.", and each of two joined by "&" or "/"."""
+    """The other names of an employer: without its "Inc.", and both of "Rail + Sea"."""
     plain = _COMPANY_FORM.sub("", name).strip()
     found = [plain]
-    if re.search(r"\s(?:&|and|/)\s|/|\(", plain):
-        found += [p.strip(" )") for p in re.split(r"\s+(?:&|and|/)\s+|/|\(", plain)]
+    if re.search(r"\s(?:&|and|/|\+)\s|/|\(", plain):
+        found += [p.strip(" )") for p in re.split(r"\s+(?:&|and|/|\+)\s+|/|\(", plain)]
     # "Brightline" for "Brightline Logistics": a first word that is a name by itself. Not a
     # school's: "Florida" is a place
     first = plain.split()[0] if len(plain.split()) > 1 else ""
@@ -563,8 +563,26 @@ _OPENING = r"^(?:At|In|On|For|With)\s+(?:(?:my|the)\s+)?"
 
 def without_place(text: str, name: re.Pattern[str]) -> str:
     """ "At Hooli, I taught..." as "I taught...", for a sentence right after another about Hooli."""
-    opening = re.match(rf"{_OPENING}{name.pattern}(?:\s+project)?,\s+(?=I\s)", text)
+    opening = re.match(rf"{_OPENING}{name.pattern}(?:\s+project)?,?\s+(?=I\s)", text)
     return text[opening.end() :] if opening else text
+
+
+def one_name(
+    paragraphs: Sequence[str], entries: "Entries", others: Sequence[str] = ()
+) -> list[str]:
+    """A letter with one name for each employer, the first it uses: not "Fennimore Rail" and then
+    "Fennimore Rail + Logistics" (#407). `others`: names that are someone else's, the company
+    applied to."""
+    found = [*paragraphs]
+    for entry in entries.all:
+        name = entries.name_pattern(entry) if entry.kind == "role" else None
+        if name is None or any(name.search(other) for other in others):
+            continue
+        used = name.search(" ".join(found))
+        if used is not None:
+            first = used[0]
+            found = [name.sub(lambda _, first=first: first, text) for text in found]
+    return found
 
 
 def placed(text: str, entry: Entry) -> str | None:

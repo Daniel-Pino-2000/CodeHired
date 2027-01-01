@@ -37,7 +37,6 @@ from codehired_agent.claims import (
     without_bullet,
 )
 from codehired_agent.tools.technologies import (
-    tag_technologies,
     technology_label,
     without_technologies,
 )
@@ -159,7 +158,8 @@ _FRAME = frozenset(
     a an the this that these those of for in on at to with and or from by as into across through
     between within around over under about like such both also then while where which who whose what
     it its their your you they them is are be was were will would can has have having do does not
-    role position job team company posting opening engineer engineers someone somebody person people
+    role position job team company posting opening internship engineer engineers someone somebody
+    person people
     center centers centered centre centres focus focuses focused call calls ask asks asking need
     needs needing needed want wants look looks looking seek seeks require requires requiring
     involve involves include includes including mean means cover covers revolve revolves rest rests
@@ -216,9 +216,42 @@ _PRAISE = re.compile(
     r"|award\w*|amazing|great|impressive|prestigious|(?:fast|rapid(?:ly)?)[- ]growing"
     r"|successful(?:ly)?|beloved|unique|revolution\w+|unparalleled|outstanding|exceptional"
     r"|pioneer\w*|visionary|remarkable|excellent|excellence|thriving|vibrant|dynamic"
-    r"|game[- ]chang\w+|incredible|talented|brilliant|perfect|ideal|passion\w*|love[ds]?)\b",
+    r"|game[- ]chang\w+|force|giant|powerhouse|incredible"
+    r"|talented|brilliant|perfect|ideal|passion\w*|love[ds]?)\b",
     re.I,
 )
+# "the region's leading shopping platform": what the company is stays without the praise (#407)
+_PRAISED = re.compile(
+    r"\b(?:(?P<article>an?|the)\s+(?:[\w'’-]+['’]s\s+)?)?(?:(?:(?:market|award)[- ])?"
+    r"(?:leading|winning)|innovative|exciting|premier|top|best|finest|renowned|prestigious"
+    r"|(?:fast|rapidly)[- ]growing|successful|beloved|unique|outstanding|exceptional|remarkable"
+    r"|excellent|dynamic|trusted),?\s+(?=(?P<next>[a-z]))",
+    re.I,
+)
+
+
+def without_praise(text: str) -> str:
+    """ "Acme is the country's leading billing platform" as "Acme is a billing platform"."""
+
+    def plain(match: re.Match[str]) -> str:
+        if not match["article"]:
+            return ""
+        return "an " if match["next"].casefold() in "aeio" else "a "
+
+    while (shorter := _PRAISED.sub(plain, text)) != text:
+        text = shorter
+    return text
+
+
+# A tag only a reader of the code knows: "(granite4:tiny)", "(gpt-oss-120b)", not "(RAG)" or "(35%)"
+_TAG = re.compile(r"\s*\((?=[^()\s]*[A-Za-z])(?=[^()\s]*[\d:_/])[^()\s]{3,}\)")
+
+
+def without_tags(text: str) -> str:
+    """A letter's sentence without the technical tags a resume line has in brackets (#407)."""
+    return _TAG.sub("", text)
+
+
 Flaw = Literal["fit", "feeling", "cliche", "apology"]
 _FLAWS: tuple[tuple[Flaw, re.Pattern[str]], ...] = (
     ("fit", _FIT),
@@ -315,7 +348,7 @@ class Unit:
         return f"{before.rstrip('.')}{self.join} {rest}"
 
 
-_ROLE = r"(?:role|position|posting|opening)"
+_ROLE = r"(?:role|position|posting|opening|internship)"
 _ABOUT_YOU = re.compile(
     rf"\b(?:you|your|yours|(?:the|this)\s+(?:[\w-]+\s+){{0,3}}?{_ROLE})\b", re.I
 )
@@ -490,6 +523,8 @@ _VOICE_REASON = 'It speaks as the posting does ("{words}"), not as a letter to t
 _POSTINGS_VOICE = re.compile(
     r"^\W*(?:in this role,?\s+)?(?:(?:you|we)(?:['’](?:ll|re|ve|d))?|our)\s+\w+", re.I
 )
+# "Help our AI team build assistants" read as "Acme helps its AI team build assistants" (#407)
+_HELPS_ITSELF = re.compile(r"^\W*helps\s+(?:its|their|the|our)\s+(?:[\w-]+\s+){0,3}team\b", re.I)
 _CANDIDATE_REASON = "It speaks of candidates, not of the job."
 _CANDIDATES = re.compile(r"\b(?:candidates?|applicants?|cover letters?|resumes?)\b", re.I)
 # A statement about the role and what it asks for can put together what several lines ask for
@@ -516,7 +551,7 @@ def check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
     """A statement about the job against the posting. `shown`: the technologies the candidate's
     resume and answers show. Of "Acme builds X, and the role needs Y", the half that is
     right stays when the other is wrong."""
-    text = plain_characters(text)
+    text = without_praise(plain_characters(text))
     check = _check_job(text, posting, shown)
     halves = _STATEMENTS.split(text)
     if check.reason and len(halves) > 1:
@@ -534,7 +569,7 @@ _POINTS = re.compile(r"\b(?:those|these|such) ", re.I)
 def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
     bare = text
     for name in sorted((n for n in posting.names if len(n) > 2), key=len, reverse=True):
-        bare = re.sub(rf"{re.escape(name)}(?:['’]?s\b)?", " ", bare, flags=re.I)
+        bare = re.sub(rf"(?<!\w){re.escape(name)}(?:['’]?s)?(?!\w)", " ", bare, flags=re.I)
     if posting.company:
         bare = _company_words(posting.company).sub(" ", bare)
     if found := _CANDIDATES.search(bare):
@@ -545,7 +580,7 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
         return JobCheck(text, reason=_PRAISE_REASON.format(words=found[0]))
     if found := flaw(bare):
         return JobCheck(text, reason=FLAW_REASONS[found[0]].format(words=found[1]))
-    if _LINK.search(bare) or _NEGATED.search(bare):
+    if _LINK.search(bare) or _NEGATED.search(bare) or _HELPS_ITSELF.search(bare):
         return JobCheck(text, reason=NOT_IN_POSTING.format(words=bare.strip()), invented=True)
     if said := numbers(bare):
         given = {n for line in posting.lines for n in numbers(line.text)}
@@ -569,6 +604,9 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
                 continue
             best = max(posting.lines, key=lambda line: _said(wanted, line), default=None)
             missing = [w for w in wanted if best is None or w not in best.stems]
+            if best is not None and _says_what_it_is(best, posting) and _THINGS & {*wanted}:
+                # "Acme builds a billing platform" of "Acme is a billing platform"
+                missing = [w for w in missing if w not in _BUILDS]
             if best is None or missing:
                 words = " ".join(part.split()).strip(" .")
                 return JobCheck(text, reason=NOT_IN_POSTING.format(words=words), invented=True)
@@ -599,6 +637,37 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
             flags=re.I,
         )
     return JobCheck(text, tuple(line.text for line in lines))
+
+
+# What a company that "is a shopping platform" can be said to build, run or offer
+_THINGS = frozenset(
+    stems(
+        "platform app marketplace software tool product service network website site system suite"
+    )
+)
+_BUILDS = frozenset(stems("build run offer provide"))
+
+
+def _says_what_it_is(line: PostingLine, posting: Posting) -> bool:
+    """A line of the posting that says what the company is: "Acme is the leading...", "We are a"."""
+    said = re.sub(r"^we\b", posting.company, line.text, flags=re.I)
+    name = _company_words(posting.company).match(said) if posting.company else None
+    return (
+        name is not None
+        and re.match(r"(?:,[^,]*,)?\s+(?:is|are)\b", said[name.end() :]) is not None
+    )
+
+
+def about_company(posting: Posting) -> list[PostingLine]:
+    """The posting's lines that say what the company is or does, in its own name or as "we"."""
+    names = _company_words(posting.company) if posting.company else None
+    found: list[PostingLine] = []
+    for line in posting.lines:
+        said = re.sub(r"^(?:at [^,]+, )?we\b", posting.company, line.text, flags=re.I)
+        name = names.match(said) if names else None
+        if name is not None and not _WANTS.match(re.sub(r"^['’]s?", "", said[name.end() :])):
+            found.append(line)
+    return found
 
 
 _WANTS = re.compile(
@@ -818,16 +887,3 @@ def closing(posting: Posting, work: str) -> str:
     """Code's own call to action. `work`: "at Initech", "on LeaseLens", or ""."""
     mine = f" and my work {work}" if work else ""
     return f"I would welcome the chance to discuss the {posting.title} role{mine}."
-
-
-def asks_for(posting: Posting, text: str) -> tuple[str, tuple[str, ...]] | None:
-    """Code's own statement about the job, to stand before `text`: the technologies the posting
-    names and `text` does too, with the posting's lines. None when they share none."""
-    shared = [t for t in tag_technologies(text) if t in posting.technologies]
-    found = [(t, line) for t in shared if (line := _line_naming(t, posting)) and not line.plus]
-    labels = [technology_label(t) or t for t, _ in found[:3]]
-    if not labels:
-        return None
-    listed = labels[0] if len(labels) == 1 else f"{', '.join(labels[:-1])} and {labels[-1]}"
-    lines = tuple(dict.fromkeys(line.text for _, line in found[:3]))
-    return f"The role calls for {listed}.", lines

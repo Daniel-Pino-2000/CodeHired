@@ -294,9 +294,9 @@ KEYS = "Made uploads safe for requests sharing one API key"
         ("Built REST APIs in Go", "I built REST-APIs in Go.", "="),
         (KEYS, "I made uploads safe for requests with an Acme-Globex key.", ""),
         # What raised it, not what measured it
-        (EVAL, "I added a 30-task eval that raised first-tool choice from 60% to 88%.", "line"),
-        (EVAL, "I designed a 30-task eval, raising first-tool choice from 60% to 88%.", "line"),
-        (EVAL, "By designing a 30-task eval, I raised first-tool choice from 60% to 88%.", "line"),
+        (EVAL, "I added a 30-task eval that raised first-tool choice from 60% to 88%.", ""),
+        (EVAL, "I designed a 30-task eval, raising first-tool choice from 60% to 88%.", ""),
+        (EVAL, "By designing a 30-task eval, I raised first-tool choice from 60% to 88%.", ""),
         (
             EVAL,
             "I designed a 30-task eval. It raised first-tool choice from 60% to 88%.",
@@ -307,7 +307,7 @@ KEYS = "Made uploads safe for requests sharing one API key"
             "I revised tool schemas, raising first-tool choice from 60% to 88% on a 30-task eval.",
             "=",
         ),
-        (SEARCH, "I ran a benchmark of 4 search engines that cut search time by 70%.", "line"),
+        (SEARCH, "I ran a benchmark of 4 search engines that cut search time by 70%.", ""),
         (SEARCH, "I moved search to Typesense, which cut search time by 70%.", "="),
     ],
 )
@@ -315,7 +315,7 @@ async def test_the_letter_after_the_checks(line: str, said: str, kept: str | Non
     result = await checked(line, said)
 
     whole = "I raised good answers from 52% to 91%."
-    expected = {None: whole, "=": said, "line": f"I {line[0].lower()}{line[1:]}."}
+    expected = {None: whole, "=": said}
     assert text_of(result) == expected.get(kept, kept)
     assert not text_of(result) or not reads_broken(text_of(result))
 
@@ -561,20 +561,6 @@ def test_what_a_thing_does_is_a_sentence_and_a_list_is_not() -> None:
 def test_a_project_is_not_a_place() -> None:
     for said in ["At the RecipeBox project I built it.", "At my RecipeBox project I built it."]:
         assert in_project(said) == "In my RecipeBox project I built it."
-
-
-async def test_a_result_goes_to_its_line_when_the_rest_of_the_sentence_cant_stay() -> None:
-    """Without its result this sentence still names a tool no line has, so it would go too, and the
-    letter would lose its best result."""
-    said = (
-        "I designed evaluation runs on Kubernetes that check every answer twice each night, "
-        "raising first-tool choice from 60% to 88%."
-    )
-    result = await checked(EVAL, said)
-
-    assert text_of(result) == (
-        "I designed a 30-task eval: revised tool schemas raised first-tool choice from 60% to 88%."
-    )
 
 
 def test_a_project_is_not_a_place_after_a_semicolon_either() -> None:

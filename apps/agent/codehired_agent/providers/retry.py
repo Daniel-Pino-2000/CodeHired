@@ -35,6 +35,10 @@ wait_listener: ContextVar[Callable[[float], None] | None] = ContextVar(
     "wait_listener", default=None
 )
 
+# The longest one wait may be, for a call that isn't worth more: the letter's second try (#407) goes
+# up as rate limited right away instead of sleeping through the time it has
+longest_wait: ContextVar[float | None] = ContextVar("longest_wait", default=None)
+
 DEFAULT_MAX_TOTAL_WAIT_SECONDS = 60.0
 # From the request's first model call; leaves the last call and the answer time before 120 s
 DEFAULT_DEADLINE_SECONDS = 90.0
@@ -115,6 +119,9 @@ class RetryOnRateLimit:
         assert budget.started is not None
         ends_at = self._clock() - budget.started + wait
         if budget.waited + wait > self._max_total_wait or ends_at > self._deadline:
+            raise exc
+        longest = longest_wait.get()
+        if longest is not None and wait > longest:
             raise exc
         listener = wait_listener.get()
         if listener is not None:

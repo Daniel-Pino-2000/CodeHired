@@ -227,21 +227,3 @@ def wrong_cause(text: str, lines: Sequence[str], before: str = "") -> str:
         if len(said & elsewhere) * 2 >= len(said):
             return cause.words
     return ""
-
-
-def without_result(text: str) -> str:
-    """The text without a last clause that gives a result: "I added a 30-task eval that raised..."
-    as "I added a 30-task eval."; the text itself when it doesn't end in one."""
-    for verb in _VERB.finditer(text):
-        head = text[: verb.start()]
-        clause = re.search(
-            r"(?:,?\s+(?:that|which|to)|,(?:\s+(?:and|thereby|thus))?)\s+$", head, re.I
-        )
-        tail = text[verb.end() :]
-        # ", raising it from 58% to 81%, and I added...": what comes next is work of its own
-        more = re.search(r",\s+and\s+(?=(?:I|at|in)\b)", tail)
-        told = tail[: more.start()] if more else tail
-        if clause and _RESULT.search(told) and not _SUBJECT.search(told):
-            rest = tail[more.start() :] if more else "." if text.rstrip().endswith(".") else ""
-            return head[: clause.start()].rstrip(" ,") + rest
-    return text

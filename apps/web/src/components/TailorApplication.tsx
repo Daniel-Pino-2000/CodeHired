@@ -213,7 +213,7 @@ export function TailorApplication ({ jobId }: { jobId: string }) {
         <p className={styles.hint}>
           A few questions about skills the posting asks for and your resume doesn't show, then a cover letter and
           your resume tailored to the posting, to edit. Only what your resume and answers say: nothing is invented, sent or
-          saved. Uses your <Link to='/profile'>uploaded resume</Link>; takes about a minute.
+          saved. Uses your <Link to='/profile'>uploaded resume</Link>; takes a minute or two.
         </p>
       )}
 

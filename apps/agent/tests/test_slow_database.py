@@ -30,7 +30,7 @@ from tests.test_resume_parse import mock_api as mock_resume_api
 from tests.test_resume_parse import reading
 from tests.test_strengthen_endpoint import CHANGES, mock_targets
 from tests.test_strengthen_endpoint import CHECKED as STRENGTHEN_CHECKED
-from tests.test_tailor_endpoint import CHECKED, LETTER, REVIEWED
+from tests.test_tailor_endpoint import CHECKED, LETTER, NO_SECOND, REVIEWED
 from tests.test_tailor_endpoint import mock_api as mock_tailor_api
 
 BUSY = "CodeHired is busy right now. Try again in a minute."
@@ -165,7 +165,9 @@ async def test_a_failed_count_does_not_cost_the_user_a_tailoring(
     make_agent: MakeAgent, api: respx.MockRouter
 ) -> None:
     mock_tailor_api(api)
-    agent = make_agent(ScriptedProvider([answer(LETTER), answer(CHECKED)]), SlowDatabase(COUNT))
+    agent = make_agent(
+        ScriptedProvider([answer(LETTER), NO_SECOND, answer(CHECKED)]), SlowDatabase(COUNT)
+    )
 
     response = await agent.post("/agent/tailor", json={"job_id": JOB_ID}, headers=COOKIE)
 
