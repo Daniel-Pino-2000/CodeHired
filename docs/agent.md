@@ -677,6 +677,20 @@ employer has one name in a letter (`one_name`: "Fennimore Rail" and not "Fennimo
 two sentences later), a technical tag in brackets goes ("(granite4:tiny)"), and a clause after a
 semicolon is a sentence of its own.
 
+**Which line of the posting says it (#410, `company.py`).** The line opens with the company ("The
+Acme Group is...", "Today Acme is...", "At Acme, we build...") and goes on with what a business is or
+does, and it isn't about working there: pay, perks, hiring, the team. Lines with the company's name
+come first, then those with a bare "we", which can also be a team. When no line is clearly one, there
+is none: the letter isn't marked down and no second letter is asked for because of it. A wrong line
+costs more than a missed one, since the second letter is told to write from it.
+
+Measured on live postings of different companies, read by hand:
+
+| Postings | Lines that say something else | The first line found is right | Any line found is right |
+| --- | --- | --- | --- |
+| 150 the rules were made on | 623 of 832 -> 3 of 133 | 81 -> 101 of 117 | 102 -> 102 of 117 |
+| 50 read only after that | 215 of 280 -> 8 of 44 | 28 -> 29 of 40 | 36 -> 29 of 40 |
+
 **Every sentence is a full one (#393, `sentences.py`).** Resume shorthand after a clause is cut ("I
 built the booking API in Go; token login, 18 tests, CI." keeps its first half), a list that belongs
 there gets its "and", "Built the API." gets its "I", and what has no subject and verb is removed.
@@ -700,7 +714,7 @@ looks at every one that comes out.
   judge". "Kafka-Streams" of a line that says "Kafka" is still new.
 
 **A long posting** keeps the sentence that says what the company does ("Acme builds...") when it is
-cut to fit the minute's tokens (`tools/posting.py`), so the letter has something to say of it.
+cut to fit the minute's tokens (`tools/posting.py`, by the same rule), so the letter has something to say of it.
 
 **When and where the work was done (#318).** A live letter said "I have been a tutor since..." of a
 job that had ended, put one employer's work under another's name, and left out the projects closest

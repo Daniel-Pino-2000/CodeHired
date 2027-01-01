@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from codehired_agent.claims import split_sentences
+from codehired_agent.company import says_what_it_does
 from codehired_agent.providers.room import estimated_tokens
 from codehired_agent.tools.technologies import tag_technologies
 
@@ -96,11 +97,6 @@ _INITIALS = re.compile(r"\b(?:[A-Z]\.[A-Z]|St|e\.g|i\.e)\.$")
 MAX_HEADING_CHARS = 80
 # A paragraph longer than this is picked from sentence by sentence
 _LONG_LINE = 280
-# What a company does, after its name or "we"
-_DOES = re.compile(
-    r"(?:is (?:an?|the)|builds?|makes?|provides?|helps?|develops?|creates?|offers?|operates?|runs?"
-    r"|designs?|delivers?|building|making|helping|developing|creating)\b"
-)
 # The sentence that says so is kept when it is this short and there is room for the rest
 _COMPANY_TOKENS = 60
 _ROOM_FOR_COMPANY = 400
@@ -156,21 +152,17 @@ def work_and_requirements(description: str, max_tokens: int, company: str = "") 
 
 
 def _what_it_does(pieces: Sequence[_Piece], company: str) -> list[_Piece]:
-    """The first short sentence like "<company> builds..." or "We help...", as a list."""
-    says = re.compile(
-        rf"^(?:(?:at|here at) {re.escape(company)}, we|{re.escape(company)}|we)(?:['’]re)? "
-        rf"(?:\w+ )?{_DOES.pattern}",
-        re.IGNORECASE,
-    )
-    for piece in pieces:
-        if (
-            says.match(piece.text)
-            and not _ASIDE_LINE.search(piece.text)
-            and not _ASKS.search(piece.text)
-            and estimated_tokens(piece.text) <= _COMPANY_TOKENS
-        ):
-            return [piece]
-    return []
+    """The first short sentence that says what the company does, as a list: one with its name
+    ("<company> builds..."), else one with "we", which can also be a team."""
+    said = [
+        (piece, by)
+        for piece in pieces
+        if (by := says_what_it_does(piece.text, company))
+        and not _ASIDE_LINE.search(piece.text)
+        and not _ASKS.search(piece.text)
+        and estimated_tokens(piece.text) <= _COMPANY_TOKENS
+    ]
+    return ([p for p, by in said if by == "name"] or [p for p, _ in said])[:1]
 
 
 def _pieces(lines: Sequence[str]) -> list[_Piece]:
