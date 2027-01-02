@@ -734,6 +734,14 @@ to the posting. Most of this is now code's to check, before the verifier:
   the company in the posting's words is left out of this check (#409): "Fernway's AI-powered features
   and the agent I built at TripBoard" stays when another job's line says "AI-powered", and "...and
   the AI-powered agent I built at TripBoard" still goes.
+- **So does each part of a sentence (#413, `moved.py`).** "In my TripBoard project I built an agent
+  on PostgreSQL, and in my LeafGuide project I shipped an assistant" is cut where the next name's
+  part starts, in either word order, and each part is checked against its own entry. Only the wrong
+  part goes, when the rest stands alone. Where the words don't show whose a part is ("Across
+  TripBoard and LeafGuide I used Kotlin and SQLite", ", using Python" at the end), it is checked
+  against them all. A sentence with no name that goes on about the work before it ("It runs on
+  PostgreSQL", "I also connected it to...") is checked against that work. It gets another entry's
+  name when its facts and words are that one's, and stays when code can't tell.
 - **Each sentence says whose work it is.** One that follows another employer's, without a name, gets
   it: "I corrected..." becomes "At Fernhill Data, I corrected...". One code can't name (a project
   without a name) starts a paragraph instead. Right after a sentence about the
