@@ -79,9 +79,8 @@ export const JOB_COLUMNS = `
 // The same, narrowed by a text search: only jobs whose words match (migration 005). The index's
 // columns share names with `jobs` (title, company, description_text, technologies), so those
 // must be qualified wherever this is used.
-const MATCHING_JOBS = 'jobs_fts JOIN jobs ON jobs.rowid = jobs_fts.rowid'
 const MATCHING_JOBS_WITH_COMPANY = `
-  ${MATCHING_JOBS}
+  jobs_fts JOIN jobs ON jobs.rowid = jobs_fts.rowid
   LEFT JOIN companies ON companies.id = jobs.company_id
 `
 
@@ -106,11 +105,14 @@ const ORDER_BY: Record<Exclude<JobSort, 'relevance'>, string> = {
   salary_desc: `${TOP_SALARY} IS NULL, ${TOP_SALARY} DESC, created_at DESC, jobs.id`
 }
 
-// Lower bm25 is a better match. Without a text search there is nothing to rank: newest first.
-const orderBy = (sort: JobSort, isSearch: boolean) =>
-  sort === 'relevance'
-    ? isSearch ? `${RELEVANCE}, created_at DESC, jobs.id` : ORDER_BY.newest
-    : ORDER_BY[sort]
+// Without a text search there is nothing to rank: newest first
+const listOrder = (sort: JobSort) => ORDER_BY[sort === 'relevance' ? 'newest' : sort]
+// In a text search, `score` is the job's bm25: lower is a better match
+const searchOrder = (sort: JobSort) => (sort === 'relevance' ? `score, ${ORDER_BY.newest}` : ORDER_BY[sort])
+
+// Up to this many matches, looking each one up in `jobs` reads less than walking the index of the
+// listed jobs (migration 033), which is about 750 pages for 17,600 jobs
+export const FEW_MATCHES = 500
 
 // Rows of `jobs` or `job_sources` without a posting URL (the seed) have no source to show
 function toJobSource (row: { source: string, source_url: string | null, publisher: string | null }): JobSource | null {
@@ -230,25 +232,61 @@ export function jobFilterClauses ({
   return { where, args, match }
 }
 
+// `WITH` clause for a text search: `found` is every listed job that matches, with what the sorts
+// compare and its rowid (`job`).
+//
+// The rows of `jobs` hold whole descriptions, and reading the row of every match took up to 13
+// seconds on Turso when they were not in its memory (#424). So the words and the ranking come from
+// the full-text index, and everything else from the index of the listed jobs: only the jobs of the
+// page are then read from the table. That index is not ordered by rowid, so it is walked whole;
+// with few matches their rows are read instead. `size` comes first in both halves, so the half that
+// does not apply stops there. INDEXED BY: for some filters (source, company) SQLite would pick an
+// index that leads back to the rows.
+function searchClauses ({ text: _text, ...filters }: Omit<JobFilters, 'sort' | 'limit' | 'offset'>, match: string, sort: JobSort, now: Date) {
+  const { where, args } = jobFilterClauses(filters, now)
+  const columns = 'jobs.rowid AS job, jobs.id, created_at, salary_min, salary_max, score'
+  const company = filters.company ? 'JOIN companies ON companies.id = jobs.company_id' : ''
+  return {
+    args: { ...args, match },
+    found: `
+      WITH matches AS MATERIALIZED (
+        SELECT rowid AS job, ${sort === 'relevance' ? RELEVANCE : 'NULL'} AS score FROM jobs_fts WHERE jobs_fts MATCH @match
+      ),
+      size AS MATERIALIZED (SELECT COUNT(*) AS matches FROM matches),
+      found AS MATERIALIZED (
+        SELECT ${columns}
+        FROM size CROSS JOIN matches CROSS JOIN jobs ON jobs.rowid = matches.job ${company}
+        WHERE size.matches <= ${FEW_MATCHES} AND ${where.join(' AND ')}
+        UNION ALL
+        SELECT ${columns}
+        FROM size CROSS JOIN jobs INDEXED BY idx_jobs_listed CROSS JOIN matches ON matches.job = jobs.rowid ${company}
+        WHERE size.matches > ${FEW_MATCHES} AND ${where.join(' AND ')}
+      )
+    `
+  }
+}
+
 // FROM clause for jobFilterClauses' conditions
 export const jobsFrom = (match: string | null) => (match ? MATCHING_JOBS_WITH_COMPANY : JOBS_WITH_COMPANY)
 
 // The same for a query that only counts: the company is joined only when a filter names it, since
 // every listed job would otherwise be looked up in `companies` for nothing (#415)
-const countedFrom = (match: string | null, { company }: Pick<JobFilters, 'company'>) =>
-  company ? jobsFrom(match) : match ? MATCHING_JOBS : 'jobs'
+const countedFrom = ({ company }: Pick<JobFilters, 'company'>) => (company ? JOBS_WITH_COMPANY : 'jobs')
 
 export class JobModel {
   // Every filter narrows the list (they combine with AND)
   static async getAll ({ sort = 'newest', limit, offset, ...filters }: JobFilters, now: Date = new Date()): Promise<Paginated<Job>> {
-    const { where, args, match } = jobFilterClauses(filters, now)
+    const match = filters.text ? toFtsQuery(filters.text) : null
+    if (match) return JobModel.search(filters, match, { sort, limit, offset }, now)
+
+    const { where, args } = jobFilterClauses(filters, now)
     const whereClause = `WHERE ${where.join(' AND ')}`
 
     // Both queries in one round trip (matters with a hosted database)
     const [countResult, pageResult] = await db.batch([
-      { sql: `SELECT COUNT(*) AS total FROM ${countedFrom(match, filters)} ${whereClause}`, args },
+      { sql: `SELECT COUNT(*) AS total FROM ${countedFrom(filters)} ${whereClause}`, args },
       {
-        sql: `SELECT ${JOB_COLUMNS} FROM ${jobsFrom(match)} ${whereClause} ORDER BY ${orderBy(sort, match !== null)} LIMIT @limit OFFSET @offset`,
+        sql: `SELECT ${JOB_COLUMNS} FROM ${JOBS_WITH_COMPANY} ${whereClause} ORDER BY ${listOrder(sort)} LIMIT @limit OFFSET @offset`,
         args: { ...args, limit, offset }
       }
     ], 'read')
@@ -261,13 +299,47 @@ export class JobModel {
     }
   }
 
+  // The total and the page in one statement, so the matches are looked for once. The total is a row
+  // of its own, which the page's jobs are joined to: past the last page it comes back without a job.
+  private static async search (
+    filters: Omit<JobFilters, 'sort' | 'limit' | 'offset'>,
+    match: string,
+    { sort, limit, offset }: { sort: JobSort, limit: number, offset: number },
+    now: Date
+  ): Promise<Paginated<Job>> {
+    const { found, args } = searchClauses(filters, match, sort, now)
+    const { rows } = await db.execute({
+      // `found` is called `jobs` where it is sorted, so that both ORDER BY are the same text
+      sql: `
+        ${found}
+        SELECT counted.total, ${JOB_COLUMNS}
+        FROM (SELECT COUNT(*) AS total FROM found) AS counted
+        LEFT JOIN (
+          SELECT job, score FROM found AS jobs ORDER BY ${searchOrder(sort)} LIMIT @limit OFFSET @offset
+        ) AS page
+        LEFT JOIN jobs ON jobs.rowid = page.job
+        LEFT JOIN companies ON companies.id = jobs.company_id
+        ORDER BY ${searchOrder(sort)}
+      `,
+      args: { ...args, limit, offset }
+    })
+
+    return {
+      data: rows.filter((row) => row.id !== null).map(toJob),
+      total: Number(rows[0].total),
+      limit,
+      offset
+    }
+  }
+
   // The ids of the best keyword matches for the filters' text, best first, at most `limit`: the
   // keyword half of search by meaning (#233), in the same order as `getAll` with `relevance`
   static async searchIds ({ sort: _sort, limit: _limit, offset: _offset, ...filters }: JobFilters, limit: number, now: Date = new Date()): Promise<string[]> {
-    const { where, args, match } = jobFilterClauses(filters, now)
+    const match = filters.text ? toFtsQuery(filters.text) : null
     if (match === null) return []
+    const { found, args } = searchClauses(filters, match, 'relevance', now)
     const { rows } = await db.execute({
-      sql: `SELECT jobs.id FROM ${jobsFrom(match)} WHERE ${where.join(' AND ')} ORDER BY ${orderBy('relevance', true)} LIMIT @limit`,
+      sql: `${found} SELECT id FROM found AS jobs ORDER BY ${searchOrder('relevance')} LIMIT @limit`,
       args: { ...args, limit }
     })
     return rows.map((row) => String(row.id))
