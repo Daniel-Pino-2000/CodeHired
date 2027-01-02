@@ -123,8 +123,38 @@ def test_the_sentence_goes_when_the_size_cant(said: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        (
+            "builds lesson software for 500 K-12 schools.",
+            "builds lesson software for K-12 schools.",
+        ),
+        (
+            "builds and sells tools for 500 K-12 schools.",
+            "builds and sells tools for K-12 schools.",
+        ),
+        ("runs 300 5G networks.", "runs 5G networks."),
+        ("connects thousands of 3D printers.", "connects 3D printers."),
+        (
+            "builds software for 500 K-8 schools and 40 K-12 districts.",
+            "builds software for K-8 schools and K-12 districts.",
+        ),
+    ],
+)
+def test_a_name_with_a_number_is_no_size(said: str, kept: str) -> None:
+    """#422"""
+    assert _said(f"Fernway {said}") == f"Fernway {kept}"
+
+
+@pytest.mark.parametrize(
     ("said", "posting"),
     [
+        # The 12 of "K-12" is no size the posting gives, and the line has to have the name
+        ("for 12 K-12 schools", "Fernway builds booking software for K-12 schools."),
+        ("for 400 K-12 schools", "Fernway builds booking software for 500 K-12 schools."),
+        ("for 500 K-12 schools", "Fernway builds booking software for 500 schools."),
+        ("for 500 K-8 schools", "Fernway builds booking software for 500 K-12 schools."),
+        ("for 500 K-12 schools in 2012", "Fernway builds booking software for 500 K-12 schools."),
         # A number the posting doesn't give, or gives in another line
         ("for 400 schools", "Fernway builds booking software for 300 schools."),
         ("for thousands of schools", "Fernway builds booking software for schools."),

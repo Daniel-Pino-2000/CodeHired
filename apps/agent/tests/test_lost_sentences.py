@@ -87,6 +87,59 @@ def test_the_companys_name_doesnt_make_a_noun_a_verb(said: str) -> None:
     assert whole_sentence(said, names=["Ledgerline"]).reason
 
 
+# --- Two verbs (#421) ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "does",
+    [
+        "builds and sells software for schools",
+        "designs and manufactures sensors for farms",
+        "designs, builds and sells tills",
+        "designs, builds, and sells tills",
+        "develops and sells software for schools",
+        "owns and operates clinics in Ohio",
+        "processes and protects payments",
+        "designs and now makes sensors",
+        "makes and sells connected devices",
+        "builds and sells billing software for clinics",
+        "designs and sells clothing for kids",
+    ],
+)
+def test_two_verbs_make_a_sentence(does: str) -> None:
+    for company in ("Fernway", "Fernway Labs"):
+        said = f"{company} {does}."
+        whole = whole_sentence(said, names=[company, "Backend Engineer", ""])
+        assert (whole.text, whole.cut, whole.reason) == (said, "", "")
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Nightly builds and runs.",
+        "Nightly builds and runs for banks.",
+        "Nightly builds and runs across Ohio.",
+        "Nightly builds and runs covering 40 services.",
+        "Nightly builds and runs running on AWS.",
+        "18 builds and runs tests.",
+        "Docker builds and runs automated with Go.",
+        "Docker builds, runs and deploys.",
+        "Docker builds and tests for clinics.",
+        "Web designs, builds and dashboards for schools.",
+        "Dashboards, designs and builds.",
+        "Kafka processes and transforms for banks.",
+        "Business processes and needs such as billing.",
+        "Customer needs and uses cases.",
+        "Product designs and builds that schools use.",
+        "The tools Fernway designs and sells to schools.",
+        "A platform that builds and sells software.",
+    ],
+)
+def test_two_nouns_make_no_sentence(said: str) -> None:
+    assert not has_clause(said)
+    assert whole_sentence(said).reason
+
+
 # --- A name with a number ----------------------------------------------------------------------
 
 
