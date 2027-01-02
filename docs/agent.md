@@ -687,6 +687,18 @@ number is no size (a year, money, a share, a length of time, "Fortune 500") or c
 ("the top 10 banks"), and when it is about the role. The evaluation counts a finished letter that
 still gives the size as a fault.
 
+**A close says of the company what one line says (#427, `known_description`).** "Fernway's AI-driven
+shopping platform" becomes "Fernway's shopping platform" when no line says it of the platform: "AI"
+in one line and "driven" in another don't add up. What is described as a platform, an app or another
+product needs a line on what the company is or does, or on such a product. Words any company has
+("needs", "backend") need none. When nothing true is left, the sentence goes and code's own close
+takes its place.
+
+**Small words (#428, #429).** `articles.py` corrects "a LLM" to "an LLM" by sound, only where that is
+sure ("SQL" stays as written), in the letter and in resume changes, never in a name or a quote; an
+article alone is no change of a resume line. Work is "on" a project of the resume and "at" an
+employer or a school (`said_plainly`).
+
 **Which line of the posting says it (#410, `company.py`).** The line opens with the company ("The
 Acme Group is...", "Today Acme is...", "At Acme, we build...") and goes on with what a business is or
 does, and it isn't about working there: pay, perks, hiring, the team. Lines with the company's name

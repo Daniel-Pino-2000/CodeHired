@@ -598,10 +598,12 @@ OPENS = ["I would welcome the chance to discuss", "I look forward to talking abo
 @pytest.mark.parametrize("opens", OPENS)
 async def test_a_close_may_name_the_companys_work_in_the_postings_words(opens: str) -> None:
     for theirs, mine in product(
-        ["Fernway's AI-powered features", "Fernway's AI-powered booking platform"],
+        ["Fernway's AI-powered features", "Fernway's booking platform"],
         ["the tool-calling agent I built", "my work", "the agent I built"],
     ):
         assert await closes_with(f"{opens} {theirs} and {mine} in my TripBoard project.")
+    # No line says it of the platform (#427)
+    assert not await closes_with(f"{opens} Fernway's AI-powered booking platform and my work.")
 
 
 @pytest.mark.parametrize("opens", OPENS)
