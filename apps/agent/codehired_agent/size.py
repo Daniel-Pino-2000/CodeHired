@@ -21,6 +21,12 @@ import re
 from codehired_agent.claims import NUMBER_WORDS, numbers
 from codehired_agent.company import after_company, says_what_it_does
 
+# A number that is part of a name, which nobody takes for a figure: "K-12", "4G/5G" (#419). Not
+# "5M", "24/7", "the top-10" or "5G+"
+NAME_WITH_NUMBER = re.compile(
+    r"(?<![\w.,$€£+-])(?:(?!(?:TOP|SUB|PRE|MID|POST|NON|OVER|UNDER)-)[A-Z]{1,5}-\d{1,4}"
+    r"|[2-6]G|[234]D)(?![\w+%]|[.,]\d|-\d)"
+)
 _SCALE = r"(?:hundred|thousand|million|billion|trillion|dozen)"
 _WORD = "|".join(w for w in NUMBER_WORDS if not re.match(_SCALE, w))
 _SIZE = re.compile(
@@ -136,6 +142,11 @@ _NEVER_WITH = re.compile(
 )
 
 
+def figures(text: str) -> set[str]:
+    """The numbers of a text that are no part of a name: 500 of "500 K-12 schools"."""
+    return numbers(NAME_WITH_NUMBER.sub(" ", text))
+
+
 def _counted(after: str) -> re.Match[str] | None:
     """The words a size counts, up to the plural: "independent clinics" of "independent clinics in
     Ohio"."""
@@ -210,17 +221,24 @@ def without_size(text: str, company: str) -> tuple[str, set[str]]:
     if found is None or found[0] != "name" or _NEVER_WITH.search(found[1]):
         return text, set()
     rest = found[1]
-    said = numbers(rest)
+    said = figures(rest)
     if not said:
         return text, set()
     opening = text[: len(text) - len(rest)]
+    # "500 K-12 schools" is read as "500 Namex schools" (#422)
+    names = NAME_WITH_NUMBER.findall(rest)
+    for n in range(1, len(names) + 1):
+        rest = NAME_WITH_NUMBER.sub(f"Name{'x' * n}", rest, count=1)
     # The last one first: where one is cut, those before it stay where they are
     for size in reversed(list(_SIZE.finditer(rest))):
         shorter = _cut(rest, size)
         if shorter is None:
             return text, set()
         rest = shorter
-    left = f"{opening}{rest}"
+    left = rest
+    for n in range(len(names), 0, -1):
+        left = left.replace(f"Name{'x' * n}", names[n - 1])
+    left = f"{opening}{left}"
     does = says_what_it_does(left, company) == "name" or _SERVES.match(rest)
     words = [w.strip(".,;:").casefold() for w in rest.split()]
     # "Acme serves customers" says nothing of Acme

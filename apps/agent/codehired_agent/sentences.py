@@ -48,8 +48,9 @@ _FINITE = frozenset(
 # Verbs that are as often a noun: "Kafka processes for banks" is no sentence. What follows decides
 # (`_does_it`)
 _ALSO_NOUNS = frozenset({"partner", "process", "transform"})
+_BUSINESS = frozenset(BUSINESS_VERBS) - _ALSO_NOUNS
 # Verbs of what a company, a role or a system does, in the present or the past
-_STATES = frozenset(BUSINESS_VERBS) - _ALSO_NOUNS | frozenset(
+_STATES = _BUSINESS | frozenset(
     """
     answer ask blend bring call carry catch center centre close combine come connect cost count
     cover depend drive face fall feed focus get give go grow handle happen help hire hold include
@@ -213,7 +214,7 @@ def _has_verb(words: Sequence[str], ends: Set[int] = frozenset()) -> bool:
             return True
         if is_past_verb(word) and after not in _AFTER_PARTICIPLE | {""}:
             return True
-        if _does_it(words, n, ends):
+        if _does_it(words, n, ends) or _does_both(words, n, ends):
             return True
         # "calls", "builds": a verb in the present, or a plural ("18 tests")
         stem = word[:-3] + "y" if word.endswith("ies") else word.removesuffix("s")
@@ -266,6 +267,48 @@ def _does_it(words: Sequence[str], n: int, ends: Set[int]) -> bool:
     if after in _STARTS_PART | _FINITE | _ADVERBS | _RELATIVES | _NO_OBJECT:
         return False
     return surely or not (who[0].isdigit() or _is_past(after) or after.endswith(("ing", "ly")))
+
+
+def _does_both(words: Sequence[str], n: int, ends: Set[int]) -> bool:
+    """Whether a word opens the verbs of what a company or a system does: "Acme builds and sells
+    tills", "Acme designs, builds and sells tills" (#421). Not "nightly builds and runs for banks":
+    each has to be a verb, one of them a company's, and the last needs what it does it to."""
+    if words[n - 1] in _RELATIVES | NUMBER_WORDS.keys() or words[n - 1][0].isdigit():
+        return False
+    verbs: list[str] = []
+    joined = False
+    while n < len(words) and (verb := _third_person(words[n])):
+        verbs.append(verb)
+        if joined:
+            break
+        comma = n in ends
+        n += 1
+        joined = words[n : n + 1] == ["and"]
+        if not joined and not comma:
+            return False
+        n += joined
+        while n < len(words) and (words[n] in _ADVERBS or words[n].endswith("ly")):
+            n += 1
+    if not joined or len(verbs) < 2 or n in ends or not _BUSINESS & {*verbs}:
+        return False
+    after, then = [*words[n + 1 : n + 3], "", ""][:2]
+    if not after or after in _STARTS_PART | _FINITE | _ADVERBS | _RELATIVES | _NO_OBJECT:
+        return False
+    # "builds and runs automated with Go", not "builds and sells connected devices"
+    if _is_past(after) and then in _AFTER_PARTICIPLE | {""}:
+        return False
+    # "builds and runs covering the API", not "builds and sells billing software" or "clothing for"
+    goes_on = then in _DETERMINERS | _STARTS_PART - {"for", "and", "or", "that"}
+    if after.endswith("ing") and (goes_on or then[:1].isdigit() or then.endswith("ly")):
+        return False
+    return not after.endswith("ly")
+
+
+def _third_person(word: str) -> str:
+    """The verb of "builds", "unifies", "processes", "" for any other word."""
+    stems = (word.removesuffix("s"), word.removesuffix("es"), f"{word.removesuffix('ies')}y")
+    known = _STATES | _ALSO_NOUNS
+    return next((s for s in stems if s != word and (s in known or base_verb(s) == s)), "")
 
 
 def _named_things_do(before: Sequence[str], after: str) -> bool:

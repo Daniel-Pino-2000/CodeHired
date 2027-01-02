@@ -38,7 +38,7 @@ from codehired_agent.claims import (
     without_bullet,
 )
 from codehired_agent.company import after_company, company_words, says_what_it_does
-from codehired_agent.size import without_size
+from codehired_agent.size import NAME_WITH_NUMBER, figures, without_size
 from codehired_agent.tools.technologies import (
     technology_label,
     without_technologies,
@@ -525,12 +525,6 @@ _POSTINGS_VOICE = re.compile(
 )
 # "Help our AI team build assistants" read as "Acme helps its AI team build assistants" (#407)
 _HELPS_ITSELF = re.compile(r"^\W*helps\s+(?:its|their|the|our)\s+(?:[\w-]+\s+){0,3}team\b", re.I)
-# A number that is part of a name, which nobody takes for a figure: "K-12", "4G/5G" (#419). Not
-# "5M", "24/7", "the top-10" or "5G+"
-_NAME_WITH_NUMBER = re.compile(
-    r"(?<![\w.,$€£+-])(?:(?!(?:TOP|SUB|PRE|MID|POST|NON|OVER|UNDER)-)[A-Z]{1,5}-\d{1,4}"
-    r"|[2-6]G|[234]D)(?![\w+%]|[.,]\d|-\d)"
-)
 _CANDIDATE_REASON = "It speaks of candidates, not of the job."
 _CANDIDATES = re.compile(r"\b(?:candidates?|applicants?|cover letters?|resumes?)\b", re.I)
 # A statement about the role and what it asks for can put together what several lines ask for
@@ -588,7 +582,7 @@ def without_company_size(text: str, posting: Posting, shown: Sequence[str]) -> s
             check = _check_job(shorter, posting, shown)
             # "You will join a team serving 300 schools" is no line on the company's size
             told = [line for line in check.lines if not _ABOUT_YOU.search(line)]
-            if check.specific and any(size <= numbers(line) for line in told):
+            if check.specific and any(size <= figures(line) for line in told):
                 statement = shorter
         parts += [statement, end[0] if end else ""]
         at = end.end() if end else at
@@ -612,7 +606,7 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
     if _LINK.search(bare) or _NEGATED.search(bare) or _HELPS_ITSELF.search(bare):
         return JobCheck(text, reason=NOT_IN_POSTING.format(words=bare.strip()), invented=True)
     # A name with a number has to be in the line that says the same, below
-    if said := numbers(_NAME_WITH_NUMBER.sub(" ", bare)):
+    if said := figures(bare):
         given = {n for line in posting.lines for n in numbers(line.text)}
         return JobCheck(text, reason=_NUMBER_REASON, invented=not said <= given)
     named = skills(bare)
@@ -671,7 +665,7 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
 
 
 def _numbered_names(text: str) -> set[str]:
-    return set(_NAME_WITH_NUMBER.findall(text))
+    return set(NAME_WITH_NUMBER.findall(text))
 
 
 # What a company that "is a shopping platform" can be said to build, run or offer
