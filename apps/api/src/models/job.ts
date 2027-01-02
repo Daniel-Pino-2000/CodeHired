@@ -79,8 +79,9 @@ export const JOB_COLUMNS = `
 // The same, narrowed by a text search: only jobs whose words match (migration 005). The index's
 // columns share names with `jobs` (title, company, description_text, technologies), so those
 // must be qualified wherever this is used.
+const MATCHING_JOBS = 'jobs_fts JOIN jobs ON jobs.rowid = jobs_fts.rowid'
 const MATCHING_JOBS_WITH_COMPANY = `
-  jobs_fts JOIN jobs ON jobs.rowid = jobs_fts.rowid
+  ${MATCHING_JOBS}
   LEFT JOIN companies ON companies.id = jobs.company_id
 `
 
@@ -232,18 +233,22 @@ export function jobFilterClauses ({
 // FROM clause for jobFilterClauses' conditions
 export const jobsFrom = (match: string | null) => (match ? MATCHING_JOBS_WITH_COMPANY : JOBS_WITH_COMPANY)
 
+// The same for a query that only counts: the company is joined only when a filter names it, since
+// every listed job would otherwise be looked up in `companies` for nothing (#415)
+const countedFrom = (match: string | null, { company }: Pick<JobFilters, 'company'>) =>
+  company ? jobsFrom(match) : match ? MATCHING_JOBS : 'jobs'
+
 export class JobModel {
   // Every filter narrows the list (they combine with AND)
   static async getAll ({ sort = 'newest', limit, offset, ...filters }: JobFilters, now: Date = new Date()): Promise<Paginated<Job>> {
     const { where, args, match } = jobFilterClauses(filters, now)
     const whereClause = `WHERE ${where.join(' AND ')}`
-    const from = jobsFrom(match)
 
     // Both queries in one round trip (matters with a hosted database)
     const [countResult, pageResult] = await db.batch([
-      { sql: `SELECT COUNT(*) AS total FROM ${from} ${whereClause}`, args },
+      { sql: `SELECT COUNT(*) AS total FROM ${countedFrom(match, filters)} ${whereClause}`, args },
       {
-        sql: `SELECT ${JOB_COLUMNS} FROM ${from} ${whereClause} ORDER BY ${orderBy(sort, match !== null)} LIMIT @limit OFFSET @offset`,
+        sql: `SELECT ${JOB_COLUMNS} FROM ${jobsFrom(match)} ${whereClause} ORDER BY ${orderBy(sort, match !== null)} LIMIT @limit OFFSET @offset`,
         args: { ...args, limit, offset }
       }
     ], 'read')
@@ -335,13 +340,13 @@ export class JobModel {
     }
   }
 
-  // `content_hash` of every job a source has stored, keyed by `source_id`
-  static async getContentHashes (source: string): Promise<Map<string, string | null>> {
+  // `content_hash` of every job a source has stored and whether it is closed, keyed by `source_id`
+  static async getStored (source: string): Promise<Map<string, { hash: string | null, closed: boolean }>> {
     const { rows } = await db.execute({
-      sql: 'SELECT source_id, content_hash FROM jobs WHERE source = ?',
+      sql: 'SELECT source_id, content_hash, closed_at IS NOT NULL AS closed FROM jobs WHERE source = ?',
       args: [source]
     })
-    return new Map(rows.map((row) => [String(row.source_id), row.content_hash as string | null]))
+    return new Map(rows.map((row) => [String(row.source_id), { hash: row.content_hash as string | null, closed: Number(row.closed) === 1 }]))
   }
 
   // Inserts a job from an external source, or overwrites the stored copy when it already exists.
@@ -420,10 +425,12 @@ export class JobModel {
   }
 
   // The job is still listed and has not changed: only record that it was seen. The fingerprint is
-  // refreshed too, since jobs stored before fingerprints existed have none.
-  static touchStatement (source: string, sourceId: string, seenAt: string, fingerprint: string): InStatement {
+  // refreshed too, since jobs stored before fingerprints existed have none. `closed_at` is only
+  // named for a job that is `closed`: naming it makes SQLite write the job's row in
+  // idx_jobs_listed again, even when the value stays NULL, for every job of every import (#415).
+  static touchStatement (source: string, sourceId: string, seenAt: string, fingerprint: string, closed: boolean): InStatement {
     return {
-      sql: 'UPDATE jobs SET last_seen_at = ?, fingerprint = ?, closed_at = NULL WHERE source = ? AND source_id = ?',
+      sql: `UPDATE jobs SET last_seen_at = ?, fingerprint = ?${closed ? ', closed_at = NULL' : ''} WHERE source = ? AND source_id = ?`,
       args: [seenAt, fingerprint, source, sourceId]
     }
   }

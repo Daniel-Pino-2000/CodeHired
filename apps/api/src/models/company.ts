@@ -22,12 +22,14 @@ function toCompany (row: Row): Company {
   }
 }
 
-// Open jobs per company, counted the same way GET /jobs lists them
+// Open jobs per company, counted the same way GET /jobs lists them. The "+" keeps SQLite off
+// idx_jobs_company_id: that index gives the companies in order, but each job must then be read from
+// the table, all over the file. idx_jobs_listed answers alone (#415).
 const OPEN_JOBS = `
   SELECT company_id, COUNT(*) AS open_jobs
   FROM jobs
-  WHERE company_id IS NOT NULL AND ${LISTED.join(' AND ')}
-  GROUP BY company_id
+  WHERE +company_id IS NOT NULL AND ${LISTED.join(' AND ')}
+  GROUP BY +company_id
 `
 
 export class CompanyModel {
