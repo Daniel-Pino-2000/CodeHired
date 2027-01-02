@@ -141,6 +141,7 @@ from codehired_agent.models import (
     ResumeRole,
     ReviewedResume,
 )
+from codehired_agent.moved import goes_on, moved, tells_a_deed, without_moved
 from codehired_agent.periods import has_ended, in_past, present_as_past
 from codehired_agent.prompts import (
     TAILOR_PROMPT_VERSION,
@@ -1745,7 +1746,34 @@ async def check_and_verify(
                 if not sentence:
                     previous = None
                     continue
+                if not names_job:
+                    # Only the part that gives one role or project another's work goes (#413)
+                    left, moves = without_moved(
+                        sentence, entries, answers, letter_extra, of_job(sentence)
+                    )
+                    if moves:
+                        whole = whole_sentence(left, every_text, letter_extra)
+                        stands = left and not whole.reason and not whole.cut
+                        if not stands or left_broken(sentence, whole.text):
+                            moves, left = [replace(moves[0], part=sentence)], ""
+                        else:
+                            left = whole.text
+                        for one in moves:
+                            reason = _moved_reason(one.about, one.facts, one.part)
+                            removed.append(
+                                Removed(
+                                    part="cover_letter", text=one.part, reason=reason, by="code"
+                                )
+                            )
+                        sentence = left
+                if not sentence:
+                    previous = None
+                    continue
                 as_given = sentence
+                # "It serves 30 schools" after a sentence about the company is about the company
+                goes_on_about = leans or sentence.startswith("The ")
+                if goes_on_about and previous is not None and sentences[previous].job:
+                    speaking_of = []
                 if not names_job:
                     if posting is not None:
                         sentence = without_tags(in_project(sentence))
@@ -2241,8 +2269,19 @@ def _in_its_place(
     about = entries.named(sentence)
     sentence = said_plainly(sentence, about)
     named = bool(about)
-    if not named and not leans and (main := entries.main(sentence)) is not None:
-        about = [main]
+    main = None if named or leans else entries.main(sentence)
+    if not named and main is None:
+        # "I also connected it to PostgreSQL" gives the work before it what another has (#413)
+        told = goes_on(sentence, speaking_of, entries, answers, extra)
+        if told.facts:
+            return sentence, before, _moved_reason(speaking_of[0], told.facts, sentence), False
+        if told.other is not None and not leans:
+            about = [told.other]
+            put = placed(sentence, told.other)
+            apart = put is None
+            sentence = put or sentence
+    if main is not None:
+        about, said = [main], sentence
         same = any(e in entries.same_employer(main) for e in speaking_of)
         if not same and main.kind != "education":
             # The first work of a letter too: after "the X role at Acme", "I moved..." reads as
@@ -2250,6 +2289,14 @@ def _in_its_place(
             put = placed(sentence, main)
             apart = put is None and bool(speaking_of)
             sentence = put or sentence
+        else:
+            put = None
+        # The line it retells is one entry's, and so has to be the rest of it
+        facts: list[Problem] = []
+        if (same or put) and main.kind != "education" and tells_a_deed(said):
+            facts = moved(said, [main], entries, answers, extra)
+        if facts:
+            return sentence, before, _moved_reason(main, facts, said), False
     # With one role at the employer still held, "at Initech since 2019" may be true
     roles = [e for e in about or entries.titled(sentence) if e.kind == "role"]
     if roles and all(e.id in view.ended for e in roles):
@@ -2269,10 +2316,12 @@ def _in_its_place(
             told = told.replace(part, "", 1)
         borrowed = entries.elsewhere(told, homes, answers, extra)
         if borrowed:
-            facts = _facts(borrowed, sentence, "")
-            reason = ELSEWHERE.format(name=_called(about[0]), facts=facts)
-            return sentence, before, reason, False
+            return sentence, before, _moved_reason(about[0], borrowed, sentence), False
     return sentence, about or speaking_of, "", apart
+
+
+def _moved_reason(about: Entry, facts: Sequence[Problem], text: str) -> str:
+    return ELSEWHERE.format(name=_called(about), facts=_facts(facts, text, ""))
 
 
 def _lines_of(about: Sequence[Entry], entries: Entries) -> list[str]:
@@ -2351,11 +2400,27 @@ def out_of_place(
     found: list[str] = []
     extra = [*job, location]
     shown = named_skills("\n".join(s.text for s in (*view.sources, *answers)))
+    # The sentence before is about the company: "It serves 30 schools" goes on about it
+    after_job = False
     for paragraph in letter:
         for n, sentence in enumerate(split_sentences(paragraph)):
+            about_job, after_job = after_job, False
             if names_only_the_job(sentence, job, extra):
                 continue
             leans = leans_on_previous(sentence)
+            if about_job and (leans or sentence.startswith("The ")):
+                speaking_of = []
+            after_job = (
+                posting is not None
+                and mentions_job(sentence, posting)
+                and not speaks_for_candidate(sentence)
+            )
+            of_job = job_words(sentence, posting, shown) if posting else []
+            left, moves = without_moved(sentence, entries, answers, extra, of_job)
+            if moves:
+                found.append(sentence)
+                speaking_of = entries.named(left) or speaking_of
+                continue
             put, speaking_of, wrong, apart = _in_its_place(
                 sentence,
                 entries,
@@ -2364,7 +2429,7 @@ def out_of_place(
                 answers,
                 extra,
                 leans=leans,
-                of_job=job_words(sentence, posting, shown) if posting else [],
+                of_job=of_job,
             )
             if apart and is_placed(sentence, speaking_of[0]):
                 # "In a project, I built...": code's own words for one with no name (#336), which

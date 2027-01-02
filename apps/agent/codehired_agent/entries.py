@@ -441,6 +441,13 @@ class Entries:
             return [*both, *others] if both else by_name
         return [e for e in by_title if self._as_a(e, text)]
 
+    def spans(self, entry: Entry, text: str) -> list[tuple[int, int]]:
+        """Where a text calls an entry by its name, or by its title when that is all it gives."""
+        for pattern in (self._names[entry.id], self._titles.get(entry.id)):
+            if pattern and (found := [m.span() for m in pattern.finditer(text)]):
+                return found
+        return []
+
     def titled(self, text: str) -> list[Entry]:
         """The roles whose title a sentence gives."""
         text = plain_characters(text)
