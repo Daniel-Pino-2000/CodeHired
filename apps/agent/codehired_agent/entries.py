@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from codehired_agent.articles import article_before
 from codehired_agent.claims import Problem, Source, content_words, plain_characters, problems
 from codehired_agent.models import StructuredResume
 from codehired_agent.periods import RANGE
@@ -554,12 +555,23 @@ _OPENS_WITH_WORK = re.compile(r"^(?:The|A|An|My|When|To|After|Because|With|Each|
 
 def said_plainly(text: str, projects: Sequence[Entry]) -> str:
     """ "At the LeaseLens project, I built..." as "In my LeaseLens project, I built...": a project
-    is no place. "at LeaseLens I built" gets the comma too (#405)."""
+    is no place. "at LeaseLens I built" gets the comma too (#405), and "the work I built at
+    LeaseLens" is work on it (#429)."""
+    places = {e.name.casefold() for e in projects if not e.is_project}
     for entry in projects:
+        # An employer or school of the same name is a place
+        if entry.name.casefold() in places:
+            continue
         if entry.is_project and entry.name and (name := re.escape(entry.name)):
             text = re.sub(
                 rf"\b(?:(A)|a)t\s+(?:(?:the|my)\s+)?({name})(?:\s+project)?(?:(?=,)|(\s+)(?=I\b))",
                 lambda m: f"{'In' if m[1] else 'in'} my {m[2]} project{', ' if m[3] else ''}",
+                text,
+            )
+            # Not "at LeaseLens Labs" or "at LeaseLens's office"
+            text = re.sub(
+                rf"(?<=[a-z\d%)] )at (?=(?:(?:the|my) )?{name}(?![\w'’-]|\s+[A-Z]|\.\w))",
+                "on ",
                 text,
             )
     return text
@@ -609,7 +621,7 @@ def placed(text: str, entry: Entry) -> str | None:
             return f"At {entry.name}, {rest}"
         if entry.title:
             title = _bare(entry.title)
-            return f"As {'an' if title[0] in 'AEIOUaeiou' else 'a'} {title}, {rest}"
+            return f"As {article_before(title)} {title}, {rest}"
         return None
     if entry.name:
         return f"In my {entry.name} project, {rest}" if entry.is_project else None

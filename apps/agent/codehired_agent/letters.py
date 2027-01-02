@@ -25,8 +25,10 @@ opening or its close to the checks.
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Literal
 
+from codehired_agent.articles import article_before
 from codehired_agent.claims import (
     NUMBER_WORDS,
     names_only_the_job,
@@ -228,7 +230,7 @@ _PRAISED = re.compile(
     r"\b(?:(?P<article>an?|the)\s+(?:[\w'’-]+['’]s\s+)?)?(?:(?:(?:market|award)[- ])?"
     r"(?:leading|winning)|innovative|exciting|premier|top|best|finest|renowned|prestigious"
     r"|(?:fast|rapidly)[- ]growing|successful|beloved|unique|outstanding|exceptional|remarkable"
-    r"|excellent|dynamic|trusted(?!\s+by\b)),?\s+(?=(?P<next>[a-z]))",
+    r"|excellent|dynamic|trusted(?!\s+by\b)),?\s+(?=(?P<next>\w+))",
     re.I,
 )
 
@@ -239,7 +241,7 @@ def without_praise(text: str) -> str:
     def plain(match: re.Match[str]) -> str:
         if not match["article"]:
             return ""
-        return "an " if match["next"].casefold() in "aeio" else "a "
+        return f"{article_before(match['next'])} "
 
     while (shorter := _PRAISED.sub(plain, text)) != text:
         text = shorter
@@ -284,7 +286,7 @@ _NO_NOUN = (
 )
 _EMPTY = re.compile(
     rf"\b(?:(?P<article>an?) )?(?P<word>{_EMPTY_WORD})(?:, and |, | and | ){_NO_NOUN}"
-    r"(?=(?P<next>[A-Za-z]))",
+    r"(?=(?P<next>[A-Za-z][\w+#]*))",
     re.I,
 )
 # "fast and robust APIs": the word goes with its "and"
@@ -300,7 +302,7 @@ def without_empty_words(text: str, sources: Sequence[str]) -> str:
             return match[0]
         if not match["article"]:
             return ""
-        article = "an" if match["next"].casefold() in "aeio" else "a"
+        article = article_before(match["next"])
         return f"{article.capitalize() if match['article'][0].isupper() else article} "
 
     def cut_last(match: re.Match[str]) -> str:
@@ -763,6 +765,140 @@ def unknown_words(text: str, posting: Posting, own: Sequence[str]) -> list[str]:
     known |= {s for t in (*own, *posting.names) for s in stems(t)}
     words = _TOKEN.findall(re.sub(r"['’]s\b", "", plain_characters(text)))
     return [w for w in words if not ({_SAME.get(_stem(w), _stem(w))} & (known | _FRAME | _CLOSE))]
+
+
+# --- What a sentence says the company's product is (#427) ----------------------------------------
+
+# What any company with the job has, so naming it says nothing of the company
+_ANY_COMPANY_HAS = frozenset(
+    stems(
+        "requirement goal project operation integration stack initiative roadmap mission vision"
+        " effort challenge priority plan engineering infrastructure organization codebase"
+        " architecture environment problem offering solution system service tool culture approach"
+        " process practice technology feature api customer user client future value direction"
+        " expectation standard office"
+    )
+)
+# What can be said of it, and says nothing either
+_OF_ANY_COMPANY = frozenset(
+    stems(
+        "backend frontend front back end full stack web software engineering technical current"
+        " existing core internal overall specific based"
+    )
+)
+# What a company sells or runs. "AI platform" says what the company is, "AI systems" what it uses
+_PRODUCTS = frozenset(stems("platform app marketplace software product website site suite"))
+# Where a name of a thing ends: "platform | for schools", "needs | in Python"
+_NAME_ENDS = re.compile(
+    r"\s+(?:for|that|which|where|who|when|in|on|at|with|to|as|of|is|are|was|were|has|have"
+    # "platform needs APIs", not "automation needs and"
+    r"|needs(?=\s+(?!(?:and|or|in|for|with|at|on)\b)\w)|using|while|through|by|from|because|so|but|if|via|across|around|into|over|under|about"
+    r"|during|further|I|we|you)\b|[,;:.!?()](?=\s|$)|\s+[–—-]\s",
+)
+# "the blockchain platform at Fernway", in a close
+_THE_THING = re.compile(
+    r"\b(?:the|an?)\s+(?P<name>(?:(?!(?:chance|opportunity|the|an?|and|of|to|for|at)\b)[\w+#./-]+\s+)"
+    r"{1,4}?(?:platform|app|marketplace|software|product|website|site|suite)s?)\b",
+    re.I,
+)
+_ALSO = re.compile(r"\s+(?:and|or|&)\s+")
+# "Fernway's shopping platform for hospitals"
+_FOR_WHOM = re.compile(
+    r"\s+for\s+(?P<whom>(?:(?!and (?:the|my|how|what|with)\b)[^,;:.!?\s]+\s*)+)(?<!\s)"
+)
+
+
+def _told(words: Sequence[str], posting: Posting, noun: str) -> list[str]:
+    """Those of the words that one line of the posting says of such a `noun`: of the lines, the one
+    with the most. Of a platform or an app, only a line on what the company is or does, or on such a
+    thing, can say it. "AI agents are part of how we build every day" is neither."""
+    lines = [*posting.lines]
+    plain = _FRAME | _OF_ANY_COMPANY | {*stems(" ".join(posting.names))}
+    if _PRODUCTS & {*stems(noun)}:
+        about = about_company(posting)
+        lines = [line for line in lines if line in about or _THINGS & line.stems]
+    else:
+        # "infrastructure needs", not "infrastructure platform"
+        plain |= _ANY_COMPANY_HAS
+    # A tool the posting names is what the company works with. "LLM" says what its product is
+    tools = posting.technologies - {"llm"}
+
+    def known(word: str, line: frozenset[str]) -> bool:
+        if (named := skills(word)) and {*named} <= tools:
+            word = without_technologies(word)
+        return {*stems(word)} <= plain | line
+
+    has = [frozenset[str](), *(line.stems for line in lines)]
+    return max(([w for w in words if known(w, line)] for line in has), key=len)
+
+
+def _known_name(name: str, posting: Posting) -> str:
+    """ "blockchain shopping platform" as "shopping platform", "" when nothing of it is known."""
+    parts = [part.split() for part in _ALSO.split(name)]
+    noun = parts[-1][-1]
+    kept: list[str] = []
+    for part in parts:
+        # "shopping and rewards platform" says both of the platform, "platform and APIs" doesn't
+        alone = part is parts[-1] or {*stems(part[-1])} & (_THINGS | _ANY_COMPANY_HAS | _FRAME)
+        *words, last = part if alone else [*part, noun]
+        told = _told(words, posting, last)
+        if told == words:
+            kept.append(" ".join(part))
+        elif part is parts[-1]:
+            kept = [" ".join([*told, last])]
+    posted = {s for line in posting.lines for s in line.stems} | {*stems(" ".join(posting.names))}
+    # A company that "builds booking software" has a platform or an app
+    posted |= _PRODUCTS if _THINGS & posted else set[str]()
+    if kept == [noun] and not {*stems(noun)} <= posted | _ANY_COMPANY_HAS | _FRAME:
+        # With nothing else left to say, the thing itself has to be the posting's
+        return "" if name != noun else name
+    return name if kept == [" ".join(part) for part in parts] else " and ".join(kept)
+
+
+def known_description(sentence: str, posting: Posting) -> tuple[str, str]:
+    """The sentence without what it says the company's product or work is and no line of the posting
+    does: "Fernway's blockchain platform" as "Fernway's platform". And what of it can't be put
+    right, "" when nothing is wrong. "AI" in one line and "driven" in another make no "AI-driven
+    platform"."""
+    spans: list[tuple[int, int]] = []
+    at = 0
+    for part in _OF_THE_CANDIDATE.split(sentence):
+        at = sentence.index(part, at)
+        own = speaks_for_candidate(re.sub(r"^\s*I\s+\w+", "", part))
+        for match in _owner(posting.company).finditer(part):
+            end = _NAME_ENDS.search(part, match.end())
+            spans.append((at + match.end(), at + (end.start() if end else len(part.rstrip()))))
+        if not own and closes(sentence) and mentions_job(part, posting):
+            spans += [(at + m.start("name"), at + m.end("name")) for m in _THE_THING.finditer(part)]
+        at += len(part)
+    for start, end in sorted(spans, reverse=True):
+        name = sentence[start:end]
+        # "your time", "your earliest convenience" say nothing of the company
+        yours = re.search(r"\byour\s+$", sentence[:start], re.I)
+        if not name.split() or (yours and not _THINGS & {*stems(name.split()[-1])}):
+            continue
+        known = _known_name(name, posting)
+        if not known:
+            return sentence, name
+        whom = _FOR_WHOM.match(sentence, end)
+        if whom and _PRODUCTS & {*stems(name.split()[-1])} and not speaks_for_candidate(whom[0]):
+            words = whom["whom"].split()
+            if _told(words, posting, name.split()[-1]) != words:
+                end = whom.end()
+        if known != name or end != start + len(name):
+            sentence = f"{sentence[:start]}{known}{sentence[end:]}"
+    return sentence, ""
+
+
+@lru_cache(maxsize=256)
+def _owner(company: str) -> re.Pattern[str]:
+    """ "Fernway's", "Fernway and its", "your": what comes next is the company's."""
+    named = (
+        rf"(?i:{company_words(company).pattern})(?:['’]s?|\s+and\s+(?:its|their))|"
+        if company
+        else ""
+    )
+    return re.compile(rf"(?:{named}\b[Yy]our)\s+")
 
 
 # Words of the trade: a posting's "backend services" is a fair name for the REST APIs of a line

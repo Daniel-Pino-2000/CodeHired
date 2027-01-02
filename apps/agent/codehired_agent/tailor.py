@@ -54,6 +54,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from codehired_agent.articles import right_articles
 from codehired_agent.claims import (
     MAX_LINE_CHARS,
     MAX_SKILL_CHARS,
@@ -124,6 +125,7 @@ from codehired_agent.letters import (
     flaw,
     in_project,
     job_words,
+    known_description,
     letter_units,
     mentions_job,
     opening,
@@ -1516,6 +1518,8 @@ async def check_and_verify(
     order = {source_id: n for n, source_id in enumerate(view.replaceable)}
     entries = Entries(view.entries, view.sources)
     schools = entries.schools_not_jobs(answers)
+    # "Build a App", a project, keeps its name
+    names = [*(e.name for e in entries.all), *letter_extra]
     shown = named_skills("\n".join(s.text for s in every))
 
     def of_job(sentence: str) -> list[str]:
@@ -1610,7 +1614,9 @@ async def check_and_verify(
         """A new wording of `lines[0]`, or a new line that goes after `after`."""
         line = "" if kind == "add" else by_id[lines[0].casefold()].text
         # The same words as a line it cites (or, for a new line, as any line) change nothing
-        same = {_same_line(without_bullet(s.text)) for s in (every if kind == "add" else cited)}
+        theirs = [without_bullet(s.text) for s in (every if kind == "add" else cited)]
+        # Nor does "an LLM" for the "a LLM" of a line (#428)
+        same = {_same_line(t) for line in theirs for t in (line, right_articles(line))}
         if _same_line(text) in same:
             return _CodeCheck(text, [], unchanged=True)
         if _EDIT_NOTE.search(text):
@@ -1654,6 +1660,7 @@ async def check_and_verify(
         # A list of skills added as a line of its own is no sentence
         if line or _labelled_list(text) is None:
             text = _ended_like(text, _wants_full_stop(after or lines[0], view, new=not line))
+        text = right_articles(text, names)
         if _same_line(text) in same:
             return _CodeCheck(text, [], unchanged=True)
         linked, problems = relink(text, cited, every)
@@ -1695,7 +1702,7 @@ async def check_and_verify(
             # Source ids belong in `sources`, not in the letter's text
             text = SOURCE_IDS.sub("", paragraph.text[: MAX_ITEM_CHARS * 4])
             for unit in _units(text, posting, entries, [s.text for s in every], removed):
-                sentence = unit.text
+                sentence = right_articles(unit.text, names)
                 written += 1
                 # The half of a sentence follows the other half, when that one is still there
                 follows = previous if unit.join else None
@@ -1778,7 +1785,10 @@ async def check_and_verify(
                     if posting is not None:
                         sentence = without_tags(in_project(sentence))
                         sentence = without_empty_words(sentence, [s.text for s in every])
-                    wrong = _not_for_a_letter(sentence, cited, posting, every)
+                        sentence, unknown = known_description(sentence, posting)
+                        sentence = right_articles(sentence, names)
+                        wrong = NOT_IN_POSTING.format(words=unknown) if unknown else ""
+                    wrong = wrong or _not_for_a_letter(sentence, cited, posting, every)
                 if not names_job and not wrong:
                     sentence, speaking_of, wrong, apart = _in_its_place(
                         sentence,
@@ -2267,7 +2277,8 @@ def _in_its_place(
     if not entries.named(sentence):
         sentence = _AT_A_CITY.sub(r"\1 in \2", sentence)
     about = entries.named(sentence)
-    sentence = said_plainly(sentence, about)
+    # The company applied to can share a project's name
+    sentence = said_plainly(sentence, [e for e in about if e.name not in extra])
     named = bool(about)
     main = None if named or leans else entries.main(sentence)
     if not named and main is None:
