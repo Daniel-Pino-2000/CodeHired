@@ -1702,7 +1702,7 @@ async def check_and_verify(
                 if unit.kind == "job" and posting is not None:
                     told = check_job(sentence, posting, shown)
                     reason = told.reason or ("" if told.specific else ONLY_THE_JOB)
-                    if reason := reason or left_broken(sentence, told.text):
+                    if reason := reason or left_broken(told.sizeless or sentence, told.text):
                         removed.append(
                             Removed(part="cover_letter", text=sentence, reason=reason, by="code")
                         )

@@ -123,6 +123,10 @@ def letter_quality(
         for unit in letter_units(sentence, posting):
             if unit.kind == "job":
                 check = check_job(unit.text, posting, shown)
+                if check.sizeless:
+                    # The checks cut the company's size (#414): a letter that gives it has a fault
+                    flaws.append(unit.text)
+                    continue
                 about_job += check.specific
                 about_company |= what_it_does(unit.text, posting, shown) is not None
                 if check.invented:

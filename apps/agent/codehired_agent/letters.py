@@ -8,7 +8,8 @@ two halves have different sources, so they are never checked together:
 * The job's half is checked here, by code, against the posting (`check_job`): each word of a
   statement has to be in one line of it. It may not hold a number, praise, or a technology the
   candidate doesn't show, whatever the posting says: a reader could take the first and the last for
-  the candidate's, and the letter would point at a gap.
+  the candidate's, and the letter would point at a gap. Of what the company does, only its size
+  goes (`without_company_size`).
 * The candidate's half goes through every check of tailor.py on its own, as if the other half
   weren't there. The posting is never among its sources, so "you have 5 years of Go" can't become
   the candidate's five years.
@@ -23,7 +24,7 @@ opening or its close to the checks.
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from codehired_agent.claims import (
@@ -37,6 +38,7 @@ from codehired_agent.claims import (
     without_bullet,
 )
 from codehired_agent.company import after_company, company_words, says_what_it_does
+from codehired_agent.size import without_size
 from codehired_agent.tools.technologies import (
     technology_label,
     without_technologies,
@@ -226,7 +228,7 @@ _PRAISED = re.compile(
     r"\b(?:(?P<article>an?|the)\s+(?:[\w'’-]+['’]s\s+)?)?(?:(?:(?:market|award)[- ])?"
     r"(?:leading|winning)|innovative|exciting|premier|top|best|finest|renowned|prestigious"
     r"|(?:fast|rapidly)[- ]growing|successful|beloved|unique|outstanding|exceptional|remarkable"
-    r"|excellent|dynamic|trusted),?\s+(?=(?P<next>[a-z]))",
+    r"|excellent|dynamic|trusted(?!\s+by\b)),?\s+(?=(?P<next>[a-z]))",
     re.I,
 )
 
@@ -502,6 +504,8 @@ class JobCheck:
     reason: str = ""
     # It says something the posting doesn't, for the evaluation
     invented: bool = False
+    # The statement as given without the company's size, "" when it gave none
+    sizeless: str = ""
 
     @property
     def specific(self) -> bool:
@@ -547,19 +551,42 @@ def check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
     """A statement about the job against the posting. `shown`: the technologies the candidate's
     resume and answers show. Of "Acme builds X, and the role needs Y", the half that is
     right stays when the other is wrong."""
-    text = without_praise(plain_characters(text))
+    given = without_praise(plain_characters(text))
+    text = without_company_size(given, posting, shown)
     check = _check_job(text, posting, shown)
+    if text != given:
+        check = replace(check, sizeless=text)
     halves = _STATEMENTS.split(text)
     if check.reason and len(halves) > 1:
         for half in halves:
             # "those documents" pointed at the other half
             alone = _check_job(_sentence(_POINTS.sub("", half)), posting, shown)
             if alone.specific:
-                return alone
+                return replace(alone, sizeless=check.sizeless)
     return check
 
 
 _POINTS = re.compile(r"\b(?:those|these|such) ", re.I)
+
+
+def without_company_size(text: str, posting: Posting, shown: Sequence[str]) -> str:
+    """A statement about the job without how big the company is (#414): "Acme builds software for
+    thousands of schools" as "Acme builds software for schools". Only where one line of the posting
+    says what is left and gives the size too. Any other number stays, and `check_job` refuses it."""
+    parts: list[str] = []
+    at = 0
+    for end in [*_STATEMENTS.finditer(text), None]:
+        statement = text[at : end.start() if end else len(text)]
+        shorter, size = without_size(statement, posting.company)
+        if size:
+            check = _check_job(shorter, posting, shown)
+            # "You will join a team serving 300 schools" is no line on the company's size
+            told = [line for line in check.lines if not _ABOUT_YOU.search(line)]
+            if check.specific and any(size <= numbers(line) for line in told):
+                statement = shorter
+        parts += [statement, end[0] if end else ""]
+        at = end.end() if end else at
+    return "".join(parts)
 
 
 def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:

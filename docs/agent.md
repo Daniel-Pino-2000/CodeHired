@@ -621,7 +621,7 @@ services, and at Hooli I built..."):
 - **About the job:** code looks its words up in the posting, and finds the line itself, so the model
   cites nothing. Every word of a statement must come from one line of the posting (a list of what
   the role asks for may use several). Removed: a fact the posting doesn't give, its numbers (a
-  reader could take them for the candidate's), its praise of itself, a technology the candidate
+  reader could take them for the candidate's; of the company's size, only the number goes, see below), its praise of itself, a technology the candidate
   doesn't show, and anything from a line that says no, holds a link or speaks to an AI. "The role requires
   Redis" of a plus becomes "The role also looks for Redis". The page shows the posting's line under
   the paragraph, next to the resume's.
@@ -676,6 +676,16 @@ says what the company is. Any other word the posting doesn't have still removes 
 employer has one name in a letter (`one_name`: "Fennimore Rail" and not "Fennimore Rail + Logistics"
 two sentences later), a technical tag in brackets goes ("(granite4:tiny)"), and a clause after a
 semicolon is a sentence of its own.
+
+**Its size goes, the sentence stays (#414, `size.py`).** "Acme builds booking software for thousands
+of schools" used to be removed whole, because a reader could take a number for the candidate's. In a
+sentence on what the company does, code now leaves out only the size: "for schools". When what is
+counted says nothing alone, the part around it goes too: "payroll software in more than 40
+countries" becomes "payroll software". The posting's line has to say what is left and give that same
+number. The sentence is still removed when nothing is left ("Acme serves over 2 million"), when the
+number is no size (a year, money, a share, a length of time, "Fortune 500") or carries the claim
+("the top 10 banks"), and when it is about the role. The evaluation counts a finished letter that
+still gives the size as a fault.
 
 **Which line of the posting says it (#410, `company.py`).** The line opens with the company ("The
 Acme Group is...", "Today Acme is...", "At Acme, we build...") and goes on with what a business is or
