@@ -525,6 +525,12 @@ _POSTINGS_VOICE = re.compile(
 )
 # "Help our AI team build assistants" read as "Acme helps its AI team build assistants" (#407)
 _HELPS_ITSELF = re.compile(r"^\W*helps\s+(?:its|their|the|our)\s+(?:[\w-]+\s+){0,3}team\b", re.I)
+# A number that is part of a name, which nobody takes for a figure: "K-12", "4G/5G" (#419). Not
+# "5M", "24/7", "the top-10" or "5G+"
+_NAME_WITH_NUMBER = re.compile(
+    r"(?<![\w.,$€£+-])(?:(?!(?:TOP|SUB|PRE|MID|POST|NON|OVER|UNDER)-)[A-Z]{1,5}-\d{1,4}"
+    r"|[2-6]G|[234]D)(?![\w+%]|[.,]\d|-\d)"
+)
 _CANDIDATE_REASON = "It speaks of candidates, not of the job."
 _CANDIDATES = re.compile(r"\b(?:candidates?|applicants?|cover letters?|resumes?)\b", re.I)
 # A statement about the role and what it asks for can put together what several lines ask for
@@ -605,7 +611,8 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
         return JobCheck(text, reason=FLAW_REASONS[found[0]].format(words=found[1]))
     if _LINK.search(bare) or _NEGATED.search(bare) or _HELPS_ITSELF.search(bare):
         return JobCheck(text, reason=NOT_IN_POSTING.format(words=bare.strip()), invented=True)
-    if said := numbers(bare):
+    # A name with a number has to be in the line that says the same, below
+    if said := numbers(_NAME_WITH_NUMBER.sub(" ", bare)):
         given = {n for line in posting.lines for n in numbers(line.text)}
         return JobCheck(text, reason=_NUMBER_REASON, invented=not said <= given)
     named = skills(bare)
@@ -623,14 +630,15 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
         asks = _ASKS.match(_LEADS_IN.sub("", " ".join(statement.split()), count=1))
         for part in _ITEMS.split(statement) if asks else _with_its_stack(statement):
             wanted = [s for s in stems(without_technologies(part)) if s not in _FRAME | title]
-            if not wanted:
+            named_so = _numbered_names(part)
+            if not wanted and not named_so:
                 continue
             best = max(posting.lines, key=lambda line: _said(wanted, line), default=None)
             missing = [w for w in wanted if best is None or w not in best.stems]
             if best is not None and _says_what_it_is(best, posting) and _THINGS & {*wanted}:
                 # "Acme builds a billing platform" of "Acme is a billing platform"
                 missing = [w for w in missing if w not in _BUILDS]
-            if best is None or missing:
+            if best is None or missing or not named_so <= _numbered_names(best.text):
                 words = " ".join(part.split()).strip(" .")
                 return JobCheck(text, reason=NOT_IN_POSTING.format(words=words), invented=True)
             if best not in lines:
@@ -660,6 +668,10 @@ def _check_job(text: str, posting: Posting, shown: Sequence[str]) -> JobCheck:
             flags=re.I,
         )
     return JobCheck(text, tuple(line.text for line in lines))
+
+
+def _numbered_names(text: str) -> set[str]:
+    return set(_NAME_WITH_NUMBER.findall(text))
 
 
 # What a company that "is a shopping platform" can be said to build, run or offer

@@ -17,8 +17,9 @@ Subject = Literal["name", "we"]
 
 _LEGAL_FORM = r"(?:inc|llc|ltd|corp|co|gmbh|plc|limited|corporation)\b\.?"
 
-# What a business does for others. Not "we believe", "we value", "we move fast"
-_VERBS = """
+# What a business does for others. Not "we believe", "we value", "we move fast". sentences.py
+# knows them as verbs from here (#418)
+BUSINESS_VERBS = """
     accelerate automate bring build combine connect create deliver design develop discover empower
     enable equip give handle help make manufacture offer operate partner power produce protect
     provide publish run secure sell serve simplify transform unify
@@ -33,8 +34,8 @@ def _forms(verb: str) -> tuple[str, str]:
     return f"{verb}s?", doubled.get(verb, f"{verb.removesuffix('e')}ing")
 
 
-_DOES = "|".join(_forms(verb)[0] for verb in _VERBS)
-_DOING = "|".join(_forms(verb)[1] for verb in _VERBS)
+_DOES = "|".join(_forms(verb)[0] for verb in BUSINESS_VERBS)
+_DOING = "|".join(_forms(verb)[1] for verb in BUSINESS_VERBS)
 _BUSINESS = re.compile(
     r"\s+(?:\w+ly\s+|now\s+|also\s+)?(?:"
     rf"(?:(?:is|are)\s+(?:\w+ly\s+|now\s+)?(?:{_DOING})|(?:{_DOES})"

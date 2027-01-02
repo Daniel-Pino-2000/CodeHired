@@ -15,7 +15,15 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from codehired_agent.claims import NUMBER_WORDS, Problem, Source, content_words, plain_characters
+from codehired_agent.claims import (
+    NUMBER_WORDS,
+    Problem,
+    Source,
+    content_words,
+    numbers,
+    plain_characters,
+    skills,
+)
 from codehired_agent.entries import Entries, Entry
 from codehired_agent.sentences import has_clause
 
@@ -64,6 +72,13 @@ _OF_ALL = re.compile(
 )
 # What ends a sentence and may be about all of it: ", using TypeScript", ", which taught me Go"
 _ENDS_WITH = re.compile(r",\s+(?:(?:and|all|thus|thereby)\s+)?(?:which\b|all\b|\w+ing\b).*$", re.I)
+# "TripBoard and LeafGuide projects (both use PostgreSQL)": what is said of each of them (#418)
+_EACH_DOES = re.compile(
+    r"(?:\s+(?:side\s+)?(?:projects|apps|applications|services|tools|systems|scripts))?"
+    r"\s+(?:(?P<each>both|each|all)\s+|(?:now|also|still)\s+)*"
+    r"(?:use|need|run|include|combine|require|rely|depend)\b",
+    re.I,
+)
 _THAT_WORK = re.compile(r"\b(?:it|its|there|them)\b", re.I)
 
 
@@ -203,6 +218,29 @@ def moved(
     return _whole_numbers(text, entries.elsewhere(text, homes, answers, extra))
 
 
+def _not_of_each(
+    text: str, entries: Entries, answers: Sequence[Source], extra: Sequence[str]
+) -> "Wrong | None":
+    """What "my TripBoard and LeafGuide projects use PostgreSQL" gives the one that hasn't it. Of
+    "use TypeScript and PostgreSQL" each needs only one of them, unless "both" says otherwise."""
+    for name in _mentions(text, entries):
+        does = _EACH_DOES.match(text, name.end)
+        if does is None or not _several([name], entries):
+            continue
+        end = next((m.start() for m in _BREAK.finditer(text, does.end()) if _opens(text, m)), None)
+        told = text[does.end() : end]
+        said = len(skills(told)) + len(numbers(told))
+        for entry in name.about:
+            facts = moved(told, [entry], entries, answers, extra)
+            if facts and (does["each"] or len(facts) >= said):
+                return Wrong(text[name.start : end].strip(" ,;."), entry, facts)
+    return None
+
+
+def _opens(text: str, link: re.Match[str]) -> bool:
+    return ";" in link[0] or re.match(rf"(?:I|my|the|{_IN})\b", text[link.end() :]) is not None
+
+
 @dataclass(frozen=True)
 class Wrong:
     """A part that gives its entry what another did."""
@@ -223,6 +261,8 @@ def without_moved(
     and those parts. "" when no part is left."""
     if len(plain_characters(text)) != len(text):
         return text, []
+    if shared := _not_of_each(text, entries, answers, extra):
+        return "", [shared]
     wrong: list[Wrong] = []
     kept: list[Part] = []
     gone = False

@@ -103,7 +103,6 @@ def test_whatever_the_company_does(said: str, kept: str) -> None:
         "Fernway builds software that answers in 5 minutes.",
         "Fernway builds software for Fortune 500 companies.",
         "Fernway builds software for Windows 11 users.",
-        "Fernway builds software for K-12 schools.",
         "Fernway builds a two-sided marketplace for farms.",
         # The number carries the claim
         "Fernway is one of 3 companies that build engines.",
