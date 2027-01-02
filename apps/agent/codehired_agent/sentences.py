@@ -26,8 +26,10 @@ import re
 from collections.abc import Sequence, Set
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import lru_cache
 
 from codehired_agent.claims import NUMBER_WORDS, content_words, plain_characters
+from codehired_agent.company import BUSINESS_VERBS, company_words
 from codehired_agent.rewrites import unfinished
 from codehired_agent.tools.technologies import technology_spans
 from codehired_agent.verbs import base_verb, is_past_verb
@@ -43,8 +45,11 @@ _FINITE = frozenset(
     i'm i've i'd i'll it's that's there's
     """.split()  # noqa: SIM905
 )
+# Verbs that are as often a noun: "Kafka processes for banks" is no sentence. What follows decides
+# (`_does_it`)
+_ALSO_NOUNS = frozenset({"partner", "process", "transform"})
 # Verbs of what a company, a role or a system does, in the present or the past
-_STATES = frozenset(
+_STATES = frozenset(BUSINESS_VERBS) - _ALSO_NOUNS | frozenset(
     """
     answer ask blend bring call carry catch center centre close combine come connect cost count
     cover depend drive face fall feed focus get give go grow handle happen help hire hold include
@@ -80,10 +85,24 @@ _DETERMINERS = frozenset(
 
 _ADVERBS = frozenset("now still also often only always then never later".split())  # noqa: SIM905
 _RELATIVES = frozenset({"that", "which", "who", "whom", "whose", "where"})
+# What several things do, whatever their names are: "my TripBoard and LeafGuide projects use"
+_THEY_DO = frozenset({"use", "need", "run", "include", "combine", "require", "rely", "depend"})
+_WORK = frozenset("projects apps applications services tools systems scripts".split())  # noqa: SIM905
 # Past forms that no noun follows as "revised schemas" does: what comes next is what was done to
 _ONLY_PAST = _PASTS - {"left", "lost", "read", "cost"} | frozenset(
     "wrote rewrote ran drew chose broke drove shrank wove froze hid taught led spun".split()  # noqa: SIM905
 )
+# Like past verbs, and never what the candidate did: "Skilled partners for banks"
+_SAYS_HOW = frozenset({"skilled", "talented", "experienced", "seasoned", "trusted"})
+# What follows a noun and is nothing done to: "batch processes such as", "the tools teams use most"
+_NO_OBJECT = frozenset(
+    """
+    with such like since during around across along behind against about above below among toward
+    towards upon off out up down here there today most more best alone together themselves
+    """.split()  # noqa: SIM905
+)
+# A name as `whole_sentence` reads it
+_NAME = re.compile(r"thename\d+x")
 # "the page, called Foo", "my app, voted best in class"
 _NAMED = frozenset({"called", "named", "titled", "dubbed", "voted", "awarded", "considered"})
 
@@ -194,6 +213,8 @@ def _has_verb(words: Sequence[str], ends: Set[int] = frozenset()) -> bool:
             return True
         if is_past_verb(word) and after not in _AFTER_PARTICIPLE | {""}:
             return True
+        if _does_it(words, n, ends):
+            return True
         # "calls", "builds": a verb in the present, or a plural ("18 tests")
         stem = word[:-3] + "y" if word.endswith("ies") else word.removesuffix("s")
         es = word.removesuffix("es")
@@ -212,7 +233,56 @@ def _has_verb(words: Sequence[str], ends: Set[int] = frozenset()) -> bool:
             return True
         if word in _STATES and _plural_subject(words[:n]):
             return True
+        if word in _THEY_DO and n not in ends and _named_things_do(words[:n], after):
+            return True
     return False
+
+
+def _does_it(words: Sequence[str], n: int, ends: Set[int]) -> bool:
+    """Whether a word that is a noun as well is what the company or a system does: "Acme processes
+    claims", "Acme partners with banks", "we partner with banks". Not "Kafka processes for banks",
+    "batch processes running nightly" or "local partners with an office"."""
+    word = words[n]
+    after = words[n + 1] if n + 1 < len(words) else ""
+    if not after or n in ends:
+        return False
+    verb = next((v for v in _ALSO_NOUNS if word in {v, f"{v}s", f"{v}es"}), "")
+    subject = n - 1
+    while subject > 0 and words[subject] in _ADVERBS:
+        subject -= 1
+    who = words[subject]
+    if not verb or who in _ADVERBS:
+        return False
+    # "We partner", and "Acme" or "now" before it: no noun stands there
+    surely = who in {"we", "you", "they"}
+    if not surely:
+        if word == verb or who in _NOT_A_SUBJECT | _DETERMINERS | NUMBER_WORDS.keys():
+            return False
+        surely = subject < n - 1 or _NAME.fullmatch(who) is not None
+    if verb == "partner":
+        return surely and after == "with"
+    if after in _DETERMINERS:
+        return True
+    if after in _STARTS_PART | _FINITE | _ADVERBS | _RELATIVES | _NO_OBJECT:
+        return False
+    return surely or not (who[0].isdigit() or _is_past(after) or after.endswith(("ing", "ly")))
+
+
+def _named_things_do(before: Sequence[str], after: str) -> bool:
+    """ "My TripBoard and LeafGuide projects (use TypeScript)". Not "the dashboard teams (use in
+    SQL)", where what they use comes first."""
+    at = max((n for n, w in enumerate(before) if w in _DETERMINERS), default=-1)
+    things = [w for w in before[at + 1 :] if w not in _ADVERBS | {"both", "all"}]
+    if at < 0 or not things or not things[-1].endswith("s") or things[-1].endswith("ss"):
+        return False
+    if any(w in _NOT_A_SUBJECT - {"and"} | _RELATIVES | _FINITE for w in things):
+        return False
+    if before[at] == "my" and things[-1] in _WORK:
+        return after not in {"", "and", "or", "case", "cases"}
+    return bool(after) and not (
+        after in _STARTS_PART | _FINITE | _ADVERBS | _NO_OBJECT | {"case", "cases"}
+        or after.endswith("ly")
+    )
 
 
 def _plural_subject(before: Sequence[str]) -> bool:
@@ -319,6 +389,8 @@ def _joined(text: str) -> str:
 def _with_subject(text: str) -> str:
     """ "Built the API in Go." as "I built the API in Go.", for a sentence with no subject."""
     first, _, rest = text.partition(" ")
+    if first.casefold() in _SAYS_HOW:
+        return text
     if first.casefold() in _ADVERBS or re.fullmatch(r"\w{3,}ly", first):
         # "Then rewrote the tests" as "I then rewrote the tests"
         done = _with_subject(_upper(rest))
@@ -387,12 +459,24 @@ def whole_sentence(text: str, sources: Sequence[str] = (), names: Sequence[str] 
     masked = " ".join(text.split())
     for n, name in enumerate(kept):
         masked = re.sub(re.escape(" ".join(name.split())), f"Thename{n}x", masked, flags=re.I)
+    # A name of one word, where it says that what follows is a verb: "Acme partners with banks"
+    for name in names:
+        if name.strip() and (found := _before_a_verb(name).search(masked)):
+            kept.append(found[0])
+            masked = f"{masked[: found.start()]}Thename{len(kept) - 1}x{masked[found.end() :]}"
     whole = _whole_sentence(masked, sources)
 
     def named(words: str) -> str:
         return re.sub(r"Thename(\d+)x", lambda m: kept[int(m[1])], words)
 
     return Whole(named(whole.text), named(whole.cut), named(whole.reason))
+
+
+@lru_cache(maxsize=256)
+def _before_a_verb(name: str) -> re.Pattern[str]:
+    adverb = rf"(?:\s+(?:{'|'.join(sorted(_ADVERBS))}))?"
+    verbs = "|".join(rf"{verb}(?:e?s)" for verb in sorted(_ALSO_NOUNS))
+    return re.compile(rf"{company_words(name).pattern}(?={adverb}\s+(?:{verbs})\b)", re.I)
 
 
 def _whole_sentence(text: str, sources: Sequence[str]) -> Whole:

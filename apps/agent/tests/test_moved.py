@@ -303,3 +303,35 @@ async def test_what_goes_on_about_the_company_is_the_companys(more: str) -> None
     said = [f"{TRIP}. {company} {more}"]
     assert out_of_place(said, VIEW, [], NAMES, posting=posting) == []
     assert out_of_place([f"{TRIP}. {more}"], VIEW, [], NAMES, posting=posting)
+
+
+# --- What a list of projects does (#418) -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "My TripBoard and LeafGuide projects use TypeScript and PostgreSQL.",
+        "My TripBoard and LeafGuide projects use TypeScript and PostgreSQL, and I run both.",
+    ],
+)
+async def test_projects_that_share_a_verb_stay(said: str) -> None:
+    assert said in text_of(await letter(said, f"{TRIP}."))
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "My TripBoard and LeafGuide projects use PostgreSQL.",
+        "My TripBoard and LeafGuide projects both use PostgreSQL.",
+        "My TripBoard and LeafGuide projects both use TypeScript and PostgreSQL.",
+        "My TripBoard and LeafGuide projects use PostgreSQL and Kotlin.",
+        "My TripBoard and LeafGuide projects run on PostgreSQL.",
+        "My TripBoard and LeafGuide projects use PostgreSQL, and I built both.",
+    ],
+)
+async def test_what_one_project_has_isnt_said_of_both(said: str) -> None:
+    result = await letter(said, f"{TRIP}.")
+
+    assert "PostgreSQL" not in text_of(result)
+    assert "other work, not of TripBoard" in result.removed[0].reason
