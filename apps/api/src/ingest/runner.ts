@@ -141,7 +141,7 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
   }
 
   try {
-    const storedHashes = await JobModel.getContentHashes(source.id)
+    const storedJobs = await JobModel.getStored(source.id)
     const seen = new Set<string>()
 
     for await (const raw of source.fetchJobs({ logger, boards, warnings })) {
@@ -160,12 +160,13 @@ export async function ingestSource<RawJob> (source: Source<RawJob>, options: Ing
 
       const hash = contentHash(job)
       const print = fingerprint(job)
-      if (!storedHashes.has(job.sourceId)) {
+      const stored = storedJobs.get(job.sourceId)
+      if (!stored) {
         pending.push({ statement: JobModel.upsertStatement(source.id, withSalaryInText(source, job), hash, seenAt, print), change: 'inserted' })
-      } else if (storedHashes.get(job.sourceId) !== hash) {
+      } else if (stored.hash !== hash) {
         pending.push({ statement: JobModel.upsertStatement(source.id, withSalaryInText(source, job), hash, seenAt, print), change: 'updated' })
       } else {
-        pending.push({ statement: JobModel.touchStatement(source.id, job.sourceId, seenAt, print), change: 'unchanged' })
+        pending.push({ statement: JobModel.touchStatement(source.id, job.sourceId, seenAt, print, stored.closed), change: 'unchanged' })
       }
 
       if (pending.length >= batchSize) await flush()
